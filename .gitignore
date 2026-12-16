@@ -1,0 +1,15 @@
+# Built or installed, never stored
+node_modules/
+dist/
+
+# Records, keys and logs never belong in the code
+*.db
+*.db-*
+*.log
+.env*
+storage/
+backups/
+imports/
+models/
+logs/
+online.json

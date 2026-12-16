@@ -1,0 +1,52 @@
+// Starts OMIRA DATA: the web server, the app, reminders and background work.
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import Fastify, { type FastifyInstance } from 'fastify'
+import cookie from '@fastify/cookie'
+import multipart from '@fastify/multipart'
+import rateLimit from '@fastify/rate-limit'
+import statics from '@fastify/static'
+import { AppError, config, log, redact } from './config.ts'
+import { closeDb, database } from './db.ts'
+import { hasOwner } from './auth.ts'
+import { accountRoutes } from './accounts.ts'
+import { backupIfDue } from './backup.ts'
+import { brainRoutes, wakeUp, warm } from './brain.ts'
+import './callai.ts'
+import { crudRoutes } from './crud.ts'
+import { stopEngines } from './engines.ts'
+import { formRoutes } from './forms.ts'
+import { openGeo } from './geo.ts'
+import { localName, router } from './http.ts'
+import { startJobs } from './jobs.ts'
+import { publicRoutes } from './public.ts'
+import { refreshRate, remind } from './rules.ts'
+import { salesRoutes } from './sales.ts'
+import { sheetRoutes } from './sheets.ts'
+import { statsRoutes } from './stats.ts'
+import { toolRoutes } from './tools.ts'
+import { issue, workshopRoutes } from './workshop.ts'
+import { sync, zoomRoutes } from './zoom.ts'
+
+const ZOOM = 'https://applications.zoom.us', MAP = 'https://tiles.openfreemap.org'
+const CSP = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: ${MAP}; font-src 'self' data:; connect-src 'self' ${MAP}; media-src 'self' blob:; worker-src 'self' blob:; frame-src ${ZOOM} https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+export async function build(): Promise<FastifyInstance> {
+  database(); await openGeo(); const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024, trustProxy: config.trustProxy ? 'loopback' : false, genReqId: () => crypto.randomUUID(), requestTimeout: 900_000 })
+  app.removeContentTypeParser('application/json'); app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => { if (req.url.startsWith('/hooks/')) (req as any).rawBody = body; try { done(null, body ? JSON.parse(body as string) : {}) } catch { done(new AppError(400, 'json', 'That request could not be read.') as any) } })
+  await app.register(cookie); await app.register(multipart, { limits: { fileSize: config.uploadMb * 1048576, files: 40, fields: 30, fieldSize: 200_000 } }); await app.register(rateLimit, { global: true, max: config.test ? 100_000 : 1200, timeWindow: '1 minute', errorResponseBuilder: (_r, c) => new AppError(429, 'too_many', `Too many requests. Try again in ${Math.ceil(c.ttl / 1000)} seconds.`) as any })
+  const allowed = config.publicUrl ? new URL(config.publicUrl).host : null
+  app.addHook('onRequest', async (req, reply) => { const host = req.headers.host ?? ''; // Another website must not reach a private app by pointing its own name at this computer.
+    if (host !== allowed && !localName(host.replace(/:\d+$/, ''))) throw new AppError(421, 'host', 'This address is not set up for OMIRA DATA.'); reply.header('x-request-id', req.id).header('x-content-type-options', 'nosniff').header('referrer-policy', 'strict-origin-when-cross-origin').header('x-frame-options', 'DENY').header('cross-origin-opener-policy', 'same-origin-allow-popups').header('permissions-policy', `camera=(), geolocation=(), microphone=(self "${ZOOM}")`).header('content-security-policy', CSP); if (/^\/(f\/|apply)/.test(req.url)) reply.removeHeader('x-frame-options').header('content-security-policy', CSP.replace("frame-ancestors 'none'", 'frame-ancestors *')); if (config.secure && host === allowed) reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains'); if (req.url.startsWith('/api/')) reply.header('cache-control', 'no-store') })
+  app.addHook('onResponse', async (req, reply) => { if (req.url.startsWith('/api/') && (reply.statusCode >= 500 || reply.elapsedTime > 2500)) log(reply.statusCode >= 500 ? 'error' : 'info', 'request', { method: req.method, path: req.url.split('?')[0]!.replace(/\/(invite|reset|link)\/.+/, '/$1/[link]'), status: reply.statusCode, ms: Math.round(reply.elapsedTime) }) })
+  app.setErrorHandler((e: any, req, reply) => { const known = e instanceof AppError, big = e.code === 'FST_REQ_FILE_TOO_LARGE'; if (!known && (e.statusCode ?? 500) >= 500) issue('server', String(e.message ?? e), String(e.stack ?? e), `${req.method} ${req.url.split('?')[0]}`); if (!known && (e.statusCode ?? 500) >= 500) log('error', 'request failed', { id: req.id, path: req.url.split('?')[0], error: redact(String(e.stack ?? e)).slice(0, 2000) }); const status = known ? e.status : big ? 413 : e.statusCode && e.statusCode < 500 ? e.statusCode : 500; return reply.status(status).type('application/json').send({ error: { code: known ? e.code : status < 500 ? 'invalid' : 'internal', message: known ? e.message : big ? `That file is larger than ${config.uploadMb} MB.` : status < 500 ? 'That request could not be read.' : `Something went wrong. Reference ${req.id.slice(0, 8)}.` } }) })
+  const route = router(app); for (const r of [workshopRoutes, accountRoutes, publicRoutes, formRoutes, crudRoutes, salesRoutes, sheetRoutes, statsRoutes, toolRoutes, brainRoutes, zoomRoutes]) r(route)
+  const web = join(config.root, 'web/dist'); if (existsSync(join(web, 'index.html'))) { const html = readFileSync(join(web, 'index.html')); await app.register(statics, { root: web, index: false, wildcard: false, setHeaders: (r: any, p: string) => { r.header('cache-control', /[\\/]assets[\\/]/.test(p) ? 'public, max-age=31536000, immutable' : 'no-cache') } }); app.setNotFoundHandler((req, reply) => { if (req.method !== 'GET' || /^\/(api|hooks)\//.test(req.url) || /\.\w{2,5}$/.test(req.url.split('?')[0]!)) return reply.status(404).send({ error: { code: 'not_found', message: 'That address does not exist.' } }); return reply.type('text/html').header('cache-control', 'no-cache').send(html) }) } return app
+}
+if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].toLowerCase()) {
+  const app = await build(), stopJobs = startJobs(), timers: NodeJS.Timeout[] = [], every = (min: number, f: () => unknown, what: string) => { const go = async () => { try { await f() } catch (e) { log('error', `${what} failed`, { error: redact(String((e as Error).stack ?? e)).slice(0, 800) }) } }; void go(); timers.push(setInterval(go, min * 60_000)) }
+  let stopping = false; const stop = async () => { if (stopping) return; stopping = true; timers.forEach(clearInterval); stopJobs(); stopEngines(); await app.close().catch(() => undefined); closeDb(); process.exit((globalThis as any).omiraExit ?? 0) }; for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(s, stop)
+  try { await app.listen({ host: config.host, port: config.port }) } catch (e: any) { log('error', e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. OMIRA DATA may already be running.` : String(e)); process.exit(1) }
+  const getReady = setTimeout(warm, 20_000); getReady.unref()
+  every(1, remind, 'reminders'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(15, () => sync(2), 'zoom check'); every(10, wakeUp, 'Omira Brain')
+  log('info', 'OMIRA DATA is running', { url: config.publicUrl || `http://127.0.0.1:${config.port}`, owner: hasOwner() })
+}

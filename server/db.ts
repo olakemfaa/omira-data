@@ -1,0 +1,92 @@
+// One database file. Tables for every section are made from shared/schema.ts, and new fields are added on their own when the app is updated.
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { config } from './config.ts'
+import { RESOURCES, type FieldType } from '../shared/schema.ts'
+
+let db: DatabaseSync | null = null
+const numeric = new Set<FieldType>(['int', 'num', 'usd', 'ngn', 'percent', 'bool', 'rating'])
+const FIXED = `
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, username TEXT UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', grants TEXT, brain_off TEXT, phone TEXT, timezone TEXT, avatar TEXT, prefs TEXT, mfa_secret TEXT, mfa_on INTEGER DEFAULT 0, recovery TEXT, zoom_email TEXT, created_at TEXT NOT NULL, last_login_at TEXT);
+CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, csrf TEXT NOT NULL, created_at TEXT, expires_at TEXT, last_seen TEXT, ip TEXT, agent TEXT);
+CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, kind TEXT, token_hash TEXT UNIQUE, email TEXT, name TEXT, role TEXT, user_id TEXT, staff_id TEXT, created_by TEXT, created_at TEXT, expires_at TEXT, used_at TEXT);
+CREATE TABLE IF NOT EXISTS account_requests (id TEXT PRIMARY KEY, name TEXT, email TEXT, username TEXT, phone TEXT, note TEXT, password_hash TEXT, status TEXT DEFAULT 'pending', ip TEXT, device TEXT, visitor_id TEXT, created_at TEXT, decided_by TEXT, decided_at TEXT);
+CREATE TABLE IF NOT EXISTS usage_limits (key TEXT PRIMARY KEY, count INTEGER, reset_at TEXT);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT, type TEXT, size INTEGER, sha TEXT, resource TEXT, record_id TEXT, created_by TEXT, created_at TEXT, deleted_at TEXT);
+CREATE INDEX IF NOT EXISTS files_rec ON files(resource, record_id);
+CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, resource TEXT, record_id TEXT, user_id TEXT, body TEXT, at TEXT);
+CREATE INDEX IF NOT EXISTS comments_rec ON comments(resource, record_id);
+CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, resource TEXT, record_id TEXT, user_id TEXT, who TEXT, at TEXT, kind TEXT, changes TEXT);
+CREATE INDEX IF NOT EXISTS history_rec ON history(resource, record_id);
+CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, user_id TEXT, title TEXT, body TEXT, link TEXT, kind TEXT, at TEXT, read_at TEXT);
+CREATE INDEX IF NOT EXISTS notes_user ON notifications(user_id, at);
+CREATE TABLE IF NOT EXISTS push_subs (id TEXT PRIMARY KEY, user_id TEXT, endpoint TEXT UNIQUE, keys TEXT, device TEXT, created_at TEXT, last_ok TEXT, fails INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS watch_events (id INTEGER PRIMARY KEY, at TEXT, user_id TEXT, who TEXT, email TEXT, kind TEXT, action TEXT, target TEXT, link TEXT, detail TEXT, ok INTEGER, status INTEGER, reason TEXT, ms INTEGER, ip TEXT, place TEXT, device TEXT, session TEXT, visitor_id TEXT);
+CREATE INDEX IF NOT EXISTS watch_at ON watch_events(at); CREATE INDEX IF NOT EXISTS watch_user ON watch_events(user_id, at);
+CREATE TABLE IF NOT EXISTS watch_days (user_id TEXT, day TEXT, page TEXT, seconds INTEGER DEFAULT 0, opens INTEGER DEFAULT 0, PRIMARY KEY(user_id, day, page));
+CREATE TABLE IF NOT EXISTS watch_now (user_id TEXT PRIMARY KEY, page TEXT, device TEXT, ip TEXT, place TEXT, at TEXT, state TEXT);
+CREATE TABLE IF NOT EXISTS visitors (id TEXT PRIMARY KEY, first_at TEXT, last_at TEXT, hits INTEGER DEFAULT 0, ip TEXT, ips TEXT, country TEXT, region TEXT, city TEXT, lat REAL, lon REAL, network TEXT, browser TEXT, system TEXT, device TEXT, agent TEXT, screen TEXT, language TEXT, timezone TEXT, referrer TEXT, details TEXT, name TEXT, email TEXT, user_id TEXT, applicant_id TEXT);
+CREATE INDEX IF NOT EXISTS visitors_last ON visitors(last_at);
+CREATE TABLE IF NOT EXISTS visitor_hits (id INTEGER PRIMARY KEY, visitor_id TEXT, at TEXT, path TEXT, ip TEXT, referrer TEXT, seconds INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS hits_visitor ON visitor_hits(visitor_id, at);
+CREATE TABLE IF NOT EXISTS sheets (id TEXT PRIMARY KEY, name TEXT, state TEXT, industry TEXT, pinned INTEGER DEFAULT 0, notes TEXT, source TEXT, created_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, title TEXT, lead_id TEXT, user_id TEXT, campaign_id TEXT, session_id TEXT, meeting_id TEXT, direction TEXT DEFAULT 'Outbound', number TEXT, started_at TEXT, connected_at TEXT, ended_at TEXT, seconds INTEGER, outcome TEXT, human INTEGER, dm_reached INTEGER, dm_name_got INTEGER, email_got INTEGER, notes TEXT, provider TEXT, provider_id TEXT, provider_log TEXT, file_id TEXT, media_url TEXT, segments TEXT, transcript TEXT, transcript_source TEXT, summary TEXT, proposal TEXT, score REAL, review TEXT, manager_score REAL, manager_note TEXT, manager_id TEXT, shared_at TEXT, seen_at TEXT, ai_state TEXT, ai_note TEXT, wrap_seconds INTEGER, confirmed_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE INDEX IF NOT EXISTS calls_user ON calls(user_id, started_at); CREATE INDEX IF NOT EXISTS calls_lead ON calls(lead_id); CREATE INDEX IF NOT EXISTS calls_prov ON calls(provider_id); CREATE INDEX IF NOT EXISTS calls_at ON calls(started_at);
+CREATE TABLE IF NOT EXISTS dial_sessions (id TEXT PRIMARY KEY, user_id TEXT, campaign_id TEXT, started_at TEXT, ended_at TEXT, state TEXT, state_at TEXT, lead_id TEXT, call_id TEXT, talk INTEGER DEFAULT 0, wrap INTEGER DEFAULT 0, paused INTEGER DEFAULT 0, ready INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS lead_leases (lead_id TEXT PRIMARY KEY, user_id TEXT, until TEXT);
+CREATE TABLE IF NOT EXISTS setter_days (user_id TEXT, day TEXT, dials INTEGER DEFAULT 0, spoken INTEGER DEFAULT 0, dms INTEGER DEFAULT 0, dm_names INTEGER DEFAULT 0, emails INTEGER DEFAULT 0, callbacks INTEGER DEFAULT 0, bookings INTEGER DEFAULT 0, talk INTEGER DEFAULT 0, note TEXT, by_id TEXT, at TEXT, PRIMARY KEY(user_id, day));
+CREATE TABLE IF NOT EXISTS chat_rooms (id TEXT PRIMARY KEY, name TEXT, kind TEXT, created_by TEXT, at TEXT, last_at TEXT);
+CREATE TABLE IF NOT EXISTS chat_members (room_id TEXT, user_id TEXT, read_at TEXT, PRIMARY KEY(room_id, user_id));
+CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY, room_id TEXT, user_id TEXT, body TEXT, file_id TEXT, at TEXT, deleted_at TEXT);
+CREATE INDEX IF NOT EXISTS chat_room ON chat_messages(room_id, id);
+CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, kind TEXT, ref TEXT, payload TEXT, state TEXT, attempts INTEGER DEFAULT 0, run_after TEXT, message TEXT, error TEXT, created_at TEXT, started_at TEXT, finished_at TEXT, priority INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, run_after);
+CREATE TABLE IF NOT EXISTS zoom_events (key TEXT PRIMARY KEY, event TEXT, body TEXT, at TEXT, state TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS clock (id TEXT PRIMARY KEY, staff_id TEXT, user_id TEXT, client_id TEXT, started_at TEXT, ended_at TEXT, break_at TEXT, break_seconds INTEGER DEFAULT 0, worklog_id TEXT, ip TEXT, place TEXT);
+CREATE TABLE IF NOT EXISTS fx (day TEXT PRIMARY KEY, rate REAL, source TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS brain_messages (id INTEGER PRIMARY KEY, user_id TEXT, role TEXT, body TEXT, used TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS forms (id TEXT PRIMARY KEY, slug TEXT UNIQUE, title TEXT, intro TEXT, kind TEXT, status TEXT, items TEXT, settings TEXT, created_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS form_responses (id TEXT PRIMARY KEY, form_id TEXT, applicant_id TEXT, answers TEXT, email TEXT, score REAL, score_of REAL, given TEXT, released_at TEXT, seconds INTEGER, at TEXT, updated_at TEXT, seen_at TEXT, note TEXT, visitor_id TEXT, user_id TEXT, ip TEXT, city TEXT, country TEXT, place TEXT, device TEXT, device_kind TEXT, browser TEXT, system TEXT, token TEXT, deleted_at TEXT);
+CREATE INDEX IF NOT EXISTS responses_form ON form_responses(form_id, at);
+CREATE TABLE IF NOT EXISTS form_opens (id TEXT PRIMARY KEY, form_id TEXT, visitor_id TEXT, at TEXT, started_at TEXT, done_at TEXT, page INTEGER, response_id TEXT, ip TEXT, device TEXT);
+CREATE INDEX IF NOT EXISTS opens_form ON form_opens(form_id, at);
+CREATE TABLE IF NOT EXISTS insights (key TEXT PRIMARY KEY, tone TEXT, title TEXT, facts TEXT, advice TEXT, link TEXT, needs TEXT, weight REAL, draft TEXT, first_at TEXT, last_at TEXT, gone_at TEXT);
+CREATE TABLE IF NOT EXISTS insight_hidden (key TEXT, user_id TEXT, until TEXT, PRIMARY KEY(key, user_id));
+CREATE TABLE IF NOT EXISTS brain_memory (id TEXT PRIMARY KEY, user_id TEXT, body TEXT, by_id TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS reminders (key TEXT PRIMARY KEY, at TEXT);
+`
+const EXTRA: Record<string, string[]> = { leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
+export function database() {
+  if (db) return db
+  const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;')
+  d.exec('BEGIN IMMEDIATE'); try {
+    d.exec(FIXED)
+    for (const r of RESOURCES) {
+      d.exec(`CREATE TABLE IF NOT EXISTS ${r.key} (id TEXT PRIMARY KEY, created_at TEXT, updated_at TEXT, created_by TEXT, deleted_at TEXT)`); const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name))
+      for (const f of r.fields) if (!have.has(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); for (const x of EXTRA[r.key] ?? []) if (!have.has(x.split(' ')[0]!)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${x}`)
+      for (const f of r.fields) if (f.t === 'ref' || f.t === 'user') d.exec(`CREATE INDEX IF NOT EXISTS ix_${r.key}_${f.k} ON ${r.key}(${f.k})`)
+    }
+    d.exec('CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage)'); d.exec('COMMIT')
+  } catch (e) { d.exec('ROLLBACK'); d.close(); throw e }
+  db = d; return d
+}
+/** Adds a column for every field that has none yet. Nothing is ever removed. */
+export function addColumns() { const d = database(); for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`) } }
+export function closeDb() { db?.close(); db = null }
+export const now = () => new Date().toISOString()
+export const uuid = () => crypto.randomUUID()
+type V = SQLInputValue | undefined | boolean | object
+const bind = (v: V): SQLInputValue => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v !== null && typeof v === 'object' && !(v instanceof Uint8Array) ? JSON.stringify(v) : (v as SQLInputValue))
+const cache = new Map<string, ReturnType<DatabaseSync['prepare']>>(); let cachedFor: DatabaseSync | null = null
+const prep = (sql: string) => { const d = database(); if (cachedFor !== d) { cache.clear(); cachedFor = d } let s = cache.get(sql); if (!s) { s = d.prepare(sql); if (cache.size > 500) cache.clear(); cache.set(sql, s) } return s }
+export const one = <T = any>(sql: string, ...p: V[]): T | undefined => prep(sql).get(...p.map(bind)) as T | undefined
+export const all = <T = any>(sql: string, ...p: V[]): T[] => prep(sql).all(...p.map(bind)) as T[]
+export const run = (sql: string, ...p: V[]) => Number(prep(sql).run(...p.map(bind)).changes)
+export const count = (sql: string, ...p: V[]) => Number(Object.values(one(sql, ...p) ?? { n: 0 })[0] ?? 0)
+export function insert(table: string, row: Record<string, V>) { const k = Object.keys(row); run(`INSERT INTO ${table} (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`, ...k.map((x) => row[x])); return row }
+export function update(table: string, id: string, set: Record<string, V>) { const k = Object.keys(set); if (!k.length) return 0; return run(`UPDATE ${table} SET ${k.map((x) => x + '=?').join(',')} WHERE id=?`, ...k.map((x) => set[x]), id) }
+let depth = 0
+export function tx<T>(f: () => T): T { if (depth) return f(); const d = database(); d.exec('BEGIN IMMEDIATE'); depth++; try { const r = f(); d.exec('COMMIT'); return r } catch (e) { d.exec('ROLLBACK'); throw e } finally { depth-- } }
+export const json = <T = any>(v: unknown, fallback: T): T => { if (typeof v !== 'string' || !v) return fallback; try { return JSON.parse(v) as T } catch { return fallback } }
+export const setting = <T = any>(key: string, fallback: T): T => json(one('SELECT value FROM settings WHERE key=?', key)?.value, fallback)
+export const saveSetting = (key: string, value: unknown) => { run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, JSON.stringify(value)) }

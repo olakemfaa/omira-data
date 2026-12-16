@@ -1,0 +1,67 @@
+// Starts the app and picks the page for each address.
+import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './app.css'
+import { byKey } from '../../shared/schema.ts'
+import { api, can, deviceInfo, go, isAdmin, isOwner, paint, refresh, report, useApp, usePath } from './lib.ts'
+import { Button, Empty, Toasts, Wait } from './ui.tsx'
+import { Link, Request, SetUp, SignIn } from './gate.tsx'
+import { Shell } from './shell.tsx'
+import { Records } from './records.tsx'
+import Dashboard from './dashboard.tsx'
+
+// Larger pages are fetched when they are first opened.
+const from = <T extends Record<string, any>>(load: () => Promise<T>, name: keyof T) => lazy(async () => ({ default: (await load())[name] as React.ComponentType<any> }))
+const L = { ops: () => import('./ops.tsx'), sales: () => import('./sales.tsx'), data: () => import('./data.tsx'), money: () => import('./money.tsx'), forms: () => import('./forms.tsx'), stats: () => import('./stats.tsx'), team: () => import('./team.tsx'), tools: () => import('./tools.tsx'), brain: () => import('./brain.tsx'), admin: () => import('./admin.tsx') }
+const PublicForm = lazy(() => import('./publicform.tsx')), Dialer = lazy(() => import('./dialer.tsx')), WorkLog = from(L.ops, 'WorkLog'), Schedule = from(L.ops, 'Schedule'), Setting = from(L.sales, 'Setting'), Calls = from(L.sales, 'Calls'), CallPage = from(L.sales, 'CallPage'), Calendar = from(L.sales, 'Calendar'), Pipeline = from(L.sales, 'Pipeline'), Playbook = from(L.sales, 'Playbook'), Sheets = from(L.data, 'Sheets'), Sheet = from(L.data, 'Sheet'), ClientPayments = from(L.money, 'ClientPayments'), Payroll = from(L.money, 'Payroll'), Business = from(L.money, 'Business')
+const Forms = from(L.forms, 'Forms'), FormBuilder = from(L.forms, 'FormBuilder'), Responses = from(L.forms, 'Responses'), FormStats = from(L.forms, 'FormStats'), Stats = from(L.stats, 'Stats'), Section = from(L.stats, 'Section'), Applications = from(L.team, 'Applications'), Staff = from(L.team, 'Staff'), Campaigns = from(L.team, 'Campaigns'), Reports = from(L.team, 'Reports'), Chat = from(L.tools, 'Chat'), OmiraMap = from(L.tools, 'OmiraMap'), Notifications = from(L.tools, 'Notifications'), Me = from(L.tools, 'Me')
+const Conversation = from(L.brain, 'Conversation'), BrainPage = from(L.brain, 'BrainPage'), Memory = from(L.brain, 'Memory'), Library = from(L.brain, 'Library'), Team = from(L.admin, 'Team'), Watch = from(L.admin, 'Watch'), Visitors = from(L.admin, 'Visitors'), Workshop = from(L.admin, 'Workshop'), Connections = from(L.admin, 'Connections'), Settings = from(L.admin, 'Settings')
+
+class Safe extends Component<{ at: string; children: ReactNode }, { bad: string }> {
+  state = { bad: '' }; static getDerivedStateFromError(e: Error) { return { bad: e.message || 'Error' } }
+  componentDidCatch(e: Error) {
+    // After an update an old page may ask for a file that no longer exists. One reload fixes that.
+    if (/dynamically imported|module script|Importing a module|preload CSS/i.test(e.message) && Date.now() - Number(sessionStorage.getItem('again') ?? 0) > 20_000) { sessionStorage.setItem('again', String(Date.now())); location.reload(); return } report(e.message, e.stack)
+  }
+  componentDidUpdate(p: { at: string }) { if (p.at !== this.props.at && this.state.bad) this.setState({ bad: '' }) }
+  render() { return this.state.bad ? <div className="page"><Empty title="This page ran into a problem" text="It has been noted in the App workshop. Try again, or open another page."><Button onClick={() => location.reload()}>Reload</Button></Empty></div> : this.props.children }
+}
+const None = ({ text = 'Your account cannot open this page. Ask an admin if you need it.' }: { text?: string }) => <div className="page"><Empty title={text.startsWith('Your') ? 'Not available to you' : 'Page not found'} text={text}><Button onClick={() => go('/')}>Go to the dashboard</Button></Empty></div>
+
+function Page({ path }: { path: string }) {
+  const [, a = '', b = '', c = ''] = path.split('/').map(decodeURIComponent), id = c || undefined
+  if (!a) return <Dashboard />
+  if (a === 'r') { const r = byKey[b]; if (!r) return <None text="That page does not exist." />; if (!can(r.module, 1)) return <None />; return b === 'applicants' ? <Applications id={id} /> : b === 'staff' ? <Staff id={id} /> : b === 'campaigns' ? <Campaigns id={id} /> : b === 'daily_reports' ? <Reports id={id} /> : b === 'placements' ? <Records key={b} resource={b} id={id} title="Virtual assistants" text="Which assistant works for which client, and when." /> : <Records key={b} resource={b} id={id} /> }
+  if (a === 'ops') return !can('worklog', 1) ? <None /> : b === 'schedule' ? <Schedule /> : <WorkLog id={id} />
+  if (a === 'sales') { if (b === 'dialer') return can('dialer', 2) ? <Dialer /> : <None />; if (b === 'setting') return can('appointments', 1) ? <Setting /> : <None />; if (b === 'calls') return !can('calls', 1) ? <None /> : id ? <CallPage key={id} id={id} /> : <Calls />; if (b === 'calendar') return can('meetings', 1) ? <Calendar id={id} /> : <None />; if (b === 'pipeline') return can('pipeline', 1) ? <Pipeline id={id} /> : <None />; if (b === 'playbook') return !can('playbook', 1) ? <None /> : c === 'grading' ? <Playbook rules /> : <Playbook id={id} /> }
+  if (a === 'data') return !can('leads', 1) ? <None /> : b ? <Sheet key={b} id={b} /> : <Sheets />
+  if (a === 'money') return b === 'clients' ? (can('client_payments', 2) ? <ClientPayments /> : <None />) : b === 'payroll' && can('staff_payments', 2) ? <Payroll /> : <None />
+  if (a === 'forms') return !can('forms', 1) ? <None /> : !b ? <Forms /> : c === 'stats' ? <FormStats key={b} id={b} /> : c === 'responses' ? <Responses key={b} id={b} /> : <FormBuilder key={b} id={b} part={c} />
+  if (a === 'stats') return !b ? <Stats /> : b === 'business' ? (can('ops_stats', 2) ? <Business /> : <None />) : <Section key={b} k={b} />
+  if (a === 'team' && b === 'reports') return can('reports', 1) ? <Reports /> : <None />
+  if (a === 'chat') return can('chat', 1) ? <Chat id={b || undefined} /> : <None />
+  if (a === 'map') return can('map', 1) ? <OmiraMap /> : <None />
+  if (a === 'notifications') return <Notifications />
+  if (a === 'me') return <Me />
+  if (a === 'brain') return !can('brain', 1) ? <None /> : b === 'library' ? <Library id={id} /> : b === 'memory' ? <Memory /> : <BrainPage />
+  if (a === 'admin') { if (b === 'team') return isAdmin() ? <Team /> : <None />; if (b === 'settings') return can('settings', 2) ? <Settings /> : <None />; if (b === 'connections') return can('settings', 2) ? <Connections /> : <None />; if (!isOwner()) return <None />; if (b === 'watch') return <Watch />; if (b === 'visitors') return <Visitors />; if (b === 'workshop') return <Workshop id={id} /> }
+  return <None text="That page does not exist." />
+}
+
+/** Records the visit and how long the page stays open. The sign-in page and the forms say so. */
+function Visit({ path }: { path: string }) { useEffect(() => { const at = Date.now(); void api('POST', '/api/visit', { path, referrer: document.referrer || undefined, info: deviceInfo() }).catch(() => undefined); const bye = () => { const seconds = Math.round((Date.now() - at) / 1000); if (seconds > 1) void fetch('/api/stay', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-csrf': useApp.getState().session?.csrf ?? '' }, body: JSON.stringify({ seconds: Math.min(seconds, 3600) }) }).catch(() => undefined) }; addEventListener('pagehide', bye); return () => { removeEventListener('pagehide', bye); bye() } }, [path]); return null }
+
+function App() {
+  const path = usePath(), s = useApp((x) => x.session), failed = useApp((x) => x.failed); useApp((x) => x.version)
+  const form = path === '/apply' ? 'apply' : /^\/f\/([^/]+)/.exec(path)?.[1], [, kind, token] = /^\/(invite|reset)\/([^/]+)/.exec(path) ?? []
+  if (!s) return failed ? <div className="page"><Empty title="OMIRA DATA cannot be reached" text={failed}><Button kind="main" onClick={() => void refresh()}>Try again</Button></Empty></div> : <div className="page"><Wait n={3} /></div>
+  let body: ReactNode
+  if (form) body = <PublicForm key={form} slug={form} />
+  else if (kind && token) body = <Link kind={kind as any} token={token} />
+  else if (s.site.setup) body = <SetUp />
+  else if (!s.user) body = path === '/request' && s.site.requests ? <Request /> : <SignIn />
+  else body = <Shell brain={<Conversation />}><Safe at={path}><Suspense fallback={<div className="page"><Wait n={3} /></div>}><Page path={path} /></Suspense></Safe></Shell>
+  return <><Visit path={path} /><Safe at={path}><Suspense fallback={<div className="page"><Wait n={3} /></div>}>{body}</Suspense></Safe><Toasts /></>
+}
+paint(); void refresh(); createRoot(document.getElementById('root')!).render(<App />)
+if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) go(e.data.go) }) }

@@ -1,0 +1,104 @@
+// How forms work: the kinds of question, the rules for an answer, which page comes next and how a quiz is marked.
+// The form page and the server both use this file, so what a person sees and what is accepted can never differ.
+import { DEFAULT_QUESTIONS, SKILLS } from './schema.ts'
+
+export const ITEM_TYPES = {
+  text: 'Short answer', long: 'Paragraph', select: 'Multiple choice', multi: 'Checkboxes', dropdown: 'Dropdown', yesno: 'Yes or no', picture: 'Picture choice', scale: 'Linear scale', rating: 'Rating', slider: 'Slider', nps: 'How likely, 0 to 10', grid: 'Multiple choice grid', checkgrid: 'Checkbox grid', rank: 'Put in order',
+  number: 'Number', email: 'Email', phone: 'Phone', url: 'Web address', date: 'Date', time: 'Time', datetime: 'Date and time', duration: 'Length of time', file: 'File upload', voice: 'Voice recording', sign: 'Signature', consent: 'Agreement', position: 'Open positions',
+  section: 'Section', note: 'Title and text', image: 'Picture', video: 'Video',
+} as const
+export type ItemType = keyof typeof ITEM_TYPES
+export const LAYOUT: ItemType[] = ['section', 'note', 'image', 'video']
+export const CHOICE: ItemType[] = ['select', 'multi', 'dropdown', 'yesno', 'picture', 'position']
+export const NUMERIC: ItemType[] = ['scale', 'rating', 'slider', 'nps', 'number']
+export const FILES: ItemType[] = ['file', 'voice', 'sign']
+export const FILE_KINDS = { any: 'Any kind', document: 'Documents', picture: 'Pictures', audio: 'Audio', video: 'Video', sheet: 'Spreadsheets' } as const
+export const KIND_EXT: Record<string, string[]> = { document: ['pdf', 'doc', 'docx', 'txt', 'pptx'], picture: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'heic'], audio: ['mp3', 'm4a', 'wav', 'ogg', 'opus', 'aac', 'webm'], video: ['mp4', 'mov', 'webm'], sheet: ['csv', 'xls', 'xlsx'] }
+export const RULES = { num_gt: 'Number greater than', num_lt: 'Number less than', num_between: 'Number between', num_whole: 'Whole number', has: 'Text contains', hasnt: 'Text does not contain', min_len: 'At least this many characters', max_len: 'At most this many characters', min_words: 'At least this many words', pattern: 'Matches a pattern', pick_min: 'Choose at least', pick_max: 'Choose at most', pick_exact: 'Choose exactly' } as const
+export type Rule = { kind: keyof typeof RULES; a?: string; b?: string; message?: string }
+export type Show = { q: string; op: 'is' | 'not' | 'filled' | 'empty' | 'more' | 'less'; v?: string }
+export type Item = {
+  id: string; type: ItemType; label: string; help?: string; required?: boolean; image?: string
+  options?: string[]; other?: boolean; shuffle?: boolean; pics?: Record<string, string>; go?: Record<string, string>
+  rows?: string[]; oneEach?: boolean; min?: number; max?: number; step?: number; low?: string; high?: string; icon?: 'star' | 'heart' | 'thumb'
+  files?: number; mb?: number; kinds?: (keyof typeof FILE_KINDS)[]; rule?: Rule; show?: Show
+  points?: number; correct?: string[]; right?: string; wrong?: string; url?: string; next?: string; maps?: string
+}
+export type Settings = {
+  color?: string; header?: string; thanks?: string; another?: boolean; edit?: boolean; summary?: boolean; progress?: boolean; shuffle?: boolean; email?: boolean; once?: boolean; team?: boolean
+  opens?: string | null; closes?: string | null; max?: number | null; closed?: string; redirect?: string; notify?: string[]; position?: string | null
+  quiz?: boolean; release?: 'now' | 'later'; missed?: boolean; answers?: boolean; pass?: number | null
+}
+export type Answer = any
+export type Answers = Record<string, Answer>
+export const isQuestion = (i: Item) => !LAYOUT.includes(i.type)
+export const choicesOf = (i: Item) => (i.type === 'yesno' ? ['Yes', 'No'] : i.options ?? [])
+export const OTHER = 'Other: '
+export const empty = (v: Answer): boolean => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.values(v).some((x) => !empty(x)))
+const list = (v: Answer): string[] => (Array.isArray(v) ? v.map(String) : empty(v) ? [] : [String(v)])
+const num = (v: any) => Number(String(v).replace(/[$₦,\s]/g, ''))
+
+/** Whether a question is showing, given what has been answered so far. */
+export function shown(i: Item, a: Answers): boolean {
+  const s = i.show; if (!s?.q) return true; const v = a[s.q], l = list(v).map((x) => x.toLowerCase()), w = String(s.v ?? '').toLowerCase()
+  return s.op === 'filled' ? !empty(v) : s.op === 'empty' ? empty(v) : s.op === 'is' ? l.includes(w) : s.op === 'not' ? !l.includes(w) : s.op === 'more' ? !empty(v) && num(v) > num(s.v) : !empty(v) && num(v) < num(s.v)
+}
+export type Page = { id: string; section: Item | null; items: Item[] }
+export function pages(items: Item[]): Page[] { const out: Page[] = [{ id: 'start', section: null, items: [] }]; for (const i of items) if (i.type === 'section') out.push({ id: i.id, section: i, items: [] }); else out[out.length - 1]!.items.push(i); if (!out[0]!.items.length && out.length > 1) out.shift(); return out }
+/** The page after this one. A choice that jumps to a section wins over the order of the pages. */
+export function nextPage(P: Page[], at: number, a: Answers): number | null {
+  const p = P[at]!; let to: string | undefined = p.section?.next; for (const i of p.items) if (i.go && ['select', 'dropdown', 'yesno', 'picture'].includes(i.type) && shown(i, a)) { const g = i.go[String(a[i.id] ?? '')] ?? (String(a[i.id] ?? '').startsWith(OTHER) ? i.go.Other : undefined); if (g && g !== 'next') to = g }
+  if (to === 'submit') return null; if (to && to !== 'next') { const n = P.findIndex((x) => x.id === to); if (n > at) return n } return at + 1 < P.length ? at + 1 : null
+}
+/** The questions a person actually meets on their way through. Anything they skipped past does not count. */
+export function route(items: Item[], a: Answers): Item[] { const P = pages(items), out: Item[] = []; let at: number | null = 0; while (at !== null) { out.push(...P[at]!.items.filter((i) => isQuestion(i) && shown(i, a))); at = nextPage(P, at, a) } return out }
+
+/** Checks one answer. Gives back the tidied answer, or a sentence saying what is wrong. */
+export function read(i: Item, raw: Answer): { v?: Answer; error?: string } {
+  const bad = (error: string) => ({ error }); if (empty(raw) || (i.type === 'consent' && raw !== 'Yes' && raw !== true)) return i.required ? bad(i.type === 'consent' ? 'Tick the box to continue.' : CHOICE.includes(i.type) ? 'Choose an answer.' : FILES.includes(i.type) ? 'Add a file.' : 'This question needs an answer.') : {}
+  const opts = choicesOf(i), okOpt = (x: string) => opts.includes(x) || (!!i.other && x.startsWith(OTHER) && x.length > OTHER.length); let v: Answer = raw
+  switch (i.type) {
+    case 'text': case 'long': v = String(raw).trim().slice(0, i.type === 'long' ? 10_000 : 600); if (!v) return i.required ? bad('This question needs an answer.') : {}; break
+    case 'email': v = String(raw).trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v)) return bad('Enter a full email address.'); break
+    case 'phone': v = String(raw).trim().slice(0, 40); if (v.replace(/\D/g, '').length < 7) return bad('Enter a full phone number.'); break
+    case 'url': v = String(raw).trim().slice(0, 600); if (!/^https?:\/\//i.test(v)) v = 'https://' + v; if (!/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(v)) return bad('Enter a web address, such as example.com.'); break
+    case 'number': v = num(raw); if (!Number.isFinite(v)) return bad('Enter a number.'); if (i.min !== undefined && v < i.min) return bad(`Enter ${i.min} or more.`); if (i.max !== undefined && v > i.max) return bad(`Enter ${i.max} or less.`); break
+    case 'scale': case 'rating': case 'slider': case 'nps': { v = num(raw); const [lo, hi] = range(i); if (!Number.isFinite(v) || v < lo || v > hi) return bad(`Choose from ${lo} to ${hi}.`); break }
+    case 'date': v = String(raw); if (!/^\d{4}-\d\d-\d\d$/.test(v) || Number.isNaN(Date.parse(v))) return bad('Enter a real date.'); break
+    case 'time': v = String(raw).slice(0, 5); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return bad('Enter a time.'); break
+    case 'datetime': v = String(raw).slice(0, 16); if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v) || Number.isNaN(Date.parse(v))) return bad('Enter a date and a time.'); break
+    case 'duration': v = String(raw); if (!/^\d{1,3}:[0-5]\d:[0-5]\d$/.test(v)) return bad('Enter hours, minutes and seconds.'); break
+    case 'select': case 'dropdown': case 'yesno': case 'picture': case 'position': v = String(raw).slice(0, 400); if (!okOpt(v)) return bad('Choose one of the answers.'); break
+    case 'multi': v = [...new Set(list(raw).map((x) => x.slice(0, 400)))]; if (!v.every(okOpt)) return bad('Choose from the answers shown.'); break
+    case 'rank': v = list(raw); if (v.length !== opts.length || new Set(v).size !== v.length || !v.every((x: string) => opts.includes(x))) return bad('Put every item in order.'); break
+    case 'grid': case 'checkgrid': { if (typeof raw !== 'object') return bad('Fill in the grid.'); const o: any = {}, used: string[] = []; for (const r of i.rows ?? []) { const x = list(raw[r]).filter((c) => opts.includes(c)); if (!x.length) { if (i.required) return bad(`Choose an answer for "${r}".`); continue } o[r] = i.type === 'grid' ? x[0] : x; used.push(...(i.type === 'grid' ? [x[0]!] : x)) } if (i.oneEach && new Set(used).size !== used.length) return bad('Each column can be chosen only once.'); if (empty(o)) return {}; v = o; break }
+    case 'consent': v = 'Yes'; break
+    case 'file': case 'voice': case 'sign': v = raw; break
+  }
+  const R = i.rule, l = Array.isArray(v) ? v.length : 0, t = String(v), A = num(R?.a ?? 0), B = num(R?.b ?? 0); if (R) { let ok = true, why = ''; switch (R.kind) { case 'num_gt': ok = num(v) > A; why = `Enter a number greater than ${R.a}.`; break; case 'num_lt': ok = num(v) < A; why = `Enter a number less than ${R.a}.`; break; case 'num_between': ok = num(v) >= A && num(v) <= B; why = `Enter a number from ${R.a} to ${R.b}.`; break; case 'num_whole': ok = Number.isInteger(num(v)); why = 'Enter a whole number.'; break; case 'has': ok = t.toLowerCase().includes(String(R.a ?? '').toLowerCase()); why = `The answer must contain "${R.a}".`; break; case 'hasnt': ok = !t.toLowerCase().includes(String(R.a ?? '').toLowerCase()); why = `The answer must not contain "${R.a}".`; break; case 'min_len': ok = t.length >= A; why = `Write at least ${R.a} characters.`; break; case 'max_len': ok = t.length <= A; why = `Write at most ${R.a} characters.`; break; case 'min_words': ok = t.split(/\s+/).filter(Boolean).length >= A; why = `Write at least ${R.a} words.`; break; case 'pattern': try { ok = new RegExp(`^(?:${String(R.a ?? '').slice(0, 200)})$`).test(t.slice(0, 500)) } catch { ok = true } why = 'Check the format of this answer.'; break; case 'pick_min': ok = l >= A; why = `Choose at least ${R.a}.`; break; case 'pick_max': ok = l <= A; why = `Choose at most ${R.a}.`; break; case 'pick_exact': ok = l === A; why = `Choose exactly ${R.a}.`; break } if (!ok) return bad(R.message || why) }
+  return { v }
+}
+export const range = (i: Item): [number, number] => (i.type === 'nps' ? [0, 10] : i.type === 'rating' ? [1, i.max ?? 5] : i.type === 'slider' ? [i.min ?? 0, i.max ?? 100] : [i.min ?? 1, i.max ?? 5])
+export const say = (v: Answer): string => (empty(v) ? '' : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? x.name : x)).join(', ') : typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${Array.isArray(x) ? x.join(', ') : x}`).join('; ') : String(v))
+
+export type Mark = { got: number; of: number; right: boolean | null }
+/** Marks a quiz. Questions without an answer key wait for a person to give the points. */
+export function grade(items: Item[], a: Answers, given: Record<string, number> = {}) {
+  const per: Record<string, Mark> = {}; let got = 0, of = 0, waiting = 0; for (const i of items) { if (!isQuestion(i) || !i.points) continue; const key = (i.correct ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean), v = list(a[i.id]).map((x) => x.trim().toLowerCase()); let right: boolean | null = null; if (key.length) right = i.type === 'multi' ? v.length === key.length && v.every((x) => key.includes(x)) : i.type === 'rank' ? v.join('|') === key.join('|') : v.length > 0 && key.includes(v[0]!); const g = given[i.id] !== undefined ? Math.min(i.points, Math.max(0, given[i.id]!)) : right ? i.points : 0; if (right === null && given[i.id] === undefined) waiting++; per[i.id] = { got: g, of: i.points, right: given[i.id] !== undefined ? g === i.points : right }; got += g; of += i.points } return { got, of, per, waiting }
+}
+
+let n = 0; const q = (type: ItemType, label: string, o: Partial<Item> = {}): Item => ({ id: `t${++n}`, type, label, required: !LAYOUT.includes(type), ...o })
+/** The application form Omira starts with, with the older list of questions turned into sections. */
+export const APPLICATION: Item[] = (() => { const out: Item[] = []; let s = ''; for (const { section, ...x } of DEFAULT_QUESTIONS) { if (section && section !== s) { out.push({ id: 's_' + section.toLowerCase().replace(/\W+/g, '_'), type: 'section', label: section }); if (!s) out.push({ id: 'q_position', type: 'position', label: 'Which job are you applying for?', required: false, maps: 'position' }); s = section } out.push(x.id === 'q_voice' ? { ...x, type: 'voice', help: 'Press record and speak for about a minute, or attach a recording.' } : x.id === 'q_cv' ? { ...x, type: 'file', kinds: ['document'], files: 1 } : { ...x, type: x.type as ItemType }) } return out })()
+const AGREE = ['Strongly disagree', 'Disagree', 'Not sure', 'Agree', 'Strongly agree']
+export type Template = { key: string; name: string; about: string; kind: 'application' | 'form'; title: string; intro: string; items: Item[]; settings?: Settings }
+export const TEMPLATES: Template[] = [
+  { key: 'blank', name: 'Blank form', about: 'Start from nothing.', kind: 'form', title: 'Untitled form', intro: '', items: [{ id: 'q1', type: 'select', label: 'Untitled question', options: ['Option 1'], required: false }] },
+  { key: 'application', name: 'Job application', about: 'Feeds Applications, with CV and voice note.', kind: 'application', title: 'Work with Omira Staffing', intro: 'We match virtual assistants in Nigeria with businesses in the United States. Tell us about yourself. It takes about ten minutes.', items: APPLICATION, settings: { progress: true, thanks: 'Thank you. Your application is in. We read every one, and we will contact you by email or phone if there is a match.' } },
+  { key: 'skills', name: 'Skills test', about: 'A quiz that marks itself.', kind: 'form', title: 'Virtual assistant skills test', intro: 'Answer on your own, without help. You can take it once.', settings: { quiz: true, release: 'later', once: true, email: true, progress: true, pass: 70 }, items: [q('text', 'Full name'), q('select', 'A client emails you an angry complaint. What do you do first?', { options: ['Ignore it until tomorrow', 'Reply calmly, confirm what happened and tell your manager', 'Explain why it was not your fault', 'Forward it without a note'], correct: ['Reply calmly, confirm what happened and tell your manager'], points: 2 }), q('select', 'It is 10:00 AM in New York in January. What time is it in Lagos?', { options: ['2:00 PM', '3:00 PM', '4:00 PM', '5:00 PM'], correct: ['4:00 PM'], points: 2 }), q('multi', 'Which of these belong in a call note?', { options: ['Who you spoke to', 'What they asked for', 'Your opinion of their voice', 'When to call back'], correct: ['Who you spoke to', 'What they asked for', 'When to call back'], points: 2 }), q('long', 'Write a short, friendly email asking a client for a missing invoice.', { points: 4 })] },
+  { key: 'onboard', name: 'New client questions', about: 'What we need before an assistant starts.', kind: 'form', title: 'Getting started with Omira Staffing', intro: 'A few questions so your assistant can start well.', items: [q('text', 'Business name'), q('text', 'Your name'), q('email', 'Email address'), q('phone', 'Phone number'), q('multi', 'What should your assistant handle?', { options: SKILLS.slice(0, 11), other: true }), q('multi', 'Which days do you need them?', { options: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] }), q('time', 'What time should they start?'), q('time', 'What time should they finish?'), q('long', 'Which software do you use? Please do not write passwords here.', { required: false }), q('date', 'When would you like to begin?')] },
+  { key: 'happy', name: 'Client satisfaction', about: 'Find problems before a client leaves.', kind: 'form', title: 'How are we doing?', intro: 'Two minutes. Your answers go straight to the people who can fix things.', items: [q('text', 'Business name'), q('nps', 'How likely are you to recommend Omira Staffing to another business owner?', { low: 'Not likely', high: 'Very likely' }), q('grid', 'How is your assistant doing?', { rows: ['Quality of work', 'Speed', 'Communication', 'Being on time'], options: ['Poor', 'Fair', 'Good', 'Excellent'] }), q('rating', 'Overall, how happy are you?', { icon: 'star', max: 5 }), q('long', 'What is one thing we should do better?', { required: false }), q('yesno', 'Would you like a call from us?')] },
+  { key: 'team', name: 'Team feedback', about: 'Hear how assistants feel.', kind: 'form', title: 'How is work going?', intro: 'Be honest. This helps us support you.', items: [q('scale', 'How are you feeling about work this month?', { min: 1, max: 5, low: 'Struggling', high: 'Great' }), q('grid', 'How much do you agree?', { rows: ['I know what is expected of me', 'I get help when I ask', 'My workload is fair', 'My client treats me with respect'], options: AGREE }), q('long', 'What is the hardest part of your work?', { required: false }), q('long', 'What should we change?', { required: false })] },
+  { key: 'contact', name: 'Contact us', about: 'Name, contact details and a message.', kind: 'form', title: 'Contact Omira Staffing', intro: '', items: [q('text', 'Your name'), q('email', 'Email address'), q('phone', 'Phone number', { required: false }), q('long', 'How can we help?')] },
+  { key: 'event', name: 'Event sign-up', about: 'For trainings and community events.', kind: 'form', title: 'Save your place', intro: '', items: [q('text', 'Full name'), q('email', 'Email address'), q('phone', 'WhatsApp number'), q('select', 'Can you come?', { options: ['Yes, I will be there', 'Maybe', 'No, I cannot come'] }), q('text', 'Who are you bringing?', { required: false })] },
+]
