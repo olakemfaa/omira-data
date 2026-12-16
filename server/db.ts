@@ -63,12 +63,15 @@ CREATE TABLE IF NOT EXISTS insight_hidden (key TEXT, user_id TEXT, until TEXT, P
 CREATE TABLE IF NOT EXISTS brain_memory (id TEXT PRIMARY KEY, user_id TEXT, body TEXT, by_id TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS reminders (key TEXT PRIMARY KEY, at TEXT);
 `
-const EXTRA: Record<string, string[]> = { leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
+/** Columns that came after the first version. */
+const LATER: Record<string, string[]> = { finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT'], found: ['deep TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
+const EXTRA: Record<string, string[]> = { proposals: ['lat REAL', 'lon REAL'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
   if (db) return db
   const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;')
   d.exec('BEGIN IMMEDIATE'); try {
     d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
+    for (const [t, l] of Object.entries(LATER)) { const have = new Set(d.prepare(`PRAGMA table_info(${t})`).all().map((c: any) => c.name)); for (const c of l) if (!have.has(c.split(' ')[0]!)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`) }
     for (const r of RESOURCES) {
       d.exec(`CREATE TABLE IF NOT EXISTS ${r.key} (id TEXT PRIMARY KEY, created_at TEXT, updated_at TEXT, created_by TEXT, deleted_at TEXT)`); const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name))
       for (const f of r.fields) if (!have.has(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); for (const x of EXTRA[r.key] ?? []) if (!have.has(x.split(' ')[0]!)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${x}`)

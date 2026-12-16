@@ -10,6 +10,7 @@ import { store } from './files.ts'
 import type { Route } from './http.ts'
 import { enqueue, handle } from './jobs.ts'
 import { newCall } from './sales.ts'
+import { nobodyAnswered } from './callnow.ts'
 
 type Keys = { account: string; client: string; secret: string; hook: string }
 const keys = (): Keys | null => { const k = setting<any>('zoom', null); return k ? { account: k.account, client: k.client, secret: k.secret ? unseal(k.secret) : '', hook: k.hook ? unseal(k.hook) : '' } : null }
@@ -24,7 +25,7 @@ const person = (email?: string, zoomId?: string) => (email ? one('SELECT id FROM
 export function callFor(o: { callId: string; from?: string; to?: string; direction?: string; seconds?: number; at?: string; email?: string; zoomId?: string }) {
   const have = one('SELECT * FROM calls WHERE provider_id=?', o.callId); if (have) return have; const out = !/^in/i.test(o.direction ?? 'outbound'), theirs = phoneNorm(out ? o.to : o.from), uid = person(o.email, o.zoomId), at = o.at ?? now()
   // A call dialed inside the app a moment ago is the same call.
-  const near = theirs ? one("SELECT c.* FROM calls c LEFT JOIN leads l ON l.id=c.lead_id WHERE c.provider_id IS NULL AND c.deleted_at IS NULL AND c.provider='manual' AND l.phone_norm=? AND ABS(JULIANDAY(c.started_at)-JULIANDAY(?))*1440<10 ORDER BY ABS(JULIANDAY(c.started_at)-JULIANDAY(?)) LIMIT 1", theirs, at, at) : null; if (near) { update('calls', near.id, { provider_id: o.callId, provider: 'zoom', ...(o.seconds ? { seconds: o.seconds } : {}) }); return one('SELECT * FROM calls WHERE id=?', near.id) }
+  const near = theirs ? one("SELECT c.* FROM calls c LEFT JOIN leads l ON l.id=c.lead_id WHERE c.provider_id IS NULL AND c.deleted_at IS NULL AND c.provider IN ('manual','zoom') AND COALESCE(l.phone_norm, REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(c.number,'(',''),')',''),'-',''),' ',''),'+',''))=? AND ABS(JULIANDAY(c.started_at)-JULIANDAY(?))*1440<10 ORDER BY ABS(JULIANDAY(c.started_at)-JULIANDAY(?)) LIMIT 1", theirs, at, at) : null; if (near) { update('calls', near.id, { provider_id: o.callId, provider: 'zoom', ...(o.seconds ? { seconds: o.seconds } : {}) }); return one('SELECT * FROM calls WHERE id=?', near.id) }
   const lead = theirs ? one('SELECT id, business_name, phone, owner_id FROM leads WHERE phone_norm=? AND deleted_at IS NULL ORDER BY last_called_at DESC LIMIT 1', theirs) : null; return newCall({ lead_id: lead?.id ?? null, title: lead?.business_name ?? (out ? o.to : o.from) ?? 'Zoom call', number: lead?.phone ?? (out ? o.to : o.from), user_id: uid, direction: out ? 'Outbound' : 'Inbound', started_at: new Date(at).toISOString(), seconds: o.seconds ?? null, provider: 'zoom', provider_id: o.callId })
 }
 const num = (v: any) => String(v?.phone_number ?? v?.number ?? v ?? '')
@@ -38,7 +39,7 @@ handle('zoom', async (j) => {
   const e = one('SELECT * FROM zoom_events WHERE key=?', j.ref); if (!e) return; const b = json<any>(e.body, {}), o = b.payload?.object ?? {}, tok = b.download_token
   if (/^phone\.recording_completed/.test(e.event)) for (const r of o.recordings ?? [o]) await phoneRecording(r, tok)
   else if (/^phone\.recording_transcript_completed/.test(e.event)) { for (const r of o.recordings ?? [o]) { const c = one('SELECT * FROM calls WHERE provider_id=?', String(r.call_id)); void c } }
-  else if (/^phone\.(caller|callee)_ended/.test(e.event)) callFor({ callId: String(o.call_id), from: num(o.caller), to: num(o.callee), direction: e.event.includes('caller') ? 'outbound' : 'inbound', at: o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, seconds: o.answer_start_time && o.call_end_time ? Math.round((Date.parse(o.call_end_time) - Date.parse(o.answer_start_time)) / 1000) : 0, zoomId: (e.event.includes('caller') ? o.caller : o.callee)?.user_id })
+  else if (/^phone\.(caller|callee)_ended/.test(e.event)) { const c = callFor({ callId: String(o.call_id), from: num(o.caller), to: num(o.callee), direction: e.event.includes('caller') ? 'outbound' : 'inbound', at: o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, seconds: o.answer_start_time && o.call_end_time ? Math.round((Date.parse(o.call_end_time) - Date.parse(o.answer_start_time)) / 1000) : 0, zoomId: (e.event.includes('caller') ? o.caller : o.callee)?.user_id }); if (e.event.includes('caller') && !o.answer_start_time) nobodyAnswered(c) }
   else if (/^recording\.(completed|transcript_completed)/.test(e.event)) await meeting(o, tok)
   run("UPDATE zoom_events SET state='done' WHERE key=?", j.ref)
 }, (j, m) => { run("UPDATE zoom_events SET state='failed', note=? WHERE key=?", m, j.ref) })
@@ -48,6 +49,17 @@ export async function sync(days = 2) {
   try { let next = ''; do { const r = await api(`/phone/recordings?from=${day(days)}&to=${day(0)}&page_size=100${next ? `&next_page_token=${encodeURIComponent(next)}` : ''}`); for (const x of r.recordings ?? []) if (!one('SELECT 1 x FROM calls WHERE provider_id=? AND file_id IS NOT NULL', String(x.call_id ?? x.id))) { await phoneRecording(x); out.phone++ } next = r.next_page_token ?? '' } while (next) } catch (e) { notes.push(`Phone: ${(e as Error).message}`) }
   try { let next = ''; do { const r = await api(`/accounts/me/recordings?from=${day(days)}&to=${day(0)}&page_size=100${next ? `&next_page_token=${encodeURIComponent(next)}` : ''}`); for (const m of r.meetings ?? []) if (!one('SELECT 1 x FROM calls WHERE provider_id=? AND (file_id IS NOT NULL OR segments IS NOT NULL)', `meeting:${m.uuid}`)) { await meeting(m); out.meetings++ } next = r.next_page_token ?? '' } while (next) } catch (e) { notes.push(`Meetings: ${(e as Error).message}`) }
   saveSetting('zoom_sync', { at: now(), ...out, notes }); if (notes.length) log('warn', 'zoom check had problems', { notes }); return { ...out, notes }
+}
+/** Recordings can arrive on their own. */
+export const zoomReady = () => !!keys()?.client
+let soon: NodeJS.Timeout[] = []
+/** A recording is ready a little after the call, so Zoom is asked a few times instead of waiting for the next regular check. */
+export function lookSoon() { for (const t of soon) clearTimeout(t); soon = [40, 100, 200, 400, 800].map((s) => setTimeout(() => void sync(1).catch(() => undefined), s * 1000)); for (const t of soon) t.unref() }
+const nums = new Map<string, { v: string; at: number }>()
+/** The number this person's calls go out from. Asked once a day, in the background. */
+export function numberOf(userId: string): { account: string; number: string } | null {
+  const u = one('SELECT email, zoom_email FROM users WHERE id=?', userId); if (!u || !zoomReady()) return null; const who = u.zoom_email || u.email, have = nums.get(who)
+  if (!have || Date.now() - have.at > 864e5) { nums.set(who, { v: have?.v ?? '', at: Date.now() }); void api(`/phone/users/${encodeURIComponent(who)}`).then((r) => nums.set(who, { v: String(r.phone_numbers?.[0]?.number ?? ''), at: Date.now() }), () => undefined) } return { account: who, number: nums.get(who)?.v ?? '' }
 }
 export const zoomState = () => { const k = setting<any>('zoom', null); return { connected: !!k?.client, account: k?.account ?? '', client: k?.client ?? '', hook: !!k?.hook, embed: setting('zoom_embed', false), last: setting('zoom_sync', null), webhook: config.publicUrl ? `${config.publicUrl}/hooks/zoom` : null, events: ['phone.recording_completed', 'phone.caller_ended', 'phone.callee_ended', 'recording.completed', 'recording.transcript_completed'], lastEvent: one('SELECT event, at, state, note FROM zoom_events ORDER BY at DESC LIMIT 1') ?? null } }
 export function zoomRoutes(route: Route) {

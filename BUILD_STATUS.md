@@ -42,3 +42,10 @@ llama-server and whisper-server come from icL Scribe's tools. Models are in `OMI
 - Measured here: NJ HVAC 5,136 found, 3,043 websites checked, 60 to 150 seconds in all. TX dental 18,355 listed in 32 seconds, websites about 3.5 minutes.
 - Not proven: OpenStreetMap was too busy in every test. Accuracy was judged by reading samples, not by calling businesses. License lists other than NJ and TX were not run inside the app.
 - "Cleaners" on its own means a dry cleaner, so it is kept out of commercial cleaning. Check a sample whenever a type's words change.
+
+## Calling, menus and staff links
+- `server/callnow.ts` and `web/src/phone.tsx`: the Call button and the phone panel on every page. One Zoom window stays open for the whole visit and the dialer uses it too. Zoom's events become `phone` window events (ringing, connected, ended, missed).
+- A call without a result waits in `GET /api/call` for four days. `callai.ts` files it from the recording, and asks the person when a date is missing.
+- `shell.tsx` NAV holds the sections; `tabs` on a link puts several pages under one menu entry. Each person's order is `prefs.order`.
+- `POST /api/invites/staff` makes a staff link; `ABOUT_ME` in `accounts.ts` is the list of fields a new person may fill in.
+- The deeper dive is `deeper()` in `finder-worker.ts`. Tested with made-up businesses only, never yet on the real list.

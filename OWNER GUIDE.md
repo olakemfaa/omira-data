@@ -8,33 +8,43 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 2. Open **Data sheets**. Your 30 MIRODATA sheets are already there.
 3. Add your clients, your Nigerian staff, and who works for whom (**Virtual assistants**).
 4. In **Scripts and rules**, add your call script. Under **How calls are graded**, set what a good call looks like. The AI grades every recorded call with these.
-5. Make a **Campaign** (a sheet, a script and the hours to call), then press **Start calling** in the **Dialer**.
-6. Team members press **Request an account** on the sign-in page and choose a username and password. In **Admin, Team and access, Requests**, press **Accept**, choose their level and tick what they can see and do. They are added to Nigerian staff, payroll, the schedule and reports by themselves.
+5. In **Sales, Dialer**, open the **Campaigns** tab and make one (a sheet, a script and the hours to call). Then press **Start calling** in the **Auto dialer** tab.
+6. Team members press **Request an account** on the sign-in page and choose a username and password. In **Team, Accounts and invites, Requests**, press **Accept**, choose their level and tick what they can see and do. They are added to Nigerian staff, payroll, the schedule and reports by themselves. Or press **Invite with a link** in **Team, Nigerian staff**: the person makes their own account and fills in all their details.
 
 ## Where things are
 | You want | Go to |
 |---|---|
 | Who works for which client | Operations, Virtual assistants |
-| Hours and finished work | Operations, VA work log |
+| Hours and finished work | Operations, Work log |
 | Call leads one after another | Sales, Dialer |
-| Daily calling numbers | Sales, Appointment setting |
+| Call one business | The Call button beside any number on a data sheet or lead |
+| Leads as a list or a pipeline | Sales, Leads (two tabs) |
+| Daily calling numbers | Sales, Calls, Calling numbers tab |
 | Call recordings, scores and results | Sales, Calls and reviews |
-| Job applications and filters | Hiring, Applications |
-| Make any form, with its statistics | Hiring, Forms |
+| Job applications and filters | Team, Hiring |
+| Make any form, with its statistics | Team, Forms |
 | Salaries in dollars and naira | Money, Payroll |
 | Lateness and other problems | Team, Misconduct tracker |
-| Charts for every section | Tools, Statistics |
+| Charts for every section | Statistics, near the top |
 | What every user did | Admin, Omira Watch |
 | What people asked the AI | Admin, Omira Watch, What they ask the AI |
-| Everyone who opened the site, with IP and device | Admin, Visitor log (main admin only) |
+| Everyone who opened the site, with IP and device | Admin, Omira Watch, Visitor log tab (main admin only) |
+| Put the menu in your own order | Change the order, at the bottom of the menu |
 
 ## Data sheets, leads and the lead scraper
 
 - **Data sheets** hold the raw lists to call. **Leads** holds only businesses somebody has called and spoken to. A voicemail or no answer leaves a business on its sheet.
 - **Lead scraper** (Data, Lead scraper): type what you want, for example "Find every print shop in Florida, no franchises", and press **Find them**. The first search in a state takes about a minute because it saves that state's directory on this computer. After that the list takes seconds, then it opens every website to confirm each business and pick up emails and names.
-- **Ready to move** is the list to use. **Needs a check** comes from one old or uncertain listing. Franchises, and numbers you already have, are kept apart.
+- **Ready to move** is the list to use. **Needs a check** comes from one old or uncertain listing. Press **Do a deeper dive** to check those again: it looks for a second listing, searches for their website, and reads more of it. Franchises, and numbers you already have, are kept apart.
 - Press **Move to a data sheet** and choose a new sheet or one you have.
 - It cannot promise every single business: one with no listing, license or website anywhere will not show up.
+
+## Calls and results
+
+- Press **Call** beside a number. With Zoom Phone connected the call happens inside the app, from the number of the person signed in. Zoom matches people by the email of their account. Without it, the call opens in this device's phone app.
+- **Every call needs a result.** Nobody answering is filed at once. After a conversation, the AI listens to Zoom's recording, usually a few minutes later, and files the result. If a date is missing, it waits in the phone panel and asks for it. You can always choose the result yourself.
+- **Follow up** asks for the date. **Not interested** comes back in 3 months. **Meeting booked** asks for the details and goes in the calendar.
+- A business moves from its data sheet to Leads once somebody has spoken to them.
 
 ## Omira Brain
 Talk to it the way you talk. It reads the records you are allowed to see, notices problems by itself, and prepares things for you to approve. It never saves a change until you press the button.
@@ -42,7 +52,7 @@ Talk to it the way you talk. It reads the records you are allowed to see, notice
 - **It is free and runs on this computer.** The records show in about a second. The written answer takes about 40 seconds to 3 minutes when memory is short.
 - **Teach it:** upload PDFs, documents, spreadsheets and recordings in **Brain, Library**.
 - **Second opinion:** turn it on under the message box and a second, bigger AI checks the answer. Slower.
-- **Limits per person:** Admin, Team and access, open a person, then choose what the Brain may read for them.
+- **Limits per person:** Team, Accounts and invites, open a person, then choose what the Brain may read for them.
 - **Fixes to the app:** Admin, App workshop. It tests every change on a copy, asks for your password, and can undo it. The free AI is weak at coding, so this is only dependable with Claude connected.
 
 Check important numbers on the page itself. The free AI is less clever than paid ones and can be wrong.

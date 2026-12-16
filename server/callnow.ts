@@ -1,0 +1,38 @@
+// Calling from anywhere in the app: the Call button on data sheets, leads and records. Each call belongs to whoever is signed in,
+// and stays on their list until it has a result. Nobody answering is filed at once. The AI files the rest from the recording.
+import { z } from 'zod'
+import { AppError, log, notFound } from './config.ts'
+import { all, now, one, run, setting, update } from './db.ts'
+import { asActor, type Actor } from './auth.ts'
+import { phoneNice, phoneNorm } from './crud.ts'
+import type { Route } from './http.ts'
+import { finishCall, newCall, shapeCall } from './sales.ts'
+import { lookSoon, numberOf, zoomReady } from './zoom.ts'
+
+const mine = (a: Actor, id: string) => { const c = one('SELECT * FROM calls WHERE id=? AND user_id=? AND deleted_at IS NULL', id, a.userId); if (!c) throw notFound('That call'); return c }
+const brief = (a: Actor, c: any) => { const l = c.lead_id ? one('SELECT id, business_name, dm_name, dm_title, email, phone, town, state, notes, lead_at, sheet_id FROM leads WHERE id=?', c.lead_id) : null; return { ...shapeCall(a, c), transcript: undefined, segments: undefined, lead: l } }
+function state(a: Actor) {
+  const since = new Date(Date.now() - 4 * 864e5).toISOString(), open = all("SELECT c.* FROM calls c WHERE c.user_id=? AND c.deleted_at IS NULL AND c.confirmed_at IS NULL AND c.started_at>? AND c.direction='Outbound' AND c.provider<>'upload' AND NOT EXISTS (SELECT 1 FROM dial_sessions s WHERE s.call_id=c.id AND s.ended_at IS NULL) ORDER BY c.started_at DESC LIMIT 30", a.userId, since), live = open.find((c) => !c.ended_at && Date.parse(c.started_at) > Date.now() - 3 * 36e5)
+  return { provider: setting('zoom_embed', false) ? 'zoom' : 'click', records: zoomReady(), from: numberOf(a.userId), live: live ? brief(a, live) : null, waiting: open.filter((c) => c.id !== live?.id).map((c) => brief(a, c)), closers: all("SELECT id, name FROM users WHERE status='active' AND role IN ('owner','admin','sales_manager') ORDER BY name") }
+}
+export function callRoutes(route: Route) {
+  const W = { needs: ['dialer', 3] as ['dialer', 3], kind: 'sales' as const }
+  route('GET', '/api/call', { needs: ['dialer', 2] }, (a) => state(a))
+  route('POST', '/api/call/start', { ...W, body: z.object({ leadId: z.string().nullish(), number: z.string().max(40).optional(), title: z.string().max(200).optional() }) }, (a, q) => {
+    const b = q.body, l = b.leadId ? one('SELECT * FROM leads WHERE id=? AND deleted_at IS NULL', b.leadId) : null; if (b.leadId && !l) throw notFound('That business'); const norm = phoneNorm(l?.phone || b.number || ''); if (!norm || norm.length < 7) throw new AppError(422, 'phone', 'There is no phone number to call.')
+    if (l?.do_not_call || one('SELECT 1 x FROM leads WHERE phone_norm=? AND do_not_call=1 AND deleted_at IS NULL', norm)) throw new AppError(409, 'dnc', 'This number is on the do-not-call list.')
+    if (one("SELECT 1 x FROM dial_sessions WHERE user_id=? AND ended_at IS NULL AND state IN ('dialing','talking','wrapping')", a.userId)) throw new AppError(409, 'busy', 'Finish the call in the dialer first.'); const on = state(a).live; if (on) throw new AppError(409, 'busy', `You are still on a call with ${on.title}. End it first.`)
+    if (l) { const held = one('SELECT u.name FROM lead_leases k JOIN users u ON u.id=k.user_id WHERE k.lead_id=? AND k.user_id<>? AND k.until>?', l.id, a.userId, now()); if (held) throw new AppError(409, 'held', `${held.name} is calling this business right now.`) }
+    const lead = l ?? one('SELECT * FROM leads WHERE phone_norm=? AND deleted_at IS NULL ORDER BY last_called_at DESC LIMIT 1', norm), c = newCall({ user_id: a.userId, lead_id: lead?.id ?? null, number: phoneNice(norm), ...(lead ? {} : { title: b.title || phoneNice(norm) }) }); q.note({ action: 'Called a business', target: c.title, link: lead ? `/r/leads/${lead.id}` : undefined }); return { ...state(a), dial: norm.length === 10 ? '+1' + norm : '+' + norm }
+  })
+  route('POST', '/api/call/:id/:step', { ...W, body: z.object({ providerId: z.string().max(200).optional() }) }, (a, q) => {
+    const c = mine(a, q.params.id!), x = q.params.step!, id = q.body.providerId && !one('SELECT 1 x FROM calls WHERE provider_id=? AND id<>?', q.body.providerId, c.id) ? { provider_id: q.body.providerId, provider: 'zoom' } : {}; if (c.confirmed_at) return state(a)
+    if (x === 'connected') { if (!c.connected_at) update('calls', c.id, { connected_at: now(), ...id }) }
+    else if (x === 'missed') { update('calls', c.id, { ended_at: now(), seconds: 0, connected_at: null, ...id }); finishCall(a, c.id, { outcome: 'No answer' }); update('calls', c.id, { ai_note: 'Filed on its own. Nobody answered' }) }
+    else if (x === 'ended') { const t = now(); if (!c.ended_at) update('calls', c.id, { ended_at: t, seconds: c.connected_at ? Math.max(1, Math.round((Date.parse(t) - Date.parse(c.connected_at)) / 1000)) : null, ...id }); if (zoomReady()) lookSoon() }
+    else if (x === 'cancel') { if (!c.file_id && !c.connected_at) update('calls', c.id, { deleted_at: now() }) } else throw notFound()
+    return state(a)
+  })
+}
+/** Zoom said this call ended without anybody picking up, so it needs no person. */
+export function nobodyAnswered(c: any) { try { const u = c.user_id ? one('SELECT * FROM users WHERE id=?', c.user_id) : null; if (!u || c.confirmed_at || c.connected_at || c.direction !== 'Outbound' || one('SELECT 1 x FROM dial_sessions WHERE call_id=? AND ended_at IS NULL', c.id)) return; finishCall(asActor(u), c.id, { outcome: 'No answer' }); run("UPDATE calls SET ai_note='Filed on its own. Nobody answered' WHERE id=?", c.id) } catch (e) { log('warn', 'call result', { error: String(e).slice(0, 200) }) } }
