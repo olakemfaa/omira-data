@@ -143,3 +143,12 @@ test('money coming in is never mixed up with money going out', async () => {
   for (const t of ['how much money did we collect this month and how much is still missing', 'how much did we make last month', 'how much money came in', 'whats our revenue', 'who still owes us money', 'how much is outstanding from clients', 'who hasnt paid us']) assert.equal(first(t), 'business', t)
   for (const t of ['how much did we pay staff this month', 'how much did we spend on ads', 'what salaries did we send', 'how many people applied', 'who made the most calls']) assert.equal(first(t), null, t)
 })
+
+test('a new motivational quote at every sign-in, never repeated until all were seen', async () => {
+  const { quoteFor, QUOTES, ownQuotes } = await import('../server/quotes.ts'), { asActor } = await import('../server/auth.ts'), { saveSetting } = await import('../server/db.ts'), u = one("SELECT * FROM users WHERE role='setter'")!, v = one("SELECT * FROM users WHERE role='va'")!
+  assert.equal(new Set(QUOTES.map((q) => q.text)).size, QUOTES.length); const at = (x: any, s: string) => quoteFor({ ...asActor(x), sessionId: s })!.text; run('DELETE FROM quotes_shown')
+  const first = at(u, 'session-0'); assert.equal(at(u, 'session-0'), first, 'stays the same during one sign-in'); const seen = new Set([first]); for (let i = 1; i < QUOTES.length; i++) seen.add(at(u, 'session-' + i)); assert.equal(seen.size, QUOTES.length, 'every sign-in is different')
+  const last = at(u, 'session-' + (QUOTES.length - 1)), again = at(u, 'session-next'); assert.ok(again && again !== last, 'starts over without repeating the last one'); assert.ok(at(v, 'other'))
+  saveSetting('quotes', '"Keep going" - Ola\n\nNo name here'); assert.deepEqual(ownQuotes(), [{ text: 'Keep going', by: 'Ola' }, { text: 'No name here', by: '' }]); saveSetting('quotes', '')
+  for (const me of [boss, setter, va]) { const d = ok(await req(me, 'GET', '/api/dashboard')); assert.ok(d.quote.text); assert.equal(ok(await req(me, 'GET', '/api/dashboard')).quote.text, d.quote.text) }
+})

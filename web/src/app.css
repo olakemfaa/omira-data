@@ -130,3 +130,5 @@ dialog { border: 0; padding: 0; background: var(--raised); color: var(--ink); bo
 @media (min-width: 901px) { .only-s { display: none !important } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important } }
 @media print { .rail, .top, .phonebar, .brain, .toasts { display: none !important } .frame { display: block; height: auto } main { overflow: visible } .card { break-inside: avoid } }
+
+.quote { margin: 0; max-width: 72ch } .quote blockquote { margin: 0; font: 600 18px/1.45 var(--head); color: var(--ink); overflow-wrap: break-word; text-wrap: pretty } .quote blockquote::before { content: '\201C' } .quote blockquote::after { content: '\201D' } .quote figcaption { margin-top: 4px; color: var(--soft); font-size: 14px }

@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, kind TEXT, token_hash TE
 CREATE TABLE IF NOT EXISTS account_requests (id TEXT PRIMARY KEY, name TEXT, email TEXT, username TEXT, phone TEXT, note TEXT, password_hash TEXT, status TEXT DEFAULT 'pending', ip TEXT, device TEXT, visitor_id TEXT, created_at TEXT, decided_by TEXT, decided_at TEXT);
 CREATE TABLE IF NOT EXISTS usage_limits (key TEXT PRIMARY KEY, count INTEGER, reset_at TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS quotes_shown (n INTEGER PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quote TEXT NOT NULL, turn TEXT NOT NULL, at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS quotes_shown_user ON quotes_shown (user_id, n);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT, type TEXT, size INTEGER, sha TEXT, resource TEXT, record_id TEXT, created_by TEXT, created_at TEXT, deleted_at TEXT);
 CREATE INDEX IF NOT EXISTS files_rec ON files(resource, record_id);
 CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, resource TEXT, record_id TEXT, user_id TEXT, body TEXT, at TEXT);

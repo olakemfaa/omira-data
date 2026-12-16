@@ -50,6 +50,7 @@ Check important numbers on the page itself. The free AI is less clever than paid
 | Second backup: Admin, Settings | Free | Choose a passphrase and it keeps an encrypted copy in OneDrive. Keep the passphrase safe. Nobody can recover it |
 
 ## Good to know
+- **Motivational quotes:** everyone sees a new one at each sign-in. Add your own in Admin, Settings.
 - **Applicants:** gender and birthday are there for statistics and filters. Don't use them to accept or reject someone.
 - **Spam:** applications that look automatic are kept and marked in the notes, not deleted.
 - **Backups:** one a day, the last 14 are kept in `OMIRA DATA Files\backups`.
