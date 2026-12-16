@@ -12,6 +12,10 @@ CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, kind TEXT, token_hash TE
 CREATE TABLE IF NOT EXISTS account_requests (id TEXT PRIMARY KEY, name TEXT, email TEXT, username TEXT, phone TEXT, note TEXT, password_hash TEXT, status TEXT DEFAULT 'pending', ip TEXT, device TEXT, visitor_id TEXT, created_at TEXT, decided_by TEXT, decided_at TEXT);
 CREATE TABLE IF NOT EXISTS usage_limits (key TEXT PRIMARY KEY, count INTEGER, reset_at TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS ai_log (n INTEGER PRIMARY KEY, at TEXT NOT NULL, day TEXT NOT NULL, user_id TEXT, who TEXT, kind TEXT NOT NULL, asked TEXT NOT NULL, answer TEXT, page TEXT, ai TEXT, ms INTEGER, ok INTEGER, ip TEXT, place TEXT, device TEXT);
+CREATE INDEX IF NOT EXISTS ai_log_user ON ai_log (user_id, n); CREATE INDEX IF NOT EXISTS ai_log_at ON ai_log (at);
+CREATE TABLE IF NOT EXISTS ai_use (n INTEGER PRIMARY KEY, at TEXT NOT NULL, month TEXT NOT NULL, day TEXT NOT NULL, what TEXT, model TEXT, read INTEGER, written INTEGER, cost REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS ai_use_month ON ai_use (month);
 CREATE TABLE IF NOT EXISTS quotes_shown (n INTEGER PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quote TEXT NOT NULL, turn TEXT NOT NULL, at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS quotes_shown_user ON quotes_shown (user_id, n);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT, type TEXT, size INTEGER, sha TEXT, resource TEXT, record_id TEXT, created_by TEXT, created_at TEXT, deleted_at TEXT);
@@ -62,7 +66,7 @@ export function database() {
   if (db) return db
   const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;')
   d.exec('BEGIN IMMEDIATE'); try {
-    d.exec(FIXED)
+    d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
     for (const r of RESOURCES) {
       d.exec(`CREATE TABLE IF NOT EXISTS ${r.key} (id TEXT PRIMARY KEY, created_at TEXT, updated_at TEXT, created_by TEXT, deleted_at TEXT)`); const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name))
       for (const f of r.fields) if (!have.has(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); for (const x of EXTRA[r.key] ?? []) if (!have.has(x.split(' ')[0]!)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${x}`)

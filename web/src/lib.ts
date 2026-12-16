@@ -42,6 +42,10 @@ export function useGet<T = any>(url: string | null, every = 0) {
   const data = url ? (kept.get(url) as T | undefined) : undefined; return { data, error: data ? null : error, loading: !data && !error && !!url, busy, reload: load, put: (v: T) => { if (url) { kept.set(url, v); draw((x) => x + 1) } } }
 }
 /** Reads everything again that starts with one of these addresses. */
+/** The refresh button: reads everything on the screen again and keeps what somebody is typing. When the app itself has been updated, the page opens again in the new version. */
+export async function refreshAll() {
+  stale(''); await refresh(); try { const t = await (await fetch('/', { cache: 'no-store' })).text(), now = /\/assets\/[\w.-]+\.js/.exec(t)?.[0]; if (now && !document.querySelector(`script[src$="${now}"]`)) location.reload() } catch { throw new Error('No connection. Nothing was refreshed.') }
+}
 export function stale(...starts: string[]) { for (const [u, w] of watching) if (starts.some((s) => u.startsWith(s))) for (const f of w) f(); for (const u of [...kept.keys()]) if (starts.some((s) => u.startsWith(s)) && !watching.get(u)?.size) kept.delete(u) }
 export const qs = (o: Record<string, any>) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v)); const s = p.toString(); return s ? '?' + s : '' }
 

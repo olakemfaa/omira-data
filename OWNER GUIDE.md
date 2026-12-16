@@ -9,7 +9,7 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 3. Add your clients, your Nigerian staff, and who works for whom (**Virtual assistants**).
 4. In **Scripts and rules**, add your call script. Under **How calls are graded**, set what a good call looks like. The AI grades every recorded call with these.
 5. Make a **Campaign** (a sheet, a script and the hours to call), then press **Start calling** in the **Dialer**.
-6. In **Admin, Team and access**, invite people or approve the ones who asked for an account.
+6. Team members press **Request an account** on the sign-in page and choose a username and password. In **Admin, Team and access, Requests**, press **Accept**, choose their level and tick what they can see and do. They are added to Nigerian staff, payroll, the schedule and reports by themselves.
 
 ## Where things are
 | You want | Go to |
@@ -25,6 +25,7 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 | Lateness and other problems | Team, Misconduct tracker |
 | Charts for every section | Tools, Statistics |
 | What every user did | Admin, Omira Watch |
+| What people asked the AI | Admin, Omira Watch, What they ask the AI |
 | Everyone who opened the site, with IP and device | Admin, Visitor log (main admin only) |
 
 ## Omira Brain

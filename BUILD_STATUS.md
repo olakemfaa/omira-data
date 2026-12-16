@@ -26,3 +26,9 @@ llama-server and whisper-server come from icL Scribe's tools. Models are in `OMI
 - Notifications on a real iPhone: they need an https address and Add to Home Screen.
 - The Claude connection: written, never called.
 - Email needs a mail account connected in Connections.
+
+## Added December 16, 2026
+- Account requests: username required, accept screen with level and permission boxes, staff record made on acceptance (`addToStaff` in accounts.ts). Levels are in `LADDER`, sections in `AREAS` (shared/schema.ts).
+- `ai_log` keeps every AI question, answer and search, word for word, for the main admin only. Clearing a chat does not clear it.
+- `server/instant.ts` answers plain questions from the records with no AI. It steps in only when every word is understood.
+- Claude: monthly limit, cost record (`ai_use`), falls back to the free AI. Tested against a stand-in only, never with a real key.

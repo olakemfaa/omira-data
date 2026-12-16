@@ -22,7 +22,12 @@ export type Level = 0 | 1 | 2 | 3 | 4
 /** 0 nothing, 1 only their own, 2 see everything, 3 see and change everything, 4 also delete and export. */
 export const LEVELS = ['No access', 'Their own only', 'See everything', 'See and change', 'Full control'] as const
 
-export const ROLES = { owner: 'Main admin', admin: 'Admin', ops: 'Operations manager', sales_manager: 'Sales manager', setter: 'Appointment setter', hr: 'HR and hiring', finance: 'Finance', va: 'Virtual assistant' } as const
+export const ROLES = { owner: 'Main admin', admin: 'Admin', executive: 'Executive', ops: 'Operations manager', sales_manager: 'Sales manager', setter: 'Appointment setter', hr: 'HR and hiring', finance: 'Finance', va: 'Virtual assistant', member: 'Team member' } as const
+/** From the least to the most, as an admin picks them, with what each one starts with. */
+export const LADDER: [Role, string][] = [['member', 'The lowest level. Their own tasks, reports and chat, and nothing else.'], ['va', 'Their own hours, reports and tasks.'], ['setter', 'Calls leads and books meetings. Sees their own calls.'], ['hr', 'Staff, hiring, check-ins and forms.'], ['finance', 'Payments, payroll and expenses.'], ['sales_manager', 'Everything in sales, for the whole team.'], ['ops', 'Clients, assistants, hours and complaints.'], ['executive', 'Sees almost everything and can change clients, sales and staff. Sees client payments and expenses but cannot change them.'], ['admin', 'Everything, including accepting people. Cannot open Omira Watch.']]
+/** Sections that open only when somebody may see all of them. */
+export const WHOLE: string[] = ['dialer', 'leads', 'playbook', 'client_payments', 'ops_stats', 'settings']
+export const AREAS: [string, string[]][] = [['Operations', ['clients', 'assistants', 'worklog', 'complaints', 'quality', 'ops_calls']], ['Sales', ['dialer', 'leads', 'pipeline', 'appointments', 'meetings', 'followups', 'calls', 'proposals', 'campaigns', 'playbook', 'coaching']], ['Hiring and team', ['candidates', 'forms', 'hiring', 'staff', 'reports', 'checkins', 'misconduct']], ['Money', ['client_payments', 'staff_payments', 'expenses']], ['Tools', ['tasks', 'chat', 'brain', 'ops_stats', 'map', 'settings']]]
 export type Role = keyof typeof ROLES
 const allow = (o: Partial<Record<ModuleKey, Level>>): Record<ModuleKey, Level> => Object.fromEntries(Object.keys(MODULES).map((k) => [k, (o as any)[k] ?? 0])) as any
 const everything = Object.fromEntries(Object.keys(MODULES).map((k) => [k, 4])) as Record<ModuleKey, Level>
@@ -35,6 +40,8 @@ export const GRANTS: Record<Role, Record<ModuleKey, Level>> = {
   hr: allow({ ...basics, staff: 3, misconduct: 4, checkins: 4, reports: 2, hiring: 4, candidates: 4, assistants: 3, tasks: 3, forms: 4 }),
   finance: allow({ ...basics, client_payments: 4, staff_payments: 4, expenses: 4, ops_stats: 4, clients: 2, staff: 2, assistants: 2 }),
   va: allow({ ...basics, worklog: 1 }),
+  member: allow({ ...basics }),
+  executive: allow({ ...basics, clients: 3, ops_stats: 2, complaints: 3, assistants: 3, worklog: 3, quality: 3, ops_calls: 3, candidates: 3, dialer: 3, leads: 3, pipeline: 3, appointments: 3, meetings: 3, followups: 3, calls: 3, proposals: 3, campaigns: 3, playbook: 3, coaching: 3, client_payments: 2, expenses: 2, staff: 3, misconduct: 3, checkins: 3, reports: 3, hiring: 3, forms: 3, tasks: 3, map: 2 }),
 }
 
 const CITYSTATE: Field[] = [{ k: 'address', label: 'Street address', t: 'text', wide: true }, { k: 'city', label: 'City', t: 'text' }, { k: 'state', label: 'State', t: 'text' }, { k: 'zip', label: 'ZIP code', t: 'text' }]

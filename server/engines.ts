@@ -10,7 +10,8 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import Anthropic from '@anthropic-ai/sdk'
 import { AppError, config, log, unseal } from './config.ts'
-import { all, setting, uuid } from './db.ts'
+import { all, insert, now, one, saveSetting, setting, uuid } from './db.ts'
+import { month, today } from './time.ts'
 
 const sh = promisify(execFile), threads = String(Math.max(2, Math.min(8, cpus().length - 2)))
 const freePort = () => new Promise<number>((ok, no) => { const s = createServer(); s.unref(); s.on('error', no); s.listen(0, '127.0.0.1', () => { const p = (s.address() as any).port; s.close(() => ok(p)) }) })
@@ -48,7 +49,8 @@ async function ready(url: string, file: string, system: string, tools: any[] | u
 /** With little free memory the AI is read from the disk as it works, in place of being copied into memory first. Windows can take that memory back at any moment, so it needs about 1 GB of its own whatever its size. Measured on this computer: the 5.4 GB model answered with 0.95 GB free. */
 const size = (file: string) => { try { return statSync(file).size } catch { return 0 } }
 const roomy = (file: string) => freemem() > size(file) + 2.5e9
-const fit = (file: string, keep: string) => (roomy(file) ? ['--cache-ram', keep] : ['--no-repack', '-ctk', 'q8_0', '-ctv', 'q8_0', '--cache-ram', '0'])
+/** Arranging the model in memory first makes it read 2.3 times faster (64 words a second against 28, measured here), and the small model only needs about 1.8 GB free for that. */
+const fit = (file: string, keep: string) => ['-ctk', 'q8_0', '-ctv', 'q8_0', ...(roomy(file) ? ['--cache-ram', keep] : freemem() > size(file) * 0.7 && size(file) < 3e9 ? ['--cache-ram', '0'] : ['--no-repack', '--cache-ram', '0'])]
 const writer = new Engine('AI writer', config.llama && config.llamaModel ? config.llama : '', (p) => ['-m', model(), '--host', '127.0.0.1', '--port', String(p), '-c', '12288', '-np', '1', '-t', threads, ...fit(model(), '1024'), '--slot-save-path', keep, '--jinja', '--no-webui'], '/health', 20)
 /** A second, bigger AI. It checks and improves what the fast one found when somebody asks it to think harder. */
 const expert = new Engine('second AI', config.llama && config.bigModel ? config.llama : '', (p) => ['-m', config.bigModel, '--host', '127.0.0.1', '--port', String(p), '-c', '12288', '-np', '1', '-t', threads, ...fit(config.bigModel, '0'), '--slot-save-path', keep, '--jinja', '--no-webui'], '/health', 6)
@@ -67,7 +69,17 @@ export const restartWriter = () => { if (!writer.busy) writer.stop() }
 export const warmUp = () => { if (writer.exe && !claudeOn()) void writer.run(async () => undefined).catch(() => undefined) }
 process.once('exit', stopEngines)
 
-export const claudeOn = () => setting('claude_on', false) && !!setting('claude_key', '')
+// ---------- Claude: paid, off until the main admin connects it, and never past the monthly limit ----------
+const CLAUDE = 'claude-opus-5-5', PRICE = { read: 4, kept: 0.2, keep: 5, write: 20 } // dollars for a million tokens
+export const claudeLimit = () => Number(setting('claude_limit', 20))
+export const claudeSpent = () => Number(one('SELECT COALESCE(SUM(cost),0) n FROM ai_use WHERE month=?', month())!.n)
+export const claudeSet = () => setting('claude_on', false) && !!setting('claude_key', '')
+export const claudeOn = () => claudeSet() && claudeSpent() < claudeLimit()
+const claude = () => new Anthropic({ apiKey: unseal(setting('claude_key', '')), maxRetries: 1, authToken: null, baseURL: process.env.CLAUDE_URL || 'https://api.anthropic.com' })
+function paid(r: any, what: string) { const u = r.usage ?? {}, read = u.input_tokens ?? 0, kept = u.cache_read_input_tokens ?? 0, put = u.cache_creation_input_tokens ?? 0, out = u.output_tokens ?? 0; insert('ai_use', { at: now(), month: month(), day: today(), what, model: r.model ?? CLAUDE, read: read + kept + put, written: out, cost: (read * PRICE.read + kept * PRICE.kept + put * PRICE.keep + out * PRICE.write) / 1e6 }); if (setting('claude_trouble', null)) saveSetting('claude_trouble', null) }
+/** Why Claude did not answer, in plain words. Kept so the main admin can see it in Connections. */
+function trouble(e: any) { const t = e?.status === 401 || e?.status === 403 ? 'Claude did not accept the key' : /credit balance|billing/i.test(String(e?.message)) ? 'The Claude account is out of credit' : e?.status === 429 ? 'Claude has reached its limit for now' : 'Claude could not be reached'; saveSetting('claude_trouble', { at: now(), text: t }); log('warn', 'Claude did not answer', { error: String(e?.message).slice(0, 200) }); return t }
+export const claudeState = () => { const m = month(), t = one('SELECT COUNT(*) n, COALESCE(SUM(cost),0) c, COALESCE(SUM(read),0) r, COALESCE(SUM(written),0) w FROM ai_use WHERE month=?', m)!; return { on: claudeSet(), key: !!setting('claude_key', ''), limit: claudeLimit(), full: claudeSet() && !claudeOn(), spent: t.c, uses: t.n, read: t.r, written: t.w, ever: Number(one('SELECT COALESCE(SUM(cost),0) n FROM ai_use')!.n), days: all('SELECT day k, SUM(cost) n FROM ai_use GROUP BY day ORDER BY day DESC LIMIT 30').reverse(), what: all('SELECT what k, COUNT(*) n, SUM(cost) cost FROM ai_use WHERE month=? GROUP BY what ORDER BY cost DESC', m), trouble: setting<any>('claude_trouble', null) } }
 /** An AI that runs on somebody else's computer, so this one needs no extra memory. Off until the main admin connects it. "hard" uses it only for harder work. */
 export type Cloud = { on: boolean; url: string; model: string; key: string; use: 'hard' | 'all' }
 export const cloud = () => setting<Cloud | null>('cloud_ai', null)
@@ -85,10 +97,10 @@ export const engineState = () => ({ writer: { ready: claudeOn() || cloudOn() || 
 export type Msg = { role: 'system' | 'user' | 'assistant'; content: string }
 /** Asks the AI. With a schema the answer is always valid JSON of that shape. */
 export async function ask(messages: Msg[], o: { schema?: object; max?: number; temperature?: number; signal?: AbortSignal } = {}): Promise<string> {
-  if (claudeOn()) {
-    const c = new Anthropic({ apiKey: unseal(setting('claude_key', '')) }), sys = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n')
-    const r: any = await c.messages.create({ model: 'claude-opus-5-5', max_tokens: Math.max(4000, (o.max ?? 900) * 4), system: sys, messages: messages.filter((m) => m.role !== 'system') as any, output_config: { effort: 'low', ...(o.schema ? { format: { type: 'json_schema', schema: strict(o.schema) } } : {}) } } as any); if (r.stop_reason === 'refusal') throw new AppError(422, 'refused', 'The AI declined to answer that.'); return r.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('')
-  }
+  if (claudeOn()) try {
+    const c = claude(), sys = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n')
+    const r: any = await c.messages.create({ model: CLAUDE, max_tokens: Math.max(4000, (o.max ?? 900) * 4), system: sys, messages: messages.filter((m) => m.role !== 'system') as any, output_config: { effort: 'low', ...(o.schema ? { format: { type: 'json_schema', schema: strict(o.schema) } } : {}) } } as any, { signal: o.signal }); paid(r, 'Reading and grading'); if (r.stop_reason === 'refusal') throw new AppError(422, 'refused', 'The AI declined to answer that.'); return r.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('')
+  } catch (e) { if (o.signal?.aborted || e instanceof AppError) throw e; const t = trouble(e); if (!writer.exe) throw new AppError(502, 'claude', `${t}.`) }
   const go = async (url: string) => {
     const r = await send(url, { messages, max_tokens: o.max ?? 900, temperature: o.temperature ?? 0.2, chat_template_kwargs: { enable_thinking: false }, ...(o.schema ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: o.schema } } } : {}) }, o.signal ?? AbortSignal.timeout(1_500_000))
     const j: any = await r.json().catch(() => ({})); if (!r.ok) { const long = /context|exceed/i.test(JSON.stringify(j)); throw new AppError(long ? 413 : 502, long ? 'too_long' : 'ai_failed', long ? 'That was too long for the free AI to read at once.' : 'The AI could not answer. Try again.') } return String(j.choices?.[0]?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
@@ -96,19 +108,19 @@ export async function ask(messages: Msg[], o: { schema?: object; max?: number; t
   if (cloudOn() && cloud()!.use === 'all') try { return await go('cloud') } catch (e) { if (o.signal?.aborted || !writer.exe) throw e; log('warn', 'the cloud AI did not answer, so the free one did', { error: String((e as Error).message) }) } return writer.run(go)
 }
 export type Tool = { name: string; description: string; parameters: any }
-type Agent = { system: string; messages: Msg[]; tools: Tool[]; call: (name: string, args: any) => Promise<string>; onText: (t: string) => void; onReset: () => void; signal?: AbortSignal; rounds?: number; max?: number; expert?: boolean; strong?: boolean }
+type Agent = { system: string; messages: Msg[]; tools: Tool[]; call: (name: string, args: any) => Promise<string>; onText: (t: string) => void; onReset: () => void; signal?: AbortSignal; rounds?: number; max?: number; expert?: boolean; strong?: boolean; quick?: boolean; deep?: boolean; who?: (name: string) => void }
 /** Lets the AI look things up, read what came back, and look again before it answers. Text arrives as it is written. */
-export async function agent(o: Agent): Promise<string> { if (claudeOn()) return claudeAgent(o); if (cloudOn() && (o.expert || o.strong || cloud()!.use === 'all')) { let spoke = false; try { return await localAgent({ ...o, onText: (t) => { spoke = true; o.onText(t) } }, true) } catch (e) { if (o.signal?.aborted || o.strong || !writer.exe) throw e; log('warn', 'the cloud AI did not answer, so a free one did', { error: String((e as Error).message) }); if (spoke) o.onReset() } } if (o.expert && !(await makeRoom())) throw new AppError(503, 'no_room', 'The second AI is not set up on this computer.'); return localAgent(o) }
+export async function agent(o: Agent): Promise<string> { if (claudeOn()) { let spoke = false; try { return await claudeAgent({ ...o, onText: (t) => { spoke = true; o.onText(t) } }) } catch (e) { if (o.signal?.aborted || e instanceof AppError) throw e; const t = trouble(e); if (o.strong || !writer.exe) throw new AppError(502, 'claude', `${t}.`); if (spoke) o.onReset(); o.who?.(`Fast AI (${t})`) } } if (cloudOn() && (o.expert || o.strong || cloud()!.use === 'all')) { let spoke = false; try { return await localAgent({ ...o, onText: (t) => { spoke = true; o.onText(t) } }, true) } catch (e) { if (o.signal?.aborted || o.strong || !writer.exe) throw e; log('warn', 'the cloud AI did not answer, so a free one did', { error: String((e as Error).message) }); if (spoke) o.onReset() } } if (o.expert && !(await makeRoom())) throw new AppError(503, 'no_room', 'The second AI is not set up on this computer.'); return localAgent(o) }
 async function localAgent(o: Agent, away = false): Promise<string> {
   const use = <T>(f: (url: string) => Promise<T>) => (away ? f('cloud') : (o.expert ? expert : writer).run(f, true)), most = away ? 20_000 : 6500
   const msgs: any[] = [{ role: 'system', content: o.system }, ...o.messages], rounds = o.rounds ?? 4, seen = new Set<string>()
   for (let i = 0; i <= rounds; i++) {
     const last = i === rounds, tools = o.tools.length ? o.tools.map((t) => ({ type: 'function', function: t })) : undefined, r = await use(async (url) => {
-      if (!i && url !== 'cloud') await ready(url, o.expert ? config.bigModel : model(), o.system, tools, o.signal)
+      const t1 = Date.now(); if (!i && url !== 'cloud') await ready(url, o.expert ? config.bigModel : model(), o.system, tools, o.signal); if (Date.now() - t1 > 2000) log('info', 'AI got ready', { ms: Date.now() - t1 })
       const res = await send(url, { messages: msgs, stream: true, cache_prompt: true, max_tokens: o.max ?? 700, temperature: 0.3, top_p: 0.9, chat_template_kwargs: { enable_thinking: false }, ...(tools ? { tools, tool_choice: last ? 'none' : 'auto' } : {}) }, o.signal)
       if (!res.ok || !res.body) { const t = await res.text(); throw new AppError(/context|exceed/i.test(t) ? 413 : 502, /context|exceed/i.test(t) ? 'too_long' : 'ai_failed', /context|exceed/i.test(t) ? 'That is too much for the free AI to read at once. Ask about a smaller part.' : 'The AI could not answer. Try again.') }
-      let text = '', buf = ''; const calls: { id: string; name: string; args: string }[] = [], dec = new TextDecoder()
-      for await (const part of res.body as any) { buf += dec.decode(part, { stream: true }); let k: number; while ((k = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, k).trim(); buf = buf.slice(k + 1); if (!l.startsWith('data:') || l.includes('[DONE]')) continue; const d = JSON.parse(l.slice(5)).choices?.[0]?.delta; if (!d) continue; if (d.content) { text += d.content; o.onText(d.content) } for (const c of d.tool_calls ?? []) { const x = (calls[c.index ?? 0] ??= { id: c.id ?? `c${i}_${c.index ?? 0}`, name: '', args: '' }); if (c.id) x.id = c.id; if (c.function?.name) x.name += c.function.name; if (c.function?.arguments) x.args += c.function.arguments } } } return { text, calls: calls.filter(Boolean) }
+      let text = '', buf = '', clock: any = null; const t0 = Date.now(), calls: { id: string; name: string; args: string }[] = [], dec = new TextDecoder()
+      for await (const part of res.body as any) { buf += dec.decode(part, { stream: true }); let k: number; while ((k = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, k).trim(); buf = buf.slice(k + 1); if (!l.startsWith('data:') || l.includes('[DONE]')) continue; const o1 = JSON.parse(l.slice(5)); if (o1.timings) clock = o1.timings; const d = o1.choices?.[0]?.delta; if (!d) continue; if (d.content) { text += d.content; o.onText(d.content) } for (const c of d.tool_calls ?? []) { const x = (calls[c.index ?? 0] ??= { id: c.id ?? `c${i}_${c.index ?? 0}`, name: '', args: '' }); if (c.id) x.id = c.id; if (c.function?.name) x.name += c.function.name; if (c.function?.arguments) x.args += c.function.arguments } } } if (clock) log('info', 'AI time', { remembered: clock.cache_n, read: clock.prompt_n, readMs: Math.round(clock.prompt_ms), wrote: clock.predicted_n, writeMs: Math.round(clock.predicted_ms), ms: Date.now() - t0 }); return { text, calls: calls.filter(Boolean) }
     })
     if (!r.calls.length) return r.text.replace(/<think>[\s\S]*?<\/think>/g, '').trim(); if (r.text) o.onReset()
     msgs.push({ role: 'assistant', content: r.text || '', tool_calls: r.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) })
@@ -117,10 +129,10 @@ async function localAgent(o: Agent, away = false): Promise<string> {
   } return ''
 }
 async function claudeAgent(o: Agent): Promise<string> {
-  const c = new Anthropic({ apiKey: unseal(setting('claude_key', '')) }), msgs: any[] = [...o.messages], tools = o.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters, eager_input_streaming: true }))
+  const c = claude(), msgs: any[] = [...o.messages], tools = o.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters, eager_input_streaming: true }))
   const most = Math.max(8, o.rounds ?? 0); for (let i = 0; i <= most; i++) {
-    const s = c.beta.messages.stream({ model: 'claude-opus-5-5', max_tokens: 32_000, thinking: { type: 'adaptive' }, output_config: { effort: o.expert || o.strong ? 'high' : 'medium' }, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', system: [{ type: 'text', text: o.system, cache_control: { type: 'ephemeral' } }], tools: tools.length ? tools : undefined, tool_choice: tools.length && i === most ? { type: 'none' } : undefined, messages: msgs } as any, { signal: o.signal }); s.on('text', (t: string) => o.onText(t))
-    const r: any = await s.finalMessage(); if (r.stop_reason === 'refusal') throw new AppError(422, 'refused', 'The AI declined to answer that.'); const uses = r.content.filter((b: any) => b.type === 'tool_use'), text = r.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join(''); if (r.stop_reason !== 'tool_use' || !uses.length) return text.trim(); if (text) o.onReset(); msgs.push({ role: 'assistant', content: r.content })
+    const s = c.beta.messages.stream({ model: CLAUDE, max_tokens: 32_000, thinking: { type: 'adaptive' }, output_config: { effort: o.expert || o.strong || o.deep ? 'high' : o.quick ? 'low' : 'medium' }, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', system: [{ type: 'text', text: o.system, cache_control: { type: 'ephemeral' } }], tools: tools.length ? tools : undefined, tool_choice: tools.length && i === most ? { type: 'none' } : undefined, messages: msgs } as any, { signal: o.signal }); s.on('text', (t: string) => o.onText(t))
+    const r: any = await s.finalMessage(); paid(r, o.strong ? 'Changing the app' : o.tools.length ? 'Questions' : 'Writing'); if (r.stop_reason === 'refusal') throw new AppError(422, 'refused', 'The AI declined to answer that.'); const uses = r.content.filter((b: any) => b.type === 'tool_use'), text = r.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join(''); if (r.stop_reason !== 'tool_use' || !uses.length) return text.trim(); if (text) o.onReset(); msgs.push({ role: 'assistant', content: r.content })
     const out = []; for (const u of uses) { let t: string, bad = false; try { if (!u.input || typeof u.input !== 'object') throw new AppError(422, 'input', 'Those inputs could not be read.'); t = await o.call(u.name, u.input) } catch (e) { bad = true; t = e instanceof AppError ? e.message : 'That lookup did not work.' } out.push({ type: 'tool_result', tool_use_id: u.id, content: t.slice(0, 20_000), ...(bad ? { is_error: true } : {}) }) } msgs.push({ role: 'user', content: out })
   } return ''
 }

@@ -5,7 +5,7 @@ import { all, json, one, update } from './db.ts'
 import { sendFile, csv, VISITOR, type Route } from './http.ts'
 import { ask } from './engines.ts'
 import { enqueue, handle } from './jobs.ts'
-import { beat, events, KINDS, person, stayed, summary, visit, visitorDetail, visitors } from './watch.ts'
+import { aiAsked, AI_KINDS, beat, events, KINDS, person, stayed, summary, visit, visitorDetail, visitors } from './watch.ts'
 import { period } from './time.ts'
 
 export function publicRoutes(route: Route) {
@@ -14,12 +14,15 @@ export function publicRoutes(route: Route) {
   // Visitor record. The page tells people that this is kept.
   route('POST', '/api/visit', { open: true, quiet: true, limit: 120, body: z.object({ path: z.string().max(300), referrer: z.string().max(500).optional(), info: z.record(z.string(), z.any()).optional() }) }, (a, q) => { const id = visit(q.visitorId, { ip: q.req.ip, agent: q.agent, path: q.body.path, referrer: q.body.referrer, info: q.body.info, userId: a?.userId }); q.reply.setCookie(VISITOR, id, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.secure, maxAge: 400 * 86400 }); return { ok: true } })
   route('POST', '/api/stay', { open: true, quiet: true, limit: 120, body: z.object({ seconds: z.number().min(0).max(86_400) }) }, (_a, q) => { if (q.visitorId) stayed(q.visitorId, q.body.seconds) })
-  route('POST', '/api/beat', { quiet: true, body: z.object({ page: z.string().max(80), opened: z.boolean(), idle: z.boolean().optional() }) }, (a, q) => beat(a, q.body.page, q.body.opened, q.agent, q.body.idle ? 'idle' : 'active'))
+  route('POST', '/api/beat', { quiet: true, body: z.object({ page: z.string().max(80), opened: z.boolean(), idle: z.boolean().optional(), path: z.string().max(300).optional() }) }, (a, q) => beat(a, q.body.page, q.body.opened, q.agent, q.body.idle ? 'idle' : 'active', q.body.path))
 
   // Omira Watch, main admin only
   const O = { owner: true }
   route('GET', '/api/watch', O, (_a, q) => ({ ...summary(period(q.query.period ?? 'today', q.query.from, q.query.to)), kinds: KINDS }))
   route('GET', '/api/watch/events', O, (_a, q) => { const s = q.query.period ? period(q.query.period, q.query.from, q.query.to) : null; return { rows: events({ user: q.query.user, kind: q.query.kind, q: q.query.q, problems: q.query.problems === '1', before: Number(q.query.before) || undefined, limit: Number(q.query.limit) || 100, ...(s ? { from: s.from, to: s.to } : {}) }) } })
+  const asked = (q: any, limit: number) => { const s = q.period ? period(q.period, q.from, q.to) : null; return aiAsked({ user: q.user, kind: q.kind, q: q.q, limit, ...(s ? { from: s.from, to: s.to } : {}) }) }
+  route('GET', '/api/watch/ai', O, (_a, q) => ({ ...asked(q.query, Number(q.query.limit) || 50), names: AI_KINDS }))
+  route('GET', '/api/watch/ai.csv', { ...O, about: 'Downloaded what people asked the AI', kind: 'download' }, (_a, q) => sendFile(q.reply, csv([['Time', 'Person', 'Kind', 'Asked', 'Answer', 'On the page', 'AI', 'Seconds', 'IP address', 'Place', 'Device'], ...asked(q.query, 50_000).rows.map((r: any) => [r.at, r.who, AI_KINDS[r.kind as keyof typeof AI_KINDS], r.asked, r.answer, r.page, r.ai, r.ms ? Math.round(r.ms / 1000) : '', r.ip, r.place, r.device])]), 'text/csv', { download: 'ai-questions.csv' }))
   route('GET', '/api/watch/person/:id', O, (_a, q) => { const p = person(q.params.id!); if (!p) throw notFound('That person'); return p })
   route('GET', '/api/watch/export.csv', { ...O, about: 'Downloaded Omira Watch', kind: 'download' }, (_a, q) => { const s = period(q.query.period ?? '30'); return sendFile(q.reply, csv([['Time', 'Person', 'Email', 'Kind', 'Action', 'On', 'Worked', 'Reason', 'IP address', 'Place', 'Device'], ...events({ from: s.from, to: s.to, user: q.query.user, kind: q.query.kind, limit: 50_000 }).map((e) => [e.at, e.who, e.email, e.kind, e.action, e.target, e.ok ? 'Yes' : 'No', e.reason, e.ip, e.place, e.device])]), 'text/csv', { download: 'omira-watch.csv' }) })
   route('GET', '/api/visitors', O, (_a, q) => { const s = q.query.period && q.query.period !== 'all' ? period(q.query.period, q.query.from, q.query.to) : null; return visitors({ q: q.query.q, who: q.query.who, page: Number(q.query.page) || 1, ...(s ? { from: s.from, to: s.to } : {}) }) })
