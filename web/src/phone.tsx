@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, LoaderCircle, Phone, PhoneCall, PhoneMissed, PhoneOff } from 'lucide-react'
 import { api, can, clock, oops, stale, toast, useAct, useGet, usePath, when } from './lib.ts'
 import { A, Alert, Button, Dialog, Icon } from './ui.tsx'
-import { useTick } from './ops.tsx'
-import { WrapUp } from './dialer.tsx'
+import { useTick } from './clockcard.tsx'
+import { WrapUp } from './wrapup.tsx'
 
 const ZOOM = 'https://applications.zoom.us', FRESH = ['/api/call', '/api/dashboard', '/api/setting', '/api/calls', '/api/sheets', '/api/r/leads', '/api/r/followups', '/api/r/meetings']
 export type PhoneEvent = { event: 'ringing' | 'connected' | 'ended' | 'missed'; id?: string }

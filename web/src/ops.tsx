@@ -1,21 +1,11 @@
 // The time clock, the work log and the weekly schedule.
-import { useEffect, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Coffee, LogIn, LogOut, Play } from 'lucide-react'
-import { go, api, can, clock, day, num, stale, time, useAct, useGet, useParams, usePage, useUser } from './lib.ts'
-import { A, Alert, Avatar, Button, Card, Dialog, Empty, Figures, Head, Icon, Load, Pick, Tag, Text, Wide } from './ui.tsx'
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
+import { go, api, can, clock, day, num, time, useGet, useParams, usePage, useUser } from './lib.ts'
+import { A, Alert, Avatar, Button, Card, Empty, Figures, Head, Icon, Load, Tag, Wide } from './ui.tsx'
 import { Records } from './records.tsx'
+import { ClockCard, useTick } from './clockcard.tsx'
 
 const TONE: Record<string, any> = { Working: 'good', Finished: 'idle', 'On break': 'warn', Late: 'bad', Missed: 'bad', 'Due now': 'warn', 'Later today': 'info', 'On leave': 'idle' }
-export function useTick(on = true) { const [, t] = useState(0); useEffect(() => { if (!on) return; const i = setInterval(() => t((x) => x + 1), 1000); return () => clearInterval(i) }, [on]) }
-/** Clock in, take a break, clock out with a note on what was finished. */
-export function ClockCard() {
-  const d = useGet<any>('/api/clock', 60), c = d.data?.mine, [client, setClient] = useState(''), [out, setOut] = useState(false), [did, setDid] = useState(''), [stuck, setStuck] = useState(''), [busy, act] = useAct(); useTick(!!c)
-  const L = d.data?.clients ?? [], to = (x: string, body: any = {}, said?: string) => act(async () => { await api('POST', `/api/clock/${x}`, body); stale('/api/clock', '/api/dashboard', '/api/r/worklogs', '/api/schedule') }, said), secs = c ? (Date.parse(c.break_at ?? new Date().toISOString()) - Date.parse(c.started_at)) / 1000 - (c.break_seconds ?? 0) : 0
-  if (d.data && !d.data.linked) return null
-  return <Card title="My shift"><Load of={d} h={90}>{() => c ? <div className="stack"><div className="row wrap" style={{ gap: 18 }}><b style={{ font: '800 42px/1 var(--head)' }}>{clock(secs)}</b><span className="soft">{c.break_at ? `On a break since ${time(c.break_at)}` : `Working since ${time(c.started_at)}`}<br />{L.find((x: any) => x.id === c.client_id)?.name ?? ''}</span></div><div className="row wrap">{c.break_at ? <Button icon={Play} busy={busy} onClick={() => to('back')}>Back to work</Button> : <Button icon={Coffee} busy={busy} onClick={() => to('break')}>Take a break</Button>}<Button kind="main" icon={LogOut} onClick={() => setOut(true)}>Clock out</Button></div></div>
-    : <div className="stack">{L.length > 1 && <Pick label="Client" any="Choose the client" value={client} options={L.map((x: any) => [x.id, x.name])} onChange={setClient} />}{L.length === 1 && <p>Your client is <b>{L[0].name}</b>.</p>}{!L.length && <p className="soft">No client is assigned to you yet. You can still clock in.</p>}<div><Button kind="main" size="big" icon={LogIn} busy={busy} disabled={L.length > 1 && !client} onClick={() => to('in', { clientId: client || L[0]?.id || null }, 'You are clocked in')}>Clock in</Button></div></div>}</Load>
-    {out && <Dialog title="Clock out" text={`You worked ${clock(secs)}.`} onClose={() => setOut(false)} foot={<><Button onClick={() => setOut(false)}>Keep working</Button><Button kind="main" busy={busy} disabled={did.trim().length < 3} onClick={async () => { if (await to('out', { summary: did.trim(), blockers: stuck.trim() || undefined }, 'Clocked out. Well done today.')) { setOut(false); setDid(''); setStuck('') } }}>Clock out</Button></>}><div className="stack"><Text label="What did you finish?" need long value={did} onChange={setDid} placeholder="For example: answered 24 emails, booked 3 cleanings, updated the customer list" /><Text label="Anything in the way?" long value={stuck} onChange={setStuck} /></div></Dialog>}</Card>
-}
 export function WorkLog({ id }: { id?: string }) {
   const boss = can('worklog', 2), u = useUser(), d = useGet<any>('/api/clock', 30), T: any[] = d.data?.today ?? [], n = (s: string[]) => T.filter((x) => s.includes(x.state)).length, extra = (d.data?.now ?? []).filter((k: any) => !T.some((s) => s.staff_id === k.staff_id)); useTick(!!d.data?.now?.length)
   return <Records resource="worklogs" id={id} title="VA work log" text={boss ? 'Who is working now, and everything that was finished.' : 'Clock in and out here. Your hours and finished work are kept below.'} acts={<Button icon={CalendarDays} onClick={() => go('/ops/schedule')}>Schedule</Button>} head={<div className="stack" style={{ marginBottom: 20 }}>{u.staffId ? <ClockCard /> : !boss && <Alert>Your account is not linked to a staff record yet, so you cannot clock in. Ask an admin to link it.</Alert>}

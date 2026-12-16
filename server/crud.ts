@@ -64,7 +64,7 @@ export function save(a: Actor, r: Resource, body: any, id?: string) {
     else { insert(r.key, { id: rid, ...set, created_at: t, updated_at: t, created_by: a.userId }); keepHistory(a, r.key, rid, 'added', {}) } after[r.key]?.(a, one(`SELECT * FROM ${r.key} WHERE id=?`, rid), old)
   }); return one(`SELECT * FROM ${r.key} WHERE id=?`, rid)
 }
-const OPS: Record<string, string> = { eq: '=', not: '<>', gte: '>=', lte: '<=', lt: '<' }
+const OPS: Record<string, string> = { eq: '=', not: '<>', gte: '>=', gt: '>', lte: '<=', lt: '<' }
 /** The first birthday a person can have and still be this old today. */
 const bornBefore = (age: number) => { const d = new Date(today() + 'T12:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() - age); return d.toISOString().slice(0, 10) }
 export function where(a: Actor, r: Resource, q: Record<string, string>) {

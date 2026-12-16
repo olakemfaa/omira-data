@@ -81,12 +81,42 @@ function paid(r: any, what: string) { const u = r.usage ?? {}, read = u.input_to
 function trouble(e: any) { const t = e?.status === 401 || e?.status === 403 ? 'Claude did not accept the key' : /credit balance|billing/i.test(String(e?.message)) ? 'The Claude account is out of credit' : e?.status === 429 ? 'Claude has reached its limit for now' : 'Claude could not be reached'; saveSetting('claude_trouble', { at: now(), text: t }); log('warn', 'Claude did not answer', { error: String(e?.message).slice(0, 200) }); return t }
 export const claudeState = () => { const m = month(), t = one('SELECT COUNT(*) n, COALESCE(SUM(cost),0) c, COALESCE(SUM(read),0) r, COALESCE(SUM(written),0) w FROM ai_use WHERE month=?', m)!; return { on: claudeSet(), key: !!setting('claude_key', ''), limit: claudeLimit(), full: claudeSet() && !claudeOn(), spent: t.c, uses: t.n, read: t.r, written: t.w, ever: Number(one('SELECT COALESCE(SUM(cost),0) n FROM ai_use')!.n), days: all('SELECT day k, SUM(cost) n FROM ai_use GROUP BY day ORDER BY day DESC LIMIT 30').reverse(), what: all('SELECT what k, COUNT(*) n, SUM(cost) cost FROM ai_use WHERE month=? GROUP BY what ORDER BY cost DESC', m), trouble: setting<any>('claude_trouble', null) } }
 /** An AI that runs on somebody else's computer, so this one needs no extra memory. Off until the main admin connects it. "hard" uses it only for harder work. */
+// This connection is separate from automatic routing, background jobs and the workshop.
+export const OPENAI_MODEL = 'gpt-5.4-mini'
+export const openAIReady = () => !!setting('openai_key', '')
+async function openAI(body: any, signal?: AbortSignal): Promise<Got> {
+  const key = setting('openai_key', '')
+  if (!key) throw new AppError(409, 'openai', 'Connect OpenAI in Connections first.')
+  const timeout = AbortSignal.timeout(90_000)
+  let r: Response
+  try {
+    r = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + unseal(key) },
+      body: JSON.stringify({ model: OPENAI_MODEL, messages: body.messages, tools: body.tools, tool_choice: body.tool_choice,
+        stream: true, store: false, reasoning_effort: 'low', max_completion_tokens: 3200 })
+    })
+  } catch (e) {
+    if (signal?.aborted) throw e
+    throw new AppError(502, 'openai', 'OpenAI could not be reached. Check your connection or use the regular Send button.')
+  }
+  if (!r.ok) {
+    await r.body?.cancel()
+    throw new AppError(502, 'openai', r.status === 401 || r.status === 403 ? 'Check the OpenAI API key and model access in Connections.'
+      : r.status === 429 ? 'OpenAI reached a usage limit. Check API billing or try later.'
+      : r.status === 400 || r.status === 413 ? 'OpenAI could not read this request. Try a shorter question or fewer attachments.'
+      : 'OpenAI did not answer (' + r.status + '). Try the regular Send button.')
+  }
+  return r as unknown as Got
+}
+
 export type Cloud = { on: boolean; url: string; model: string; key: string; use: 'hard' | 'all' }
 export const cloud = () => setting<Cloud | null>('cloud_ai', null)
 export const cloudOn = () => { const c = cloud(); return !!c?.on && !!c.key && !!c.model }
 /** The name of the strongest AI connected, or nothing when only the free ones on this computer are there. */
 export const strongAi = () => (claudeOn() ? 'Claude' : cloudOn() ? cloud()!.model : '')
 async function send(url: string, body: any, signal?: AbortSignal): Promise<Got> {
+  if (url === 'openai') return openAI(body, signal)
   if (url !== 'cloud') return post(`${url}/v1/chat/completions`, body, signal)
   const c = cloud()!, { cache_prompt: _a, chat_template_kwargs: _b, ...rest } = body; let r: Response; try { r = await fetch(`${c.url}/chat/completions`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', authorization: `Bearer ${unseal(c.key)}` }, signal, body: JSON.stringify({ model: c.model, ...rest }) }) } catch (e) { if (signal?.aborted) throw e; throw new AppError(502, 'cloud', 'The cloud AI could not be reached.') }
   if (!r.ok) { const s = r.status; await r.body?.cancel(); throw new AppError(502, 'cloud', s === 401 || s === 403 ? 'The cloud AI did not accept the key.' : s === 429 ? 'The cloud AI has reached its limit for now.' : s === 404 ? 'The cloud AI has no model with that name.' : s === 413 ? 'That was too long for the cloud AI.' : `The cloud AI answered with an error (${s}).`) } return r as unknown as Got
@@ -108,23 +138,32 @@ export async function ask(messages: Msg[], o: { schema?: object; max?: number; t
   if (cloudOn() && cloud()!.use === 'all') try { return await go('cloud') } catch (e) { if (o.signal?.aborted || !writer.exe) throw e; log('warn', 'the cloud AI did not answer, so the free one did', { error: String((e as Error).message) }) } return writer.run(go)
 }
 export type Tool = { name: string; description: string; parameters: any }
-type Agent = { system: string; messages: Msg[]; tools: Tool[]; call: (name: string, args: any) => Promise<string>; onText: (t: string) => void; onReset: () => void; signal?: AbortSignal; rounds?: number; max?: number; expert?: boolean; strong?: boolean; quick?: boolean; deep?: boolean; who?: (name: string) => void }
+type Agent = { openai?: boolean; system: string; messages: Msg[]; tools: Tool[]; call: (name: string, args: any) => Promise<string>; onText: (t: string) => void; onReset: () => void; signal?: AbortSignal; rounds?: number; max?: number; expert?: boolean; strong?: boolean; quick?: boolean; deep?: boolean; who?: (name: string) => void }
 /** Lets the AI look things up, read what came back, and look again before it answers. Text arrives as it is written. */
-export async function agent(o: Agent): Promise<string> { if (claudeOn()) { let spoke = false; try { return await claudeAgent({ ...o, onText: (t) => { spoke = true; o.onText(t) } }) } catch (e) { if (o.signal?.aborted || e instanceof AppError) throw e; const t = trouble(e); if (o.strong || !writer.exe) throw new AppError(502, 'claude', `${t}.`); if (spoke) o.onReset(); o.who?.(`Fast AI (${t})`) } } if (cloudOn() && (o.expert || o.strong || cloud()!.use === 'all')) { let spoke = false; try { return await localAgent({ ...o, onText: (t) => { spoke = true; o.onText(t) } }, true) } catch (e) { if (o.signal?.aborted || o.strong || !writer.exe) throw e; log('warn', 'the cloud AI did not answer, so a free one did', { error: String((e as Error).message) }); if (spoke) o.onReset() } } if (o.expert && !(await makeRoom())) throw new AppError(503, 'no_room', 'The second AI is not set up on this computer.'); return localAgent(o) }
+export async function agent(o: Agent): Promise<string> {
+  if (o.openai) return localAgent(o, true)
+  if (claudeOn()) { let spoke = false; try { return await claudeAgent({ ...o, onText: (t) => { spoke = true; o.onText(t) } }) } catch (e) { if (o.signal?.aborted || e instanceof AppError) throw e; const t = trouble(e); if (o.strong || !writer.exe) throw new AppError(502, 'claude', `${t}.`); if (spoke) o.onReset(); o.who?.(`Fast AI (${t})`) } } if (cloudOn() && (o.expert || o.strong || cloud()!.use === 'all')) { let spoke = false; try { o.who?.(cloud()!.model); return await localAgent({ ...o, onText: (t) => { spoke = true; o.onText(t) } }, true) } catch (e) { if (o.signal?.aborted || o.strong || !writer.exe) throw e; log('warn', 'the cloud AI did not answer, so a free one did', { error: String((e as Error).message) }); if (spoke) o.onReset(); o.who?.('Local AI (cloud unavailable)') } } if (o.expert && !(await makeRoom())) throw new AppError(503, 'no_room', 'The second AI is not set up on this computer.'); return localAgent(o) }
 async function localAgent(o: Agent, away = false): Promise<string> {
-  const use = <T>(f: (url: string) => Promise<T>) => (away ? f('cloud') : (o.expert ? expert : writer).run(f, true)), most = away ? 20_000 : 6500
+  const use = <T>(f: (url: string) => Promise<T>) => (away ? f(o.openai ? 'openai' : 'cloud') : (o.expert ? expert : writer).run(f, true)), most = away ? 20_000 : 6500
   const msgs: any[] = [{ role: 'system', content: o.system }, ...o.messages], rounds = o.rounds ?? 4, seen = new Set<string>()
   for (let i = 0; i <= rounds; i++) {
     const last = i === rounds, tools = o.tools.length ? o.tools.map((t) => ({ type: 'function', function: t })) : undefined, r = await use(async (url) => {
-      const t1 = Date.now(); if (!i && url !== 'cloud') await ready(url, o.expert ? config.bigModel : model(), o.system, tools, o.signal); if (Date.now() - t1 > 2000) log('info', 'AI got ready', { ms: Date.now() - t1 })
+      const t1 = Date.now(); if (!i && !away) await ready(url, o.expert ? config.bigModel : model(), o.system, tools, o.signal); if (Date.now() - t1 > 2000) log('info', 'AI got ready', { ms: Date.now() - t1 })
       const res = await send(url, { messages: msgs, stream: true, cache_prompt: true, max_tokens: o.max ?? 700, temperature: 0.3, top_p: 0.9, chat_template_kwargs: { enable_thinking: false }, ...(tools ? { tools, tool_choice: last ? 'none' : 'auto' } : {}) }, o.signal)
       if (!res.ok || !res.body) { const t = await res.text(); throw new AppError(/context|exceed/i.test(t) ? 413 : 502, /context|exceed/i.test(t) ? 'too_long' : 'ai_failed', /context|exceed/i.test(t) ? 'That is too much for the free AI to read at once. Ask about a smaller part.' : 'The AI could not answer. Try again.') }
-      let text = '', buf = '', clock: any = null; const t0 = Date.now(), calls: { id: string; name: string; args: string }[] = [], dec = new TextDecoder()
-      for await (const part of res.body as any) { buf += dec.decode(part, { stream: true }); let k: number; while ((k = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, k).trim(); buf = buf.slice(k + 1); if (!l.startsWith('data:') || l.includes('[DONE]')) continue; const o1 = JSON.parse(l.slice(5)); if (o1.timings) clock = o1.timings; const d = o1.choices?.[0]?.delta; if (!d) continue; if (d.content) { text += d.content; o.onText(d.content) } for (const c of d.tool_calls ?? []) { const x = (calls[c.index ?? 0] ??= { id: c.id ?? `c${i}_${c.index ?? 0}`, name: '', args: '' }); if (c.id) x.id = c.id; if (c.function?.name) x.name += c.function.name; if (c.function?.arguments) x.args += c.function.arguments } } } if (clock) log('info', 'AI time', { remembered: clock.cache_n, read: clock.prompt_n, readMs: Math.round(clock.prompt_ms), wrote: clock.predicted_n, writeMs: Math.round(clock.predicted_ms), ms: Date.now() - t0 }); return { text, calls: calls.filter(Boolean) }
+      let complete = false, text = '', buf = '', clock: any = null; const t0 = Date.now(), calls: { id: string; name: string; args: string }[] = [], dec = new TextDecoder()
+      for await (const part of res.body as any) { buf += dec.decode(part, { stream: true }); let k: number; while ((k = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, k).trim(); buf = buf.slice(k + 1); if (!l.startsWith('data:')) continue
+        if (l.slice(5).trim() === '[DONE]') { complete = true; continue }
+        const o1 = JSON.parse(l.slice(5))
+        if (o1.error || (o.openai && ['length', 'content_filter'].includes(o1.choices?.[0]?.finish_reason))) throw new AppError(502, 'ai_failed', 'The AI could not finish this answer. Try a more focused question.')
+         if (o1.timings) clock = o1.timings; const d = o1.choices?.[0]?.delta; if (!d) continue; if (d.content) { text += d.content; o.onText(d.content) } for (const c of d.tool_calls ?? []) { const x = (calls[c.index ?? 0] ??= { id: c.id ?? `c${i}_${c.index ?? 0}`, name: '', args: '' }); if (c.id) x.id = c.id; if (c.function?.name) x.name += c.function.name; if (c.function?.arguments) x.args += c.function.arguments } } }
+      if (o.openai && last && calls.length) throw new AppError(502, 'openai', 'OpenAI reached the lookup limit. Try a narrower question.')
+      if (o.openai && (!complete || (!text.trim() && !calls.length))) throw new AppError(502, 'openai', 'OpenAI did not finish. No complete answer was received.')
+      if (clock) log('info', 'AI time', { remembered: clock.cache_n, read: clock.prompt_n, readMs: Math.round(clock.prompt_ms), wrote: clock.predicted_n, writeMs: Math.round(clock.predicted_ms), ms: Date.now() - t0 }); return { text, calls: calls.filter(Boolean) }
     })
     if (!r.calls.length) return r.text.replace(/<think>[\s\S]*?<\/think>/g, '').trim(); if (r.text) o.onReset()
     msgs.push({ role: 'assistant', content: r.text || '', tool_calls: r.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) })
-    for (const c of r.calls.slice(0, 4)) { const key = c.name + c.args; let out: string; if (seen.has(key)) out = 'You already have this result above. Answer now.'; else { seen.add(key); try { out = await o.call(c.name, JSON.parse(c.args || '{}')) } catch (e) { out = e instanceof AppError ? e.message : 'That lookup did not work. Try another one.' } } msgs.push({ role: 'tool', tool_call_id: c.id, content: out.slice(0, most) }) }
+    for (const c of r.calls.slice(0, 4)) { const key = c.name + c.args; let out: string; if (o.openai && !o.tools.some(t => t.name === c.name)) out = 'That tool is unavailable.'; else if (seen.has(key)) out = 'You already have this result above. Answer now.'; else { seen.add(key); try { out = await o.call(c.name, JSON.parse(c.args || '{}')) } catch (e) { out = e instanceof AppError ? e.message : 'That lookup did not work. Try another one.' } } msgs.push({ role: 'tool', tool_call_id: c.id, content: out.slice(0, most) }) }
     for (const c of r.calls.slice(4)) msgs.push({ role: 'tool', tool_call_id: c.id, content: 'Skipped. Ask for fewer things at once.' })
   } return ''
 }

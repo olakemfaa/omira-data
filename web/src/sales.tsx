@@ -1,12 +1,12 @@
 // Appointment setting, calls and reviews, the sales calendar, the pipeline, and the script and grading rules.
 import { useRef, useState } from 'react'
 import { ChevronLeft, Download, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { OUTCOMES } from '../../shared/schema.ts'
+import { OUTCOMES, SETTER_DIALS } from '../../shared/schema.ts'
 import { ago, api, can, clock, day, download, get, go, num, qs, stale, todayIso, usd, useAct, useDebounced, useGet, useParams, usePage, useUser, when } from './lib.ts'
 import { A, Alert, Button, Card, Check, Confirm, Dialog, Drop, Empty, Field, Figures, Head, Icon, Load, Pages, Period, Pick, RefPick, SearchBox, Tabs, Tag, Text, Wide } from './ui.tsx'
 import { Bars, ChartCard, Columns, Funnel, Line, Ring } from './charts.tsx'
 import { Records } from './records.tsx'
-import { WrapUp } from './dialer.tsx'
+import { WrapUp } from './wrapup.tsx'
 
 const change = (a: number, b: number) => (b ? ((a - b) / b) * 100 : null), rate = (v: any) => (v === null || v === undefined ? 'None yet' : `${num(v)}%`)
 const DAYF: [string, string][] = [['dials', 'Dials'], ['spoken', 'People spoken to'], ['dms', 'Decision makers'], ['dm_names', 'New DM names'], ['emails', 'Emails collected'], ['callbacks', 'Callbacks'], ['bookings', 'Meetings booked']]
@@ -14,7 +14,14 @@ export function Setting() {
   usePage('Calling numbers'); const [q, put] = useParams(), u = useUser(), p = q.period ?? 'today', url = qs({ period: p, from: q.from, to: q.to, user: q.user }), d = useGet<any>(`/api/setting${url}`, 60), people = useGet<any>(can('appointments', 2) ? '/api/people' : null), [typing, setTyping] = useState<any>(null), x = d.data, t = x?.total, b = x?.before
   return <div className="page"><Head title="Calling numbers" text="Counted from every call. A day typed in by hand replaces the counted one."><Button icon={Download} onClick={() => download(`/api/setting/export.csv${url}`)}>Download</Button>{x?.canEdit && <Button kind="main" icon={Plus} onClick={() => setTyping({ userId: q.user ?? u.id, day: todayIso() })}>Type in a day</Button>}</Head>
     <div className="tools"><Period q={{ ...q, period: p }} put={put} />{x?.canPick && <div style={{ width: 200 }}><Pick small label="Person" any="Everyone" value={q.user ?? ''} options={(people.data?.rows ?? []).map((r: any) => [r.id, r.name])} onChange={(v) => put({ user: v || null })} /></div>}</div>
-    <Load of={d}>{() => <div className="stack"><Figures items={[{ label: 'Dials', value: num(t.dials), change: change(t.dials, b.dials), note: 'on the time before' }, { label: 'People spoken to', value: num(t.spoken), change: change(t.spoken, b.spoken), note: 'on the time before' }, { label: 'Decision makers', value: num(t.dms), change: change(t.dms, b.dms), note: 'on the time before' }, { label: 'Callbacks', value: num(t.callbacks), change: change(t.callbacks, b.callbacks), note: 'on the time before' }, { label: 'Meetings booked', value: num(t.bookings), change: change(t.bookings, b.bookings), note: 'on the time before' }, { label: 'Interested', value: num(t.interested) }]} />
+    <Load of={d}>{() => <div className="stack">
+      {x.setters?.length > 0 && <Card title="Setter goals today" text={SETTER_DIALS + ' dials or one meeting booked per setter, across all campaigns.'}>
+        <ul className="list">{x.setters.map((r: any) => <li key={r.id} className="wrap">
+          <span className="grow">{r.name}<small>{r.recorded ? num(r.dials) + ' dials · ' + num(r.bookings) + ' booked' : 'No entries yet'}</small></span>
+          <Tag tone={r.met ? 'good' : 'idle'}>{r.met ? 'Goal met · ' + r.reason : r.reason}</Tag>
+        </li>)}</ul>
+      </Card>}
+      <Figures items={[{ label: 'Dials', value: num(t.dials), change: change(t.dials, b.dials), note: 'on the time before' }, { label: 'People spoken to', value: num(t.spoken), change: change(t.spoken, b.spoken), note: 'on the time before' }, { label: 'Decision makers', value: num(t.dms), change: change(t.dms, b.dms), note: 'on the time before' }, { label: 'Callbacks', value: num(t.callbacks), change: change(t.callbacks, b.callbacks), note: 'on the time before' }, { label: 'Meetings booked', value: num(t.bookings), change: change(t.bookings, b.bookings), note: 'on the time before' }, { label: 'Interested', value: num(t.interested) }]} />
       <Figures items={[{ label: 'Pick-up rate', value: rate(t.connectRate), note: 'Dials where somebody spoke' }, { label: 'Booking rate', value: rate(t.bookingRate), note: 'Dials that became a meeting' }, { label: 'DM booking rate', value: rate(t.dmBookingRate), note: 'Decision makers who booked' }, { label: 'Dials for one meeting', value: t.perBooking ? num(t.perBooking) : 'None yet' }, { label: 'Average talk', value: t.avgTalk ? clock(t.avgTalk) : 'None yet' }, { label: 'Average call score', value: t.avgScore ?? 'None yet', note: t.scored ? `${num(t.scored)} calls graded` : undefined }]} />
       <div className="cols"><ChartCard className="s8" title="Day by day" head={['Day', 'Dials', 'Spoken to', 'Decision makers', 'Meetings']} rows={x.days.map((y: any) => [day(y.day), num(y.dials), num(y.spoken), num(y.dms), num(y.bookings)])}><Line keys={x.days.length > 1 ? x.days.map((y: any) => y.day) : x.last7.map((y: any) => y.day)} series={[['Dials', 'dials'], ['Spoken to', 'spoken'], ['Decision makers', 'dms'], ['Meetings', 'bookings']].map(([name, k]) => ({ name: name!, values: (x.days.length > 1 ? x.days : x.last7).map((y: any) => y[k!]) }))} />{x.days.length <= 1 && <p className="faint">The last 7 days are shown so one day has something to compare with.</p>}</ChartCard>
         <Card className="s4" title="From dial to meeting"><Funnel rows={[{ k: 'Dials', n: t.dials }, { k: 'Spoken to', n: t.spoken }, { k: 'Decision makers', n: t.dms }, { k: 'Meetings', n: t.bookings }]} /></Card>

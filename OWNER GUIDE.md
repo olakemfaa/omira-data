@@ -41,6 +41,7 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 
 ## Calls and results
 
+- **Sales → Calls → Calling numbers** shows each active setter's progress today. One meeting booked meets the daily requirement even before 160 dials. The dialer shows campaign targets separately. A day entered by hand replaces the automatic totals for that person.
 - Press **Call** beside a number. With Zoom Phone connected the call happens inside the app, from the number of the person signed in. Zoom matches people by the email of their account. Without it, the call opens in this device's phone app.
 - **Every call needs a result.** Nobody answering is filed at once. After a conversation, the AI listens to Zoom's recording, usually a few minutes later, and files the result. If a date is missing, it waits in the phone panel and asks for it. You can always choose the result yourself.
 - **Follow up** asks for the date. **Not interested** comes back in 3 months. **Meeting booked** asks for the details and goes in the calendar.
@@ -49,7 +50,11 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 ## Omira Brain
 Talk to it the way you talk. It reads the records you are allowed to see, notices problems by itself, and prepares things for you to approve. It never saves a change until you press the button.
 
-- **It is free and runs on this computer.** The records show in about a second. The written answer takes about 40 seconds to 3 minutes when memory is short.
+- **Regular Send** uses your current AI settings. Local models are free. Claude and other cloud connections can send selected data off this computer and may cost money.
+- **Ask OpenAI** is optional and available only to the main admin. In **Admin → Connections → OpenAI**, save an [OpenAI API key](https://platform.openai.com/api-keys). API billing is separate from ChatGPT. Saving the key makes no paid request. Remove the key here to disconnect.
+- Type a complete question in **Omira Brain**, choose **Ask OpenAI**, and review the confirmation. Each question can make up to three paid requests. The service receives your question, attached excerpts and facts it retrieves. Previous chat is excluded. This mode can read records and cannot make changes. The usual chat and admin history still apply. Use only information you are comfortable sharing with OpenAI.
+- **Try these questions with regular Send** — “Who met their dial goal today?”, “How much is outstanding this month?” and “What did the owner in Newark say?” Substitute a town in your records. Multiple matching calls give you a choice.
+- **Client balances** are worked out separately. A credit from one client leaves other clients' balances unchanged. Refunded lines are excluded from expected, collected and outstanding amounts. Recorded processing fees remain costs. “How many paying clients do we have?” counts active clients with a positive payment for the current billing month, including partial payments. The existing goal chart tracks active accounts.
 - **Teach it:** upload PDFs, documents, spreadsheets and recordings in **Brain, Library**.
 - **Second opinion:** turn it on under the message box and a second, bigger AI checks the answer. Slower.
 - **Limits per person:** Team, Accounts and invites, open a person, then choose what the Brain may read for them.

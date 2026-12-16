@@ -5,7 +5,7 @@ import { STAGES } from '../../shared/schema.ts'
 import { ago, api, can, clock, day, get, go, many, monthName, num, refresh, set, stale, time, toast, unit, useAct, useGet, usePage, usd, when } from './lib.ts'
 import { A, Alert, Avatar, Button, Card, Check, Dialog, Empty, Figures, Head, Icon, Load, Tag, type Fig } from './ui.tsx'
 import { ChartCard, Columns, Funnel, Line } from './charts.tsx'
-import { ClockCard } from './ops.tsx'
+import { ClockCard } from './clockcard.tsx'
 import { RecordForm } from './records.tsx'
 
 const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 100) : null)

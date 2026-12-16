@@ -2,6 +2,17 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Codex handoff to Claude · December 16, 2026
+
+I started from `e8968a2`. REA compared the installed server, shared files and web source with this checkout before editing. All three matched. The REA JavaScript analyzer requires Windows x64 and this laptop is ARM64, so I used the source, TypeScript, the local models and Playwright for the rest.
+
+- The owner can choose **Ask OpenAI** per question. It uses the existing streaming loop with a separate encrypted key, a fixed OpenAI endpoint, GPT-5.4 mini, read-only tools, no prior conversation and a maximum of three requests. Settings live at `/api/settings/openai`. The key stays separate from Claude, generic cloud routing, scheduled tasks and the workshop. Saving the key does not verify it or trigger a request. Tests intercept fetch. A live paid request remains untested.
+- Local answers now cover setter progress, payments, and town-based call evidence. The Newark prompt in `tests/brain.try.ts` originally took 186.5 seconds for a generated answer. The direct path returned the transcript in under 0.1 seconds on the same sample. Ambiguous matches ask for clarification. The first refresh of `mind_since_v2` revisits existing sources and reuses embeddings with unchanged content.
+- `shared/schema.ts` holds the 160-dial or one-booking rule. `server/sales.ts` uses the same day totals as the reporting page, including manual overrides. Existing campaign targets stay separate. `collections()` in `server/stats.ts` totals balances per client, excludes refunded lines and keeps processing fees. A recorded current-month payment is separate from active status.
+- The shared call form moved to `web/src/wrapup.tsx` and the shared clock to `web/src/clockcard.tsx`. The dialer and operations pages now load separately.
+- Checks with installed dependencies are `npm run typecheck`, `npm test` (40 tests), `npm run build`, `node tests/screens.try.ts` (46 routes each with empty and sample data, plus mobile Brain), and `node tests/brain.try.ts newark`. All use temporary records. The API tests need localhost access for the stand-ins.
+- The desktop updater `Update OMIRA DATA.cmd` prompts before it runs the existing setup and start scripts. Coordinate downtime before using it. Setup closes the running app and mirrors source folders.
+
 ## Commands
 - `scripts\setup.ps1`: install or update (closes the app, copies, builds, makes the desktop shortcut)
 - `scripts\start.ps1`, `scripts\stop.ps1`, `scripts\online.ps1`

@@ -23,7 +23,7 @@ function form(fields: Record<string, string>, files: { field: string; name: stri
 let boss: Me, setter: Me, va: Me, manager: Me; const ok = (x: { s: number; j: any }) => { assert.equal(x.s, 200, JSON.stringify(x.j).slice(0, 400)); return x.j }
 async function person(name: string, email: string, role: string) { const inv = ok(await req(boss, 'POST', '/api/invites', { email, role })); const r = await req(null, 'POST', `/api/invite/${inv.link.split('/').pop()}`, { name, password: PW }); ok(r); return { cookie: cookieOf(r.r), csrf: r.j.csrf, id: one('SELECT id FROM users WHERE email=?', email)!.id } }
 before(async () => { const r = await req(null, 'POST', '/api/setup', { name: 'Test Owner', email: 'owner@example.test', password: PW }); ok(r); boss = { cookie: cookieOf(r.r), csrf: r.j.csrf, id: one("SELECT id FROM users WHERE role='owner'")!.id }; setter = await person('Sam Setter', 'sam@example.test', 'setter'); va = await person('Vera Assist', 'vera@example.test', 'va'); manager = await person('Mo Manager', 'mo@example.test', 'sales_manager') })
-after(async () => { await app.close(); closeDb(); zoom.close(); rmSync(dir, { recursive: true, force: true }) })
+after(async () => { const { stopFinds } = await import('../server/finder.ts'); stopFinds(); engines.stopEngines(); await app.close(); closeDb(); zoom.close(); rmSync(dir, { recursive: true, force: true }) })
 
 test('accounts: one owner, requests, invitations, limits and two-step', async () => {
   assert.equal((await req(null, 'POST', '/api/setup', { name: 'Second Owner', email: 'x@example.test', password: PW })).s, 409); assert.equal((await req(null, 'GET', '/api/dashboard')).s, 401); assert.equal((await req({ ...boss, csrf: 'nope' }, 'POST', '/api/r/clients', { name: 'X' })).s, 403); assert.equal((await req(boss, 'POST', '/api/r/clients', { name: 'X' }, { headers: { origin: 'https://evil.example' } })).s, 403); assert.equal((await app.inject({ url: '/api/session', headers: { host: 'evil.example' } })).statusCode, 421)
@@ -123,6 +123,8 @@ test('brain library: files are read, kept to the right people, and forgotten', a
   assert.equal((await up(setter, 'team', 'a.docx', Buffer.from(z))).s, 403); assert.equal((await up(boss, 'me', 'a.exe', 'x')).s, 415); const a = ok(await up(boss, 'admins', 'rules.docx', Buffer.from(z))).ids[0], b = ok(await up(setter, 'me', 'mine.txt', 'My own notes about the mango script for calling cleaning companies.')).ids[0]; await settle(60_000)
   const it = ok(await req(boss, 'GET', `/api/brain/library/${a}`)); assert.equal(it.item.state, 'ready', it.item.note); assert.match(it.rows[0].body, /sample & a call back/); assert.equal((await req(setter, 'GET', `/api/brain/library/${a}`)).s, 404); assert.equal((await req(boss, 'GET', `/api/brain/library/${b}`)).s, 404); assert.equal((await req(setter, 'GET', `/api/brain/library/${a}/file`)).s, 404)
   const A = auth.asActor(one('SELECT * FROM users WHERE id=?', boss.id)), S = auth.asActor(one('SELECT * FROM users WHERE id=?', setter.id)); assert.equal((await mind.fromLibrary(A, 'what is the pineapple rule for print shops')).length, 1); assert.equal((await mind.fromLibrary(S, 'what is the pineapple rule for print shops')).length, 0); assert.ok((await mind.recall(S, 'pineapple rule print')).every((x: any) => !/pineapple/.test(x.text)))
+  assert.equal((await mind.fromLibrary(A, 'pineapple', 1, [a]))[0]?.id, a)
+  assert.equal((await mind.fromLibrary(S, 'pineapple', 1, [a])).length, 0)
   ok(await req(boss, 'PATCH', `/api/brain/library/${a}`, { who: 'team' })); assert.equal((await mind.fromLibrary(S, 'pineapple rule print shops')).length, 1); ok(await req(boss, 'DELETE', `/api/brain/library/${a}`)); assert.equal((await mind.fromLibrary(A, 'pineapple rule print shops')).length, 0); assert.equal((await req(boss, 'GET', `/api/brain/library/${a}/file`)).s, 404)
 })
 test('cloud AI: only the main admin connects it, the key stays hidden, and it answers hard questions', async () => {
@@ -231,6 +233,148 @@ test('dialer: every step keeps the phone and the campaigns, and no answer brings
   const a = ok(await req(setter, 'POST', '/api/dialer/start', { campaignId: c.id })); assert.equal(a.provider, 'zoom'); assert.ok(a.campaigns.length && Array.isArray(a.closers)); if (a.session.state !== 'ready') { saveSetting('zoom_embed', false); return } const first = a.lead.id, b = ok(await req(setter, 'POST', '/api/dialer/dial', {})); assert.equal(b.provider, 'zoom'); const n = ok(await req(setter, 'POST', '/api/dialer/missed', { providerId: 'zz-9' })); assert.equal(n.session.state, 'ready'); assert.notEqual(n.lead.id, first); const l = one('SELECT * FROM leads WHERE id=?', first)!; assert.equal(l.last_outcome, 'No answer'); assert.equal(l.lead_at, null)
   ok(await req(setter, 'POST', '/api/dialer/dial', {})); ok(await req(setter, 'POST', '/api/dialer/connected', {})); ok(await req(setter, 'POST', '/api/dialer/ended', {})); const z = ok(await req(setter, 'POST', '/api/dialer/later', {})); assert.notEqual(z.lead?.id, n.lead.id); assert.ok(ok(await req(setter, 'GET', '/api/call')).waiting.some((x: any) => x.lead.id === n.lead.id)); saveSetting('zoom_embed', false)
 })
+test('setter goal uses individual confirmed totals, manual overrides and early bookings', async () => {
+  const { answer } = await import('../server/brain.ts')
+  const me = auth.asActor(one('SELECT * FROM users WHERE id=?', setter.id))
+  const owner = auth.asActor(one('SELECT * FROM users WHERE id=?', boss.id))
+  const day = time.today()
+  const set = async (dials: number, bookings: number) => ok(await req(setter, 'PUT', '/api/setting/day', { day, dials, bookings }))
+  await set(159, 0)
+  const x = ok(await req(setter, 'GET', '/api/setting?user=' + boss.id))
+  assert.equal(x.setters.length, 1)
+  assert.equal(x.setters[0].id, setter.id)
+  assert.equal(x.setters[0].left, 1)
+  const q = 'How many more dials do I need today?'
+  assert.match((await answer(me, q)).text, /1 dial left/)
+  await set(160, 0)
+  assert.match((await answer(me, q)).text, /Dial target reached/)
+  await set(12, 1)
+  assert.match((await answer(me, q)).text, /Goal met. Meeting booked/)
+  const team = await answer(owner, 'Who met their dial goal today?')
+  assert.match(team.text, /Sam Setter/)
+  assert.deepEqual(team.team, ['Straight from your records'])
+  assert.equal(ok(await req(setter, 'GET', '/api/setting?period=yesterday')).setters.length, 0)
+})
+
+test('per-client balances agree across payments, business and Brain, including refunds and cents', async () => {
+  const { collections } = await import('../server/stats.ts')
+  const { answer } = await import('../server/brain.ts')
+  const month = time.month(), before = collections(month), ids: string[] = []
+  try {
+    for (const [expected, actual, status] of [[100, 190, 'Paid'], [100, 23.25, 'Part paid'], [90, 90, 'Refunded']] as const) {
+      const id = uuid()
+      ids.push(id)
+      insert('client_payments', { id, client_id: uuid(), expected, actual, status, month, created_at: now(), updated_at: now() })
+    }
+    const x = ok(await req(boss, 'GET', '/api/money'))
+    assert.equal(x.owed, before.owed + 76.75)
+    assert.equal(x.expected, before.expected + 200)
+    assert.equal(x.collected, before.collected + 213.25)
+    assert.equal(x.business.trend.at(-1).owed, x.owed)
+    const a = auth.asActor(one('SELECT * FROM users WHERE id=?', boss.id))
+    const paid = await answer(a, 'How many paying clients do we have?')
+    const actual = one("SELECT COUNT(DISTINCT c.id) n FROM clients c JOIN client_payments p ON c.id=p.client_id WHERE c.deleted_at IS NULL AND p.deleted_at IS NULL AND c.status='Active' AND p.actual>0 AND p.status<>'Refunded' AND p.month=?", month)!.n
+    assert.ok(paid.text.startsWith(actual + ' active client'))
+    const reply = await answer(a, 'How much is still outstanding this month?')
+    assert.ok(reply.text.startsWith('$' + x.owed.toLocaleString('en-US')), reply.text)
+  } finally { for (const id of ids) run('DELETE FROM client_payments WHERE id=?', id) }
+})
+
+test('duplicate names need clarification and cleared notes stop appearing even before the next refresh', async () => {
+  const ids = [{ id: 1, name: 'Ada Obi' }, { id: 2, name: 'Ada Obi' }]
+  assert.deepEqual(mind.closest('Ada Obi', ids, x => x.name), { hit: null, near: ids })
+  const owner = auth.asActor(one('SELECT * FROM users WHERE id=?', boss.id)), id = uuid(), call = uuid()
+  insert('leads', { id, business_name: 'Trial', notes: 'bluefinunique', created_at: now(), updated_at: now() })
+  insert('calls', { id: call, title: 'Trial', user_id: boss.id, started_at: now(), notes: 'bluefinunique', updated_at: now() })
+  await mind.learn(0)
+  assert.equal((await mind.recall(owner, 'bluefinunique')).length, 2)
+  run("UPDATE leads SET notes='', updated_at=? WHERE id=?", now(), id)
+  run('UPDATE calls SET deleted_at=? WHERE id=?', now(), call)
+  assert.equal((await mind.recall(owner, 'bluefinunique')).length, 0)
+  run('UPDATE calls SET deleted_at=NULL, notes=NULL, updated_at=? WHERE id=?', now(), call)
+  await mind.learn(0)
+  assert.equal(all('SELECT key FROM mind WHERE ref IN (?,?)', id, call).length, 0)
+  assert.equal(all("SELECT key FROM mind_fts WHERE mind_fts MATCH 'bluefinunique'").length, 0)
+})
+
+test('town lookup quotes only accessible calls and asks before choosing among several', async () => {
+  const { answer, ordinary } = await import('../server/brain.ts')
+  const { instant } = await import('../server/instant.ts')
+  const a = auth.asActor(one('SELECT * FROM users WHERE id=?', boss.id)), id = uuid(), call = uuid()
+  const q = 'What did that owner in Testville say about pricing?'
+  const direct = (actor: typeof a) => instant(actor, ordinary(q), null, { links: [], charts: [], drafts: [], facts: [], calls: [], learned: [] })
+  insert('leads', { id, town: 'Testville', business_name: 'Test shop', created_at: now(), updated_at: now() })
+  insert('calls', { id: call, title: 'Test shop', lead_id: id, started_at: now(), user_id: boss.id, transcript: 'Owner: Call back about pricing on Tuesday.' })
+  const reply = await answer(a, q)
+  assert.match(reply.text, /pricing on Tuesday/)
+  assert.equal(reply.links[0]?.link, '/sales/calls/' + call)
+  assert.equal(await direct(auth.asActor(one('SELECT * FROM users WHERE id=?', setter.id))), null)
+  assert.equal(await direct({ ...a, grants: { ...a.grants, leads: 0 } }), null)
+  insert('calls', { id: uuid(), title: 'Another call', lead_id: id, started_at: now(), user_id: boss.id, notes: 'Confirm pricing' })
+  assert.match((await answer(a, q)).text, /Which one/)
+  run('UPDATE leads SET deleted_at=? WHERE id=?', now(), id)
+  assert.equal(await direct(a), null)
+})
+
+test('Brain asks for clarification on ambiguous records and filters instead of counting unrelated rows', async () => {
+  const { lookup } = await import('../server/lookups.ts')
+  const a = auth.asActor(one('SELECT * FROM users WHERE id=?', boss.id))
+  const ask = (name: string, args: object) => lookup(a, name, args, { links: [], charts: [], drafts: [], facts: [], calls: [], learned: [] })
+  const ids = [uuid(), uuid()]
+  for (const [i, id] of ids.entries()) insert('clients', { id, name: 'Unique Twin Company', monthly_fee: 81001 + i, status: 'Active', created_at: now(), updated_at: now() })
+  assert.match(await ask('open', { section: 'clients', name: 'Unique Twin Company' }), /More than one match/)
+  assert.match(await ask('find', { section: 'clients', filters: { monthly_fee: 'over 81001' } }), /1 client\b/)
+  assert.match(await ask('count', { section: 'clients', filters: { unknown_field: 'yes' } }), /clarification/)
+  for (const id of ids) run('DELETE FROM clients WHERE id=?', id)
+})
+
+test('OpenAI is owner-only, opt-in, encrypted, read-only, independent and handles fragmented tool calls', async () => {
+  const key = 'fake-key-for-one-test'
+  const url = '/api/settings/openai', body = { text: 'Review calls', ctx: { openai: true } }
+  assert.equal((await req(manager, 'PUT', url, { key })).s, 403)
+  ok(await req(boss, 'PUT', url, { key }))
+  assert.equal((await req(setter, 'POST', '/api/brain', body)).s, 403)
+  assert.ok(!JSON.stringify(one("SELECT value FROM settings WHERE key='openai_key'")).includes(key))
+  assert.ok(!JSON.stringify(ok(await req(boss, 'GET', '/api/settings'))).includes(key))
+  const original = globalThis.fetch, sent: any[] = []
+  const sse = (delta: any) => 'data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n'
+  const mock = (s: string) => new Response(s, { headers: { 'content-type': 'text/event-stream' } })
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url, 'https://api.openai.com/v1/chat/completions')
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + key)
+      sent.push(JSON.parse(String(init?.body)))
+      if (sent.length === 1) return mock(sse({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'calling', arguments: '{"period":' } }] }) +
+        sse({ tool_calls: [{ index: 0, function: { arguments: '"today"}' } }, { index: 1, id: 'c2', function: { name: 'remember', arguments: '{"fact":"never save this"}' } }] }) + 'data: [DONE]\n\n')
+      return mock(sse({ content: 'Checked the records.' }) + 'data: [DONE]\n\n')
+    }
+    const { answer } = await import('../server/brain.ts')
+    const a = auth.asActor(one('SELECT * FROM users WHERE id=?', boss.id))
+    const simple = await answer(a, 'how many dials today')
+    assert.match(simple.text, /dial/)
+    assert.equal(sent.length, 0)
+    const reply = await answer(a, body.text, [{ role: 'user', body: 'previous private question' }], body.ctx)
+    assert.equal(reply.text, 'Checked the records.')
+    assert.equal(sent.length, 2)
+    assert.equal(sent[0].store, false)
+    assert.equal(sent[0].model, engines.OPENAI_MODEL)
+    assert.ok(!('temperature' in sent[0]) && !('max_tokens' in sent[0]))
+    assert.ok(!JSON.stringify(sent).includes('previous private question'))
+    assert.ok(!sent[0].tools.some((t: any) => ['remember', 'prepare', 'change_app'].includes(t.function.name)))
+    assert.match(sent[1].messages.at(-2).content, /dials/)
+    assert.match(sent[1].messages.at(-1).content, /unavailable/)
+    const streamed = await req(boss, 'POST', '/api/brain', body)
+    assert.match(streamed.r.body, /Checked the records/)
+    assert.match(streamed.r.body, /gpt-5.4-mini/)
+    globalThis.fetch = async () => mock(sse({ content: 'unfinished' }))
+    await assert.rejects(answer(a, body.text, [], body.ctx), /did not finish/)
+    globalThis.fetch = async () => new Response('unavailable', { status: 429 })
+    await assert.rejects(answer(a, body.text, [], body.ctx), /usage limit/)
+    ok(await req(boss, 'DELETE', url))
+    await assert.rejects(answer(a, body.text, [], body.ctx), /Connect OpenAI/)
+  } finally { globalThis.fetch = original; saveSetting('openai_key', '') }
+})
+
 test('deeper dive: slow websites are not lost', async () => {
   const { Worker } = await import('node:worker_threads'), slow = createServer((_q, r) => { setTimeout(() => { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<title>Slow</title><p>plumbing</p>') }, 1600) }); await new Promise<void>((d) => slow.listen(0, '127.0.0.1', d)); const at = `http://127.0.0.1:${(slow.address() as any).port}/`, got: number[] = []
   await new Promise<void>((d) => { const w = new Worker(new URL('../server/finder-worker.ts', import.meta.url), { workerData: { at: 40, deep: [0, 1, 2, 3].map((k) => ({ k, name: 'Q', phone: '', town: '', zip: '', state: '', website: k ? at : '', email: '', words: 'plumbing' })) } }); w.on('message', (m: any) => { if (m === 'end') d(); else for (const s of m) got.push(s.k) }); w.on('exit', () => d()) }); slow.close(); assert.deepEqual(got.sort(), [0, 1, 2, 3])
