@@ -68,7 +68,7 @@ const OPS: Record<string, string> = { eq: '=', not: '<>', gte: '>=', lte: '<=', 
 /** The first birthday a person can have and still be this old today. */
 const bornBefore = (age: number) => { const d = new Date(today() + 'T12:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() - age); return d.toISOString().slice(0, 10) }
 export function where(a: Actor, r: Resource, q: Record<string, string>) {
-  const s = scope(a, r), w = [s.sql, q.trash === '1' ? 't.deleted_at IS NOT NULL' : 't.deleted_at IS NULL'], p: any[] = [...s.p], have = new Map(r.fields.map((f) => [f.k, f]))
+  const s0 = scope(a, r), s = r.key === 'leads' && q.all !== '1' ? { ...s0, sql: `${s0.sql} AND t.lead_at IS NOT NULL` } : s0, w = [s.sql, q.trash === '1' ? 't.deleted_at IS NOT NULL' : 't.deleted_at IS NULL'], p: any[] = [...s.p], have = new Map(r.fields.map((f) => [f.k, f]))
   for (const [k, v] of Object.entries(q)) {
     if (!v || !k.startsWith('f.')) continue; if (k.startsWith('f.ans.') && r.key === 'applicants') { const L = v.split('|'); w.push(`EXISTS (SELECT 1 FROM json_each(COALESCE(t.answers,'[]')) j WHERE json_extract(j.value,'$.id')=? AND (${L.map(() => "json_extract(j.value,'$.value')=? OR json_extract(j.value,'$.value') LIKE ?").join(' OR ')}))`); p.push(k.slice(6), ...L.flatMap((x) => [x, `%"${x.replace(/["%]/g, '')}"%`])); continue } const [, key, op = 'eq'] = k.split('.'), f = have.get(key!)
     if (key === 'age' && have.has('birthday')) { const n = Number(v); if (!Number.isFinite(n)) continue; w.push("t.birthday IS NOT NULL AND t.birthday<>''"); if (op !== 'lte') { w.push('t.birthday<=?'); p.push(bornBefore(n)) } if (op !== 'gte') { w.push('t.birthday>?'); p.push(bornBefore(n + 1)) } continue }

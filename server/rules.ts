@@ -22,8 +22,11 @@ export function monthlyPay(s: any): { usd: number; estimated: boolean } { const 
 const nm = (t: string, id: any, c = 'name') => (id ? one(`SELECT ${c} n FROM ${t} WHERE id=?`, id)?.n ?? '' : '')
 const CHANCE: Record<string, number> = { Contacted: 5, 'Decision maker reached': 10, Interested: 20, Qualified: 35, 'Meeting booked': 45, 'Proposal sent': 60, Negotiation: 75, Won: 100, Lost: 0 }
 const rank = (s: string) => STAGES.indexOf(s)
+/** A business on a data sheet becomes a lead once somebody has spoken to them, or once there is a meeting or a deal. */
+export function makeLead(id: string | null | undefined, a: Actor | null) { if (!id) return; const l = one('SELECT lead_at FROM leads WHERE id=?', id); if (!l || l.lead_at) return; const t = now(); update('leads', id, { lead_at: t, updated_at: t }); keepHistory(a, 'leads', id, 'moved from the data sheet to leads', {}) }
+before.leads = (_a, s, o) => { if (!o?.lead_at && ((s.stage && s.stage !== 'New lead') || (!o && !s.sheet_id))) s.lead_at = now() }
 /** Moves a lead forward. It never moves one backward unless it is won or lost. */
-export function leadStage(id: string | null | undefined, stage: string, a: Actor | null) { if (!id) return; const l = one('SELECT stage FROM leads WHERE id=?', id); if (!l || l.stage === stage || (!['Won', 'Lost'].includes(stage) && rank(l.stage) >= rank(stage) && l.stage !== 'Lost')) return; update('leads', id, { stage, updated_at: now() }); keepHistory(a, 'leads', id, 'changed', { stage: [l.stage, stage] }) }
+export function leadStage(id: string | null | undefined, stage: string, a: Actor | null) { if (!id) return; if (stage !== 'New lead') makeLead(id, a); const l = one('SELECT stage FROM leads WHERE id=?', id); if (!l || l.stage === stage || (!['Won', 'Lost'].includes(stage) && rank(l.stage) >= rank(stage) && l.stage !== 'Lost')) return; update('leads', id, { stage, updated_at: now() }); keepHistory(a, 'leads', id, 'changed', { stage: [l.stage, stage] }) }
 
 before.tasks = (_a, s, o) => { if (s.status === 'Done' && o?.status !== 'Done' && (s.repeat ?? o?.repeat ?? 'Never') !== 'Never') s.__next = true; delete s.__next }
 after.tasks = (a, r, o) => {

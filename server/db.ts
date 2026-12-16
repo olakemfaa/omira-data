@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS chat_rooms (id TEXT PRIMARY KEY, name TEXT, kind TEXT
 CREATE TABLE IF NOT EXISTS chat_members (room_id TEXT, user_id TEXT, read_at TEXT, PRIMARY KEY(room_id, user_id));
 CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY, room_id TEXT, user_id TEXT, body TEXT, file_id TEXT, at TEXT, deleted_at TEXT);
 CREATE INDEX IF NOT EXISTS chat_room ON chat_messages(room_id, id);
+CREATE TABLE IF NOT EXISTS finds (id TEXT PRIMARY KEY, ask TEXT, title TEXT NOT NULL, kinds TEXT, states TEXT, town TEXT, lat REAL, lon REAL, miles REAL, big INTEGER DEFAULT 0, need TEXT, state TEXT NOT NULL, sources TEXT, site_done INTEGER DEFAULT 0, site_total INTEGER DEFAULT 0, total INTEGER DEFAULT 0, seconds INTEGER, error TEXT, created_by TEXT, created_at TEXT, started_at TEXT, finished_at TEXT);
+CREATE TABLE IF NOT EXISTS found (find_id TEXT NOT NULL, k INTEGER NOT NULL, business_name TEXT, phone TEXT, town TEXT, state TEXT, zip_code TEXT, address TEXT, email TEXT, person TEXT, dm_title TEXT, website TEXT, facebook TEXT, instagram TEXT, linkedin TEXT, industry TEXT, lat REAL, lon REAL, level TEXT, why TEXT, chain TEXT, web TEXT, sources TEXT, have TEXT, moved TEXT, PRIMARY KEY (find_id, k)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, kind TEXT, ref TEXT, payload TEXT, state TEXT, attempts INTEGER DEFAULT 0, run_after TEXT, message TEXT, error TEXT, created_at TEXT, started_at TEXT, finished_at TEXT, priority INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, run_after);
 CREATE TABLE IF NOT EXISTS zoom_events (key TEXT PRIMARY KEY, event TEXT, body TEXT, at TEXT, state TEXT, note TEXT);
@@ -72,7 +74,10 @@ export function database() {
       for (const f of r.fields) if (!have.has(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); for (const x of EXTRA[r.key] ?? []) if (!have.has(x.split(' ')[0]!)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${x}`)
       for (const f of r.fields) if (f.t === 'ref' || f.t === 'user') d.exec(`CREATE INDEX IF NOT EXISTS ix_${r.key}_${f.k} ON ${r.key}(${f.k})`)
     }
-    d.exec('CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage)'); d.exec('COMMIT')
+    d.exec('CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
+    // Data sheets and leads became two things on December 16, 2026. Once, everyone already spoken to is moved to leads.
+    if (!d.prepare("SELECT 1 x FROM settings WHERE key='leads_split'").get()) { d.exec("UPDATE leads SET lead_at=COALESCE(last_called_at, updated_at, created_at) WHERE lead_at IS NULL AND (sheet_id IS NULL OR stage NOT IN ('New lead','Contacted') OR EXISTS (SELECT 1 FROM calls c WHERE c.lead_id=leads.id AND c.human=1 AND c.deleted_at IS NULL))"); d.exec("INSERT INTO settings (key, value) VALUES ('leads_split','true')") }
+    d.exec('COMMIT')
   } catch (e) { d.exec('ROLLBACK'); d.close(); throw e }
   db = d; return d
 }

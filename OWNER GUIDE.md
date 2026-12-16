@@ -28,6 +28,14 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 | What people asked the AI | Admin, Omira Watch, What they ask the AI |
 | Everyone who opened the site, with IP and device | Admin, Visitor log (main admin only) |
 
+## Data sheets, leads and the lead scraper
+
+- **Data sheets** hold the raw lists to call. **Leads** holds only businesses somebody has called and spoken to. A voicemail or no answer leaves a business on its sheet.
+- **Lead scraper** (Data, Lead scraper): type what you want, for example "Find every print shop in Florida, no franchises", and press **Find them**. The first search in a state takes about a minute because it saves that state's directory on this computer. After that the list takes seconds, then it opens every website to confirm each business and pick up emails and names.
+- **Ready to move** is the list to use. **Needs a check** comes from one old or uncertain listing. Franchises, and numbers you already have, are kept apart.
+- Press **Move to a data sheet** and choose a new sheet or one you have.
+- It cannot promise every single business: one with no listing, license or website anywhere will not show up.
+
 ## Omira Brain
 Talk to it the way you talk. It reads the records you are allowed to see, notices problems by itself, and prepares things for you to approve. It never saves a change until you press the button.
 

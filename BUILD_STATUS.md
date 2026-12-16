@@ -32,3 +32,13 @@ llama-server and whisper-server come from icL Scribe's tools. Models are in `OMI
 - `ai_log` keeps every AI question, answer and search, word for word, for the main admin only. Clearing a chat does not clear it.
 - `server/instant.ts` answers plain questions from the records with no AI. It steps in only when every word is understood.
 - Claude: monthly limit, cost record (`ai_use`), falls back to the free AI. Tested against a stand-in only, never with a real key.
+
+
+## Leads split and lead scraper, December 16, 2026
+
+- `leads.lead_at` is empty while a business is only data. It is set by a call that reached somebody, a deal, a meeting or a manual change of stage (`makeLead` in rules.ts). The leads list, map and statistics filter on it; sheets pass `all=1`.
+- Lead scraper: `server/kinds.ts` (63 business types and the plain-words reader), `server/finder-worker.ts` (child process: sources, merging, website checks), `server/finder.ts` (queue, tables `finds` and `found`, routes), `web/src/finder.tsx`.
+- Sources: Overture Maps and Foursquare (Feb 2025 copy) read with DuckDB, saved per state in `OMIRA DATA Files\finder` (32 days, about 2 GB at most), SBA small business search, NPI for health, state and city license lists (NJ, WA, OR, TX, DE, CT, NY city, Chicago, Los Angeles), OpenStreetMap. A source that fails is skipped and named on the page.
+- Measured here: NJ HVAC 5,136 found, 3,043 websites checked, 60 to 150 seconds in all. TX dental 18,355 listed in 32 seconds, websites about 3.5 minutes.
+- Not proven: OpenStreetMap was too busy in every test. Accuracy was judged by reading samples, not by calling businesses. License lists other than NJ and TX were not run inside the app.
+- "Cleaners" on its own means a dry cleaner, so it is kept out of commercial cleaning. Check a sample whenever a type's words change.
