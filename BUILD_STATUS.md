@@ -13,6 +13,15 @@ I started from `e8968a2`. REA compared the installed server, shared files and we
 - Checks with installed dependencies are `npm run typecheck`, `npm test` (40 tests), `npm run build`, `node tests/screens.try.ts` (46 routes each with empty and sample data, plus mobile Brain), and `node tests/brain.try.ts newark`. All use temporary records. The API tests need localhost access for the stand-ins.
 - The desktop updater `Update OMIRA DATA.cmd` prompts before it runs the existing setup and start scripts. Coordinate downtime before using it. Setup closes the running app and mirrors source folders.
 
+## Setter hub, time clock and App workshop with ChatGPT · December 16, 2026 (Claude, with ChatGPT's review)
+
+- `server/hub.ts`, `web/src/hub.tsx`. Setters have their own clock (`clock` rows with `calling=1`); assistants keep the one in `tools.ts`. Shift figures are never stored: they are read from `calls` between clock-in and clock-out, so late and corrected results land right. `onTheClock()` guards the dialer and the Call buttons (code `clock_in`, handled by `clockFirst` in phone.tsx). `closeForgotten()` runs every 5 minutes.
+- The goal (160 dials or one booking) on the hub uses the same day totals as Calling numbers, so hand-entered days count there. The daily log only counts work done on the clock.
+- `server/coder.ts` runs ChatGPT's Codex from the installed ChatGPT app with `codex exec`, signed in with Ola's plan, never a paid key. Writing is limited to the copy. Storage, backups, logs and keys are denied through Codex's permission profile, which needs the "elevated" Windows sandbox; "minimal" read profiles do not work on Windows. Protected files that were touched are put back by `settleCopy`.
+- `scripts/revisions.ts` (by ChatGPT) refuses to install or undo when anything changed since the checks.
+- Inside the workshop the tests run with restricted permissions, so four integrations are skipped there and run in the full suite (`node --test tests/app.test.ts tests/workshop-review.test.ts`).
+- A menu order for everyone is the instant change `menu_order`. A person's own "Change the order" still wins for them inside a section.
+
 ## Commands
 - `scripts\setup.ps1`: install or update (closes the app, copies, builds, makes the desktop shortcut)
 - `scripts\start.ps1`, `scripts\stop.ps1`, `scripts\online.ps1`

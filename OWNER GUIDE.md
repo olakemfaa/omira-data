@@ -39,6 +39,15 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 - Press **Move to a data sheet** and choose a new sheet or one you have.
 - It cannot promise every single business: one with no listing, license or website anywhere will not show up.
 
+## The setter hub and the time clock
+
+- **Sales → Setter hub.** Each appointment setter clocks in here, sees today's goal, callbacks, meetings, calls that need a result, scripts and feedback, takes breaks, and clocks out. You see the whole team: who is working now and how each day is going.
+- **Setters must be clocked in to call.** If they forget, the app offers to clock them in and then carries on with the call.
+- **Clocking out saves the day.** The daily log keeps hours, breaks, dials, dials an hour, people spoken to, decision makers, emails, callbacks, meetings, talk time and the goal. A call result that comes in later is still added to the right shift.
+- **Daily log** has every day with charts and a download. Setters see only their own days.
+- **Forgot to clock out?** After 12 hours the app ends the shift at the last call and tells the setter and the managers. A manager can correct the times: open the day, then the pencil.
+- If a setter is also linked to a Nigerian staff record, the hours go to the Work log for payroll too.
+
 ## Calls and results
 
 - **Sales → Calls → Calling numbers** shows each active setter's progress today. One meeting booked meets the daily requirement even before 160 dials. The dialer shows campaign targets separately. A day entered by hand replaces the automatic totals for that person.
@@ -58,7 +67,8 @@ Talk to it the way you talk. It reads the records you are allowed to see, notice
 - **Teach it:** upload PDFs, documents, spreadsheets and recordings in **Brain, Library**.
 - **Second opinion:** turn it on under the message box and a second, bigger AI checks the answer. Slower.
 - **Limits per person:** Team, Accounts and invites, open a person, then choose what the Brain may read for them.
-- **Fixes to the app:** Admin, App workshop. It tests every change on a copy, asks for your password, and can undo it. The free AI is weak at coding, so this is only dependable with Claude connected.
+- **Changes to the app:** Admin, App workshop. Write what should be different. ChatGPT, already signed in on this computer, makes it on a copy using your ChatGPT plan. The app then checks it, shows you what changed, and asks for your password before it goes live. You can undo it. Moving a whole menu section, like "put Operations before Sales", happens at once.
+- ChatGPT is sent the app's code, your request and the text of any error. Records, backups and keys are blocked. It only works while the ChatGPT app is installed and signed in on this computer, and it uses your plan's limits. You can switch it off on the same page.
 
 Check important numbers on the page itself. The free AI is less clever than paid ones and can be wrong.
 

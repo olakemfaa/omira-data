@@ -5,13 +5,13 @@ import { SETTER_DIALS } from '../../shared/schema.ts'
 import { ago, api, clock, copy, get, go, num, stale, toast, useAct, useGet, usePage, when } from './lib.ts'
 import { A, Alert, Button, Card, Check, Empty, Figures, Head, Icon, Load, Seg, Tag } from './ui.tsx'
 import { useTick } from './clockcard.tsx'
-import { ring, type PhoneEvent } from './phone.tsx'
+import { clockFirst, ring, type PhoneEvent } from './phone.tsx'
 import { WrapUp } from './wrapup.tsx'
 
 export default function Dialer() {
   usePage('Dialer'); const d = useGet<any>('/api/dialer'), [busy, act] = useAct(), [pick, setPick] = useState(''), [auto, setAuto] = useState(localStorage.getItem('autodial') === '1'), [count, setCount] = useState<number | null>(null), [tab, setTab] = useState('script'), x = d.data, s = x?.session, l = x?.lead, zoom = x?.provider === 'zoom'; useTick(!!s)
   useEffect(() => { if (!pick && x?.campaigns?.length === 1) setPick(x.campaigns[0].id) }, [x?.campaigns?.length])
-  const to = (a: string, body: any = {}) => act(async () => { d.put(await api('POST', `/api/dialer/${a}`, body)); stale('/api/dashboard', '/api/setting', '/api/calls') }).then((ok) => { if (!ok) void d.reload(); return ok })
+  const to = async (a: string, body: any = {}): Promise<boolean> => { let held = false; const ok = await act(async () => { try { d.put(await api('POST', `/api/dialer/${a}`, body)) } catch (e) { if (!clockFirst(e, () => (a === 'dial' ? dial() : to(a, body)))) throw e; held = true; setAuto(false) } stale('/api/dashboard', '/api/setting', '/api/calls', '/api/hub') }); if (!ok) void d.reload(); return ok && !held }
   const dial = async () => { setCount(null); if (!l || !(await to('dial'))) return; ring(String(l.phone), zoom) }
   // Zoom says when somebody picks up and when the call ends. Nobody answering is filed at once and the next business comes up.
   useEffect(() => { const f = (e: Event) => { const p = (e as CustomEvent<PhoneEvent>).detail; if (!s) return; if (p.event === 'connected' && s.state === 'dialing') void to('connected'); else if (s.state === 'dialing' && ['missed', 'ended'].includes(p.event)) void to('missed', { providerId: p.id }).then((ok) => { if (ok) toast(`${l?.business_name}: no answer. Filed.`) }); else if (s.state === 'talking' && ['missed', 'ended'].includes(p.event)) void to('ended', { providerId: p.id }) }; addEventListener('phone', f); return () => removeEventListener('phone', f) })

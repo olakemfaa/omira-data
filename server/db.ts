@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS brain_memory (id TEXT PRIMARY KEY, user_id TEXT, body
 CREATE TABLE IF NOT EXISTS reminders (key TEXT PRIMARY KEY, at TEXT);
 `
 /** Columns that came after the first version. */
-const LATER: Record<string, string[]> = { finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT'], found: ['deep TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
+const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT'], found: ['deep TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
 const EXTRA: Record<string, string[]> = { proposals: ['lat REAL', 'lon REAL'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
   if (db) return db
@@ -72,6 +72,7 @@ export function database() {
   d.exec('BEGIN IMMEDIATE'); try {
     d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
     for (const [t, l] of Object.entries(LATER)) { const have = new Set(d.prepare(`PRAGMA table_info(${t})`).all().map((c: any) => c.name)); for (const c of l) if (!have.has(c.split(' ')[0]!)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`) }
+    d.exec('CREATE INDEX IF NOT EXISTS clock_user ON clock(user_id, started_at)')
     for (const r of RESOURCES) {
       d.exec(`CREATE TABLE IF NOT EXISTS ${r.key} (id TEXT PRIMARY KEY, created_at TEXT, updated_at TEXT, created_by TEXT, deleted_at TEXT)`); const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name))
       for (const f of r.fields) if (!have.has(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); for (const x of EXTRA[r.key] ?? []) if (!have.has(x.split(' ')[0]!)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${x}`)

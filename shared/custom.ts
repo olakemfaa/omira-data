@@ -6,14 +6,18 @@ export const NEW_TYPES: Partial<Record<FieldType, string>> = { text: 'Short text
 export type Change =
   | { do: 'add_field'; section: string; key: string; label: string; type: FieldType; options?: string[]; list?: boolean }
   | { do: 'rename_field'; section: string; field: string; label: string } | { do: 'add_option'; section: string; field: string; option: string }
+  | { do: 'menu_order'; move: string; next_to: string; after?: boolean }
   | { do: 'hide_field' | 'show_field'; section: string; field: string } | { do: 'rename_section'; section: string; one: string; many: string } | { do: 'color'; value: string }
 const FRESH: Resource[] = structuredClone(RESOURCES)
-export const look = { color: '' }
+/** The sections of the menu that can change places. */
+export const MENU: Record<string, string> = { sales: 'Sales', data: 'Data', ops: 'Operations', team: 'Team', money: 'Money', admin: 'Admin' }
+export const look = { color: '', menu: Object.keys(MENU) }
 /** Starts from the original app every time, then applies the changes in order. */
 export function applyChanges(list: Change[]) {
-  look.color = ''; FRESH.forEach((r, i) => { const t = RESOURCES[i]!; t.one = r.one; t.many = r.many; t.fields = structuredClone(r.fields) })
+  look.color = ''; look.menu = Object.keys(MENU); FRESH.forEach((r, i) => { const t = RESOURCES[i]!; t.one = r.one; t.many = r.many; t.fields = structuredClone(r.fields) })
   for (const c of list) {
     if (c.do === 'color') { look.color = c.value; continue }
+    if (c.do === 'menu_order') { if (c.move === c.next_to || !look.menu.includes(c.move) || !look.menu.includes(c.next_to)) continue; const L = look.menu.filter((k) => k !== c.move); L.splice(L.indexOf(c.next_to) + (c.after ? 1 : 0), 0, c.move); look.menu = L; continue }
     const r = byKey[c.section]; if (!r) continue
     if (c.do === 'rename_section') { r.one = c.one; r.many = c.many; continue }
     if (c.do === 'add_field') { if (!r.fields.some((f) => f.k === c.key)) r.fields.push({ k: c.key, label: c.label, t: c.type, ...(c.options?.length ? { opts: c.options } : {}), ...(c.list ? { list: true } : {}), ...(c.type === 'long' ? { wide: true } : {}) } as Field); continue }
@@ -27,6 +31,7 @@ export function applyChanges(list: Change[]) {
 const name = (k: string) => { const r = byKey[k]; return r ? r.many[0]!.toUpperCase() + r.many.slice(1) : k }, label = (s: string, f: string) => byKey[s]?.fields.find((x) => x.k === f)?.label ?? f
 export const changeText = (c: Change): string =>
   c.do === 'color' ? `Use ${c.value} as the main color`
+  : c.do === 'menu_order' ? `Put ${MENU[c.move]} ${c.after ? 'after' : 'before'} ${MENU[c.next_to]} in the menu`
   : c.do === 'add_field' ? `Add the field "${c.label}" (${NEW_TYPES[c.type]}) to ${name(c.section)}`
   : c.do === 'rename_field' ? `Rename "${label(c.section, c.field)}" to "${c.label}" in ${name(c.section)}`
   : c.do === 'add_option' ? `Add the choice "${c.option}" to ${label(c.section, c.field)} in ${name(c.section)}`

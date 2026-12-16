@@ -1,16 +1,19 @@
 // The phone that stays with you on every page: the call you are on, and the calls that still need a result.
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, LoaderCircle, Phone, PhoneCall, PhoneMissed, PhoneOff } from 'lucide-react'
-import { api, can, clock, oops, stale, toast, useAct, useGet, usePath, when } from './lib.ts'
+import { ChevronDown, ChevronUp, LoaderCircle, LogIn, Phone, PhoneCall, PhoneMissed, PhoneOff } from 'lucide-react'
+import { ApiError, api, can, clock, oops, stale, toast, useAct, useGet, usePath, when } from './lib.ts'
 import { A, Alert, Button, Dialog, Icon } from './ui.tsx'
 import { useTick } from './clockcard.tsx'
 import { WrapUp } from './wrapup.tsx'
 
-const ZOOM = 'https://applications.zoom.us', FRESH = ['/api/call', '/api/dashboard', '/api/setting', '/api/calls', '/api/sheets', '/api/r/leads', '/api/r/followups', '/api/r/meetings']
+const ZOOM = 'https://applications.zoom.us', FRESH = ['/api/call', '/api/dashboard', '/api/setting', '/api/calls', '/api/sheets', '/api/r/leads', '/api/r/followups', '/api/r/meetings', '/api/hub']
 export type PhoneEvent = { event: 'ringing' | 'connected' | 'ended' | 'missed'; id?: string }
 /** Starts the call: inside the app with Zoom Phone, or in this device's phone app without it. */
 export function ring(number: string, zoom: boolean) { const n = number.replace(/[^\d+]/g, ''); if (zoom) dispatchEvent(new CustomEvent('zoom-dial', { detail: n })); else location.href = `tel:${n}` }
-export async function callNow(o: { leadId?: string; number?: string; title?: string }) { try { const r = await api('POST', '/api/call/start', o); stale('/api/call'); dispatchEvent(new Event('call-open')); ring(r.dial, r.provider === 'zoom') } catch (e) { oops(e) } }
+/** An appointment setter who is not clocked in is asked to, and what they wanted to do goes on afterwards. */
+export const clockFirst = (e: unknown, again: () => unknown) => { if (!(e instanceof ApiError) || e.code !== 'clock_in') return false; dispatchEvent(new CustomEvent('clock-first', { detail: again })); return true }
+function ClockFirst() { const [again, setAgain] = useState<null | (() => unknown)>(null), [busy, act] = useAct(); useEffect(() => { const f = (e: Event) => setAgain(() => (e as CustomEvent).detail); addEventListener('clock-first', f); return () => removeEventListener('clock-first', f) }, []); if (!again) return null; return <Dialog title="Clock in first" text="You are clocked out. Clock in so this call counts for today." onClose={() => setAgain(null)} foot={<><Button onClick={() => setAgain(null)}>Not now</Button><Button kind="main" icon={LogIn} busy={busy} onClick={async () => { const go = again; if (await act(() => api('POST', '/api/hub/clock/in', {}), 'You are clocked in')) { setAgain(null); stale('/api/hub', '/api/dashboard'); await go() } }}>Clock in and continue</Button></>} /> }
+export async function callNow(o: { leadId?: string; number?: string; title?: string }): Promise<void> { try { const r = await api('POST', '/api/call/start', o); stale('/api/call'); dispatchEvent(new Event('call-open')); ring(r.dial, r.provider === 'zoom') } catch (e) { if (!clockFirst(e, () => callNow(o))) oops(e) } }
 /** A phone number with a Call button. People without the dialer get a plain link. */
 export function CallButton({ leadId, number, title, small = true }: { leadId?: string; number?: string; title?: string; small?: boolean }) { const [busy, act] = useAct(); if (!number || !can('dialer', 3)) return null; return <Button size={small ? 'small' : undefined} kind={small ? undefined : 'main'} className={small ? 'call-btn' : ''} icon={Phone} busy={busy} aria-label={`Call ${title ?? number}`} onClick={(e) => { e.stopPropagation(); void act(() => callNow({ leadId, number, title })) }}>Call</Button> }
 
@@ -32,7 +35,7 @@ export function PhoneDock() {
   useEffect(() => { if (need.length > was.current) setOpen(true); was.current = need.length }, [need.length])
   if (!may || !x) return null; const shown = open && (!!live || waiting.length > 0 || pad) , secs = live ? (Date.now() - Date.parse(live.connected_at ?? live.started_at)) / 1000 : 0
   const file = (c: any, w: any) => act(async () => { await api('POST', `/api/calls/${c.id}/result`, w); stale(...FRESH); await d.reload(); setEdit(null) }, w.outcome === 'Meeting booked' ? 'Saved. The meeting is in the calendar.' : 'Saved')
-  return <>{zoom && <ZoomWindow shown={(shown && !inDialer) || (inDialer && pad)} />}
+  return <><ClockFirst />{zoom && <ZoomWindow shown={(shown && !inDialer) || (inDialer && pad)} />}
     <div className={`dock ${shown ? 'open' : ''} ${zoom && ((shown && !inDialer) || (inDialer && pad)) ? 'with-zoom' : ''}`}>{shown ? <section className="card" aria-label="Phone"><header><h2>{live ? live.connected_at ? 'On a call' : 'Calling' : waiting.length ? 'Calls to finish' : 'Phone'}</h2><Icon icon={ChevronDown} label="Make the phone small" onClick={() => { setOpen(false); setPad(false) }} /></header>
       {live && <div className="stack tight"><div><A to={live.lead ? live.lead.lead_at || !live.lead.sheet_id ? `/r/leads/${live.lead.id}` : `/data/${live.lead.sheet_id}?lead=${live.lead.id}` : '/sales/calls'} style={{ fontWeight: 700, fontSize: 17, textDecoration: 'none' }}>{live.title}</A><p className="soft">{[live.number, live.lead?.dm_name].filter(Boolean).join(', ')}</p></div><b className="dock-time" role="timer">{clock(secs)}</b>
         <div className="row wrap">{!live.connected_at ? <><Button kind="main" icon={PhoneCall} busy={busy} onClick={() => step('connected')}>They answered</Button><Button icon={PhoneMissed} busy={busy} onClick={() => step('missed')}>Nobody answered</Button></> : <Button kind="main" icon={PhoneOff} busy={busy} onClick={() => step('ended')}>Call ended</Button>}</div>{live.lead?.notes && <p className="pre soft dock-notes">{live.lead.notes}</p>}{!live.connected_at && <button className="link" style={{ justifySelf: 'start' }} onClick={() => step('cancel')}>I did not place this call</button>}</div>}

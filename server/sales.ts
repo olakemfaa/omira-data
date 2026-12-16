@@ -11,6 +11,7 @@ import { zoneOf } from './geo.ts'
 import { notify } from './notify.ts'
 import { leadStage } from './rules.ts'
 import { enqueue, jobFor } from './jobs.ts'
+import { onTheClock } from './hub.ts'
 import { DateTime, dayOf, laterMonths, local, period, today, zone, type Span } from './time.ts'
 import { byKey, setterGoal, DEFAULT_RUBRIC, NO_TALK, OUTCOMES, type Criterion } from '../shared/schema.ts'
 
@@ -120,13 +121,17 @@ export function setterProgress(n: ReturnType<typeof numbers>, userId?: string) {
   })
 }
 
+/** Puts the dialer down: the next business goes back to the list for somebody else. */
+export function stopDialing(userId: string) { run('DELETE FROM lead_leases WHERE user_id=?', userId); const s = one('SELECT * FROM dial_sessions WHERE user_id=? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1', userId); if (s) move(s, 'ended', { ended_at: now(), lead_id: null }) }
+
 export function salesRoutes(route: Route) {
   // Every answer carries everything the page needs, so a step never loses the phone or the list of campaigns.
   const full = (a: Actor) => ({ ...view(a), campaigns: all("SELECT c.id, c.name, c.setters, c.daily_goal, s.name sheet FROM campaigns c LEFT JOIN sheets s ON s.id=c.sheet_id WHERE c.status='Running' AND c.deleted_at IS NULL ORDER BY c.name").filter((c) => { const l = json<string[]>(c.setters, []); return !l.length || l.includes(a.userId) || level(a, 'campaigns') >= 3 }), closers: all("SELECT id, name FROM users WHERE status='active' AND role IN ('owner','admin','sales_manager') ORDER BY name"), provider: setting('zoom_embed', false) ? 'zoom' : 'click', records: !!setting('zoom', null), zone: zone() })
   route('GET', '/api/dialer', { needs: ['dialer', 2] }, (a) => full(a))
-  route('POST', '/api/dialer/start', { needs: ['dialer', 3], about: 'Started calling', body: z.object({ campaignId: z.string() }) }, (a, q) => { const c = one("SELECT * FROM campaigns WHERE id=? AND deleted_at IS NULL", q.body.campaignId); if (!c) throw notFound('That campaign'); const who = json<string[]>(c.setters, []); if (who.length && !who.includes(a.userId) && level(a, 'campaigns') < 3) throw denied('This campaign is for other callers.'); const old = session(a); if (old?.state === 'wrapping' || old?.state === 'dialing' || old?.state === 'talking') throw new AppError(409, 'busy', 'Finish the call you are on first.'); if (old) update('dial_sessions', old.id, { ended_at: now() }); insert('dial_sessions', { id: uuid(), user_id: a.userId, campaign_id: c.id, started_at: now(), state: 'ready', state_at: now() }); load(a, session(a)); q.note({ target: c.name }); return full(a) })
+  route('POST', '/api/dialer/start', { needs: ['dialer', 3], about: 'Started calling', body: z.object({ campaignId: z.string() }) }, (a, q) => { onTheClock(a); const c = one("SELECT * FROM campaigns WHERE id=? AND deleted_at IS NULL", q.body.campaignId); if (!c) throw notFound('That campaign'); const who = json<string[]>(c.setters, []); if (who.length && !who.includes(a.userId) && level(a, 'campaigns') < 3) throw denied('This campaign is for other callers.'); const old = session(a); if (old?.state === 'wrapping' || old?.state === 'dialing' || old?.state === 'talking') throw new AppError(409, 'busy', 'Finish the call you are on first.'); if (old) update('dial_sessions', old.id, { ended_at: now() }); insert('dial_sessions', { id: uuid(), user_id: a.userId, campaign_id: c.id, started_at: now(), state: 'ready', state_at: now() }); load(a, session(a)); q.note({ target: c.name }); return full(a) })
   route('POST', '/api/dialer/:action', { needs: ['dialer', 3], kind: 'sales', body: z.object({ callId: z.string().optional(), wrap: Wrap.optional(), reason: z.string().max(200).optional(), providerId: z.string().max(200).optional() }) }, (a, q) => {
     const s = session(a), x = q.params.action!; if (!s) throw new AppError(409, 'no_session', 'Choose a campaign to start calling.'); const busy = ['dialing', 'talking', 'wrapping'].includes(s.state)
+    if (x === 'dial' || x === 'next') onTheClock(a)
     if (x === 'dial') { if (s.state !== 'ready' || !s.lead_id) throw new AppError(409, 'state', busy ? 'Finish the call you are on before dialing again.' : 'Get a lead first.'); const l = one('SELECT * FROM leads WHERE id=?', s.lead_id); if (l.do_not_call) throw new AppError(409, 'dnc', 'This number is on the do-not-call list.'); const c = newCall({ lead_id: l.id, user_id: a.userId, campaign_id: s.campaign_id, session_id: s.id }); run('UPDATE lead_leases SET until=? WHERE lead_id=?', new Date(Date.now() + 2 * 36e5).toISOString(), l.id); move(s, 'dialing', { call_id: c.id }); q.note({ action: 'Dialed a lead', target: l.business_name, link: `/r/leads/${l.id}` }) }
     else if (x === 'connected') { if (s.state === 'dialing') { update('calls', s.call_id, { connected_at: now() }); move(s, 'talking') } }
     else if (x === 'ended') { if (s.state === 'dialing' || s.state === 'talking') { const c = one('SELECT * FROM calls WHERE id=?', s.call_id); update('calls', s.call_id, { ended_at: now(), seconds: c.connected_at ? Math.round((Date.now() - Date.parse(c.connected_at)) / 1000) : 0, ...(q.body.providerId ? { provider_id: q.body.providerId, provider: 'zoom' } : {}) }); move(s, 'wrapping') } }

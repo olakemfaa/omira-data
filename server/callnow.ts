@@ -6,6 +6,7 @@ import { all, now, one, run, setting, update } from './db.ts'
 import { asActor, type Actor } from './auth.ts'
 import { phoneNice, phoneNorm } from './crud.ts'
 import type { Route } from './http.ts'
+import { onTheClock } from './hub.ts'
 import { finishCall, newCall, shapeCall } from './sales.ts'
 import { lookSoon, numberOf, zoomReady } from './zoom.ts'
 
@@ -22,7 +23,7 @@ export function callRoutes(route: Route) {
     const b = q.body, l = b.leadId ? one('SELECT * FROM leads WHERE id=? AND deleted_at IS NULL', b.leadId) : null; if (b.leadId && !l) throw notFound('That business'); const norm = phoneNorm(l?.phone || b.number || ''); if (!norm || norm.length < 7) throw new AppError(422, 'phone', 'There is no phone number to call.')
     if (l?.do_not_call || one('SELECT 1 x FROM leads WHERE phone_norm=? AND do_not_call=1 AND deleted_at IS NULL', norm)) throw new AppError(409, 'dnc', 'This number is on the do-not-call list.')
     if (one("SELECT 1 x FROM dial_sessions WHERE user_id=? AND ended_at IS NULL AND state IN ('dialing','talking','wrapping')", a.userId)) throw new AppError(409, 'busy', 'Finish the call in the dialer first.'); const on = state(a).live; if (on) throw new AppError(409, 'busy', `You are still on a call with ${on.title}. End it first.`)
-    if (l) { const held = one('SELECT u.name FROM lead_leases k JOIN users u ON u.id=k.user_id WHERE k.lead_id=? AND k.user_id<>? AND k.until>?', l.id, a.userId, now()); if (held) throw new AppError(409, 'held', `${held.name} is calling this business right now.`) }
+    onTheClock(a); if (l) { const held = one('SELECT u.name FROM lead_leases k JOIN users u ON u.id=k.user_id WHERE k.lead_id=? AND k.user_id<>? AND k.until>?', l.id, a.userId, now()); if (held) throw new AppError(409, 'held', `${held.name} is calling this business right now.`) }
     const lead = l ?? one('SELECT * FROM leads WHERE phone_norm=? AND deleted_at IS NULL ORDER BY last_called_at DESC LIMIT 1', norm), c = newCall({ user_id: a.userId, lead_id: lead?.id ?? null, number: phoneNice(norm), ...(lead ? {} : { title: b.title || phoneNice(norm) }) }); q.note({ action: 'Called a business', target: c.title, link: lead ? `/r/leads/${lead.id}` : undefined }); return { ...state(a), dial: norm.length === 10 ? '+1' + norm : '+' + norm }
   })
   route('POST', '/api/call/:id/:step', { ...W, body: z.object({ providerId: z.string().max(200).optional() }) }, (a, q) => {

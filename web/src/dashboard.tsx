@@ -6,13 +6,14 @@ import { ago, api, can, clock, day, get, go, many, monthName, num, refresh, set,
 import { A, Alert, Avatar, Button, Card, Check, Dialog, Empty, Figures, Head, Icon, Load, Tag, type Fig } from './ui.tsx'
 import { ChartCard, Columns, Funnel, Line } from './charts.tsx'
 import { ClockCard } from './clockcard.tsx'
+import { DashClock } from './hub.tsx'
 import { RecordForm } from './records.tsx'
 
 const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 100) : null)
 type Part = { key: string; name: string; size: string; has: (d: any) => boolean; show: (d: any, reload: () => void) => ReactNode }
 const TONE: Record<string, string> = { bad: 'bad', warn: 'warn', info: 'info', brand: 'brand' }
 const PARTS: Part[] = [
-  { key: 'clock', name: 'My shift', size: 's6', has: (d) => !!d.me, show: () => <ClockCard /> },
+  { key: 'clock', name: 'My shift', size: 's12', has: (d) => !!d.me || d.role === 'setter', show: (d) => (d.role === 'setter' ? <DashClock /> : <ClockCard />) },
   { key: 'attention', name: 'Needs attention', size: 's6', has: (d) => d.attention.length > 0, show: (d) => <Card title="Needs attention"><div className="list">{d.attention.map((x: any, i: number) => <A key={i} to={x.link}><Tag tone={TONE[x.tone] as any}>{x.n ?? 'Now'}</Tag><span className="grow">{x.text[0].toUpperCase() + x.text.slice(1)}</span><ChevronRight size={17} className="soft" /></A>)}</div></Card> },
   { key: 'tasks', name: 'My tasks', size: 's6', has: () => true, show: (d, reload) => <Tasks d={d} reload={reload} /> },
   { key: 'goal', name: 'Client goal', size: 's6', has: (d) => !!d.business?.goal, show: (d) => { const g = d.business.goal; return <Card title={`${g.target} clients by ${g.by}`} acts={<A to="/stats/business" className="link">Business numbers</A>}><div className="row" style={{ alignItems: 'baseline' }}><b style={{ font: '800 44px/1 var(--head)' }}>{g.now}</b><span className="soft">active now, {g.target - g.now > 0 ? `${g.target - g.now} to go` : 'goal reached'}</span></div><div className="bar mt" style={{ height: 14 }}><i style={{ transform: `scaleX(${Math.min(1, g.now / g.target)})` }} /></div>{d.business.trend && <div className="mt"><Line height={130} area keys={d.business.trend.map((t: any) => t.month)} series={[{ name: 'Clients', values: d.business.trend.map((t: any) => t.clients) }]} /></div>}</Card> } },

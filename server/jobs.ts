@@ -1,5 +1,5 @@
 // Work that takes a while, done one at a time in the background. Jobs are stored, so a restart never loses one.
-import { AppError, log, redact } from './config.ts'
+import { AppError, config, log, redact } from './config.ts'
 import { all, insert, now, one, run, tx, uuid } from './db.ts'
 export type Job = { id: string; kind: string; ref: string; payload: string | null; attempts: number }
 const handlers: Record<string, (j: Job, say: (m: string) => void) => Promise<string | void>> = {}, failed: Record<string, (j: Job, message: string) => void> = {}
@@ -20,4 +20,4 @@ export function startJobs() { run("UPDATE jobs SET state='waiting', message='Pic
 export const jobList = () => all("SELECT * FROM jobs ORDER BY CASE state WHEN 'working' THEN 0 WHEN 'waiting' THEN 1 WHEN 'failed' THEN 2 ELSE 3 END, created_at DESC LIMIT 40")
 export const retry = (id: string) => { run("UPDATE jobs SET state='waiting', attempts=0, run_after=? WHERE id=? AND state='failed'", now(), id); void kick() }
 /** For tests: waits until nothing is left to do. */
-export async function settle(ms = 600_000) { const end = Date.now() + ms; while (Date.now() < end) { if (!busy && !one("SELECT 1 x FROM jobs WHERE state IN ('waiting','working')")) return; void kick(); await new Promise((r) => setTimeout(r, 100)) } throw new Error('jobs did not finish') }
+export async function settle(ms = 600_000) { const end = Date.now() + ms; while (Date.now() < end) { if (!busy && !one("SELECT 1 x FROM jobs WHERE state IN ('waiting','working')")) return; if (config.test && !busy) run("UPDATE jobs SET run_after=? WHERE state='waiting' AND attempts>0", now()); void kick(); await new Promise((r) => setTimeout(r, 100)) } throw new Error('jobs did not finish') }
