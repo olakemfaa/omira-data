@@ -25,6 +25,7 @@ import { publicRoutes } from './public.ts'
 import { refreshRate, remind } from './rules.ts'
 import { salesRoutes } from './sales.ts'
 import { callRoutes } from './callnow.ts'
+import { closeDoor, formsLink, keepLink, openDoor } from './door.ts'
 import { closeForgotten, hubRoutes } from './hub.ts'
 import { sheetRoutes } from './sheets.ts'
 import { statsRoutes } from './stats.ts'
@@ -35,7 +36,7 @@ import { sync, zoomRoutes } from './zoom.ts'
 const ZOOM = 'https://applications.zoom.us', MAP = 'https://tiles.openfreemap.org'
 const CSP = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: ${MAP}; font-src 'self' data:; connect-src 'self' ${MAP}; media-src 'self' blob:; worker-src 'self' blob:; frame-src ${ZOOM} https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
 export async function build(): Promise<FastifyInstance> {
-  database(); await openGeo(); const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024, trustProxy: config.trustProxy ? 'loopback' : false, genReqId: () => crypto.randomUUID(), requestTimeout: 900_000 })
+  database(); await openGeo(); const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024, trustProxy: 'loopback', genReqId: () => crypto.randomUUID(), requestTimeout: 900_000 })
   app.removeContentTypeParser('application/json'); app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => { if (req.url.startsWith('/hooks/')) (req as any).rawBody = body; try { done(null, body ? JSON.parse(body as string) : {}) } catch { done(new AppError(400, 'json', 'That request could not be read.') as any) } })
   await app.register(cookie); await app.register(multipart, { limits: { fileSize: config.uploadMb * 1048576, files: 40, fields: 30, fieldSize: 200_000 } }); await app.register(rateLimit, { global: true, max: config.test ? 100_000 : 1200, timeWindow: '1 minute', errorResponseBuilder: (_r, c) => new AppError(429, 'too_many', `Too many requests. Try again in ${Math.ceil(c.ttl / 1000)} seconds.`) as any })
   const allowed = config.publicUrl ? new URL(config.publicUrl).host : null
@@ -48,9 +49,9 @@ export async function build(): Promise<FastifyInstance> {
 }
 if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].toLowerCase()) {
   const app = await build(), stopJobs = startJobs(), timers: NodeJS.Timeout[] = [], every = (min: number, f: () => unknown, what: string) => { const go = async () => { try { await f() } catch (e) { log('error', `${what} failed`, { error: redact(String((e as Error).stack ?? e)).slice(0, 800) }) } }; void go(); timers.push(setInterval(go, min * 60_000)) }
-  let stopping = false; const stop = async () => { if (stopping) return; stopping = true; timers.forEach(clearInterval); stopJobs(); stopFinds(); stopEngines(); await app.close().catch(() => undefined); closeDb(); process.exit((globalThis as any).omiraExit ?? 0) }; for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(s, stop)
+  let stopping = false; const stop = async () => { if (stopping) return; stopping = true; timers.forEach(clearInterval); closeDoor(); stopJobs(); stopFinds(); stopEngines(); await app.close().catch(() => undefined); closeDb(); process.exit((globalThis as any).omiraExit ?? 0) }; for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(s, stop)
   try { await app.listen({ host: config.host, port: config.port }) } catch (e: any) { log('error', e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. OMIRA DATA may already be running.` : String(e)); process.exit(1) }
   const getReady = setTimeout(warm, 20_000); getReady.unref()
-  every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(15, () => sync(2), 'zoom check'); every(10, wakeUp, 'Omira Brain')
+  every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(15, () => sync(2), 'zoom check'); every(10, wakeUp, 'Omira Brain'); if (formsLink().on) openDoor(); every(3, keepLink, 'public form link')
   log('info', 'OMIRA DATA is running', { url: config.publicUrl || `http://127.0.0.1:${config.port}`, owner: hasOwner() })
 }
