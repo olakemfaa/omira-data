@@ -98,3 +98,6 @@ The Google application form was rebuilt as the form `virtual-assistant` and its 
 - Impossible birthdays are shown as "Date cannot be right" and left out of the ages. "95" typed as a year is read as 1995.
 - "Count each person once" removes repeat applications (same email or phone).
 - The setter hub test fails between midnight and 4am only, because it clocks someone in four hours ago.
+
+## Reading applications (December 17, 2026)
+`web/src/reader.tsx` is the full-screen reader. An application opens the same way from Hiring and from a form's answers: `Detail` in `records.tsx` uses it for `applicants`, and other forms use it through `PlainAnswer` in `forms.tsx`. `groupOf` puts every question in exactly one topic by its type, `maps` and wording; anything it does not know goes to "Other answers". `GET /api/applicants/:id/application` gives the answers, the "worth checking" list (facts only, from `checks()` in `server/forms.ts`) and other applications with the same email or phone. `useSteps` handles Previous and Next across pages, and when a decision removes somebody from a filtered list, Next is the person who took their place. The "setter hub" test still fails between midnight and 4am because it clocks in four hours ago.

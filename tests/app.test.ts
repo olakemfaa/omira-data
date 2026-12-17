@@ -483,3 +483,13 @@ test('different spellings of the same answer are counted together', async () => 
   assert.equal(heard("What'sapp group"), 'WhatsApp'); assert.equal(heard('x (formerly twitter)'), 'Twitter or X'); assert.equal(mailHost('a@gamil.com'), 'gmail.com'); assert.equal(mailHost('a@mail.com'), 'mail.com')
   const T = '2026-12-17'; assert.equal(birthOf('1995-03-02', T), '1995-03-02'); assert.equal(birthOf('0095-03-02', T), '1995-03-02'); assert.equal(birthOf('0002-12-20', T), '2002-12-20'); for (const v of ['2026-03-02', '2023-09-13', '2014-10-08', '0200-04-04', '']) assert.equal(birthOf(v, T), null, v)
 })
+
+test('reading an application: every answer, things worth checking, and other times they applied', async () => {
+  const items = [{ id: 'n', type: 'text', label: 'Full Name', maps: 'name' }, { id: 'b', type: 'date', label: 'Date of birth', maps: 'birthday' }, { id: 'e', type: 'email', label: 'Email', maps: 'email' }, { id: 'w', type: 'phone', label: 'WhatsApp', maps: 'whatsapp' }, { id: 'r', type: 'text', label: 'Name a reference (NO FAMILY MEMBERS)' }, { id: 'k', type: 'text', label: 'Relationship with the above reference' }, { id: 'p', type: 'phone', label: 'References WhatsApp #' }, { id: 'h', type: 'long', label: 'Why you?' }], t = now(), form = uuid(), one1 = uuid(), two = uuid()
+  insert('forms', { id: form, slug: 'reader-test', title: 'Reader test', kind: 'application', status: 'Open', items: JSON.stringify(items), settings: '{}', created_at: t, updated_at: t })
+  const A = { n: 'Ngozi Reader', b: '2025-01-02', e: 'ngozi@gamil.com', w: '08031112222', r: 'Uche', k: 'My elder sister', p: '+2348031112222' }
+  for (const id of [one1, two]) { insert('applicants', { id, name: A.n, stage: 'New', email: A.e, whatsapp: A.w, created_at: t, updated_at: t, answers: '[]' }); insert('form_responses', { id: uuid(), form_id: form, applicant_id: id, answers: JSON.stringify(A), at: t, updated_at: t }) }
+  const x = ok(await req(boss, 'GET', `/api/applicants/${one1}/application`)); assert.equal(x.items.length, items.length); assert.deepEqual(x.answers, A); assert.deepEqual(x.again.map((y: any) => y.id), [two])
+  for (const w of ['cannot be right', 'gmail.com', 'family member', 'same as their own', '1 question was left empty']) assert.ok(x.checks.some((c: string) => c.includes(w)), w); assert.equal(x.checks.length, 5)
+  assert.ok(one('SELECT seen_at FROM form_responses WHERE applicant_id=?', one1)!.seen_at); assert.equal((await req(va, 'GET', `/api/applicants/${one1}/application`)).s, 404); assert.equal((await req(null, 'GET', `/api/applicants/${one1}/application`)).s, 401); assert.equal((await req(boss, 'GET', '/api/applicants/nobody/application')).s, 404)
+})
