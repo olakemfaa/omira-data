@@ -1,13 +1,13 @@
 // Signing in, the first main admin account, asking for an account, invitations and new passwords.
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { api, go, refresh, teamLook, useAct, useApp, useGet } from './lib.ts'
+import { api, go, refresh, teamLook, ngPage, useAct, useApp, useGet } from './lib.ts'
 import { RefreshCw } from 'lucide-react'
 import { A, Alert, Avatar, Button, Check, Field, Icon, Pick, Text, Wait } from './ui.tsx'
 import { GENDERS, POWER, RELATIONS, SKILLS } from '../../shared/schema.ts'
 
 const HomePin = lazy(() => import('./homepin.tsx')), NOHOME = { address: '', city: '', state: '', lat: null as number | null, lon: null as number | null }
 /** Pages for the team in Nigeria are green, like their section inside the app. */
-const useGreen = () => useEffect(() => { teamLook(true); return () => teamLook(false) }, [])
+const useGreen = () => useEffect(() => { teamLook(true); return () => teamLook(ngPage(location.pathname)) }, [])
 const Kin = ({ v, put }: { v: any; put: (o: any) => void }) => <><p className="soft">Somebody we can call if something happens to you.</p><Text label="Their full name" value={v.emergency_name} required autoComplete="off" onChange={(emergency_name) => put({ emergency_name })} /><Field label="Who are they to you?">{(id) => <Pick id={id} any="Choose" value={v.emergency_relation} options={RELATIONS} onChange={(emergency_relation) => put({ emergency_relation })} />}</Field><Text label="Their phone number" type="tel" value={v.emergency_phone} required autoComplete="off" help="Not your own number." onChange={(emergency_phone) => put({ emergency_phone })} /></>
 const homeGap = (v: any) => (!v.state ? 'Choose your state.' : !v.city ? 'Choose your town.' : v.address.trim().length < 8 ? 'Write your full address: house number, street and area.' : v.lat === null ? 'Put the pin on your home on the map.' : ''), kinGap = (v: any) => (!v.emergency_relation ? 'Choose who your emergency contact is to you.' : '')
 function Frame({ title, text, children }: { title: string; text?: ReactNode; children: ReactNode }) {

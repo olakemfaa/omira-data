@@ -129,3 +129,13 @@ The lead scraper warns while you type, and asks before it starts, when a sheet w
 
 ## One Nigerian team page (December 17, 2026)
 Accounts and invites is now part of Nigerian team (`/r/staff`): tabs Team, Requests and Invitations, an App account column, and people without a staff record in a list underneath. Old `/admin/team` links open the new place. Code: `web/src/accounts.tsx` and `Staff` in `web/src/team.tsx`.
+
+## Team clock-in and a switch for every tab · December 17, 2026 (Claude)
+
+- One clock for everybody. `server/clocking.ts` holds the rules (planned start, late, announcing, forgotten shifts) and `server/teamclock.ts` the routes. `web/src/teamclock.tsx` is the page at `/team/clock`; `web/src/clockcard.tsx` has the picture dialog, opened from any page with `askClock('in' | 'out')`. The older clock-in routes for assistants and setters now refuse with the code `photo`, so nobody can clock in without a picture.
+- Late means after `staff.work_start` plus the setting `clock_grace` (5 minutes). Without own hours, client shifts are used. Only the first clock-in of a shift is judged. HR (role or badge), admins and teamclock level 3 are notified of every clock-in and clock-out; a late one is titled "... is late".
+- Clock rows and their pictures (files with resource `clock`) have no delete route. A corrected time keeps the first one in `clock.was`.
+- `staff.badge` is the special role (`BADGES`). It is shown by `Badge` and is separate from the account role. Only HR changes who is notified.
+- Permissions: accounts other than admins start with nothing, plus `teamclock: 1` when linked to a staff record (`startsWith` in `server/auth.ts`). `GRANTS` is now only the "usual set" a button turns on. `PATCH /api/team/:id` with `grants` replaces the whole set, so always send all of it.
+- Tabs that shared a permission now have their own: setterhub, daylog, sheets, finder, schedule, interviews, payroll, payarchive, stats, connections. `KEPT` lists what people may read about themselves but never write, which is how monthly check-ins stay with HR.
+- Not proven: a real phone camera (the browser used for testing blocks cameras, so a stand-in video was used), and a real push notification for a clock-in.

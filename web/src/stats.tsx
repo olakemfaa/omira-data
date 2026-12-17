@@ -1,6 +1,6 @@
 // Statistics for every section: totals, time, every field, comparisons and the hours things happen.
 import { ChartColumn, Download } from 'lucide-react'
-import { day, download, go, many, num, qs, unit, useGet, useParams, usePage } from './lib.ts'
+import { can, day, download, go, many, num, qs, unit, useGet, useParams, usePage } from './lib.ts'
 import { A, Button, Card, Empty, Figures, Head, Load, Period, Pick, Tag, Wide } from './ui.tsx'
 import { Bars, ChartCard, Columns, Cross, Heat, Line, Ring, Spark } from './charts.tsx'
 import { InterviewFilters } from './interviews.tsx'
@@ -9,7 +9,7 @@ import { behind } from './records.tsx'
 const pct = (a: number, b: number) => (b ? ((a - b) / b) * 100 : null)
 export function Stats() {
   usePage('Statistics'); const d = useGet<any>('/api/stats', 120)
-  return <div className="page"><Head title="Statistics" text="Pick a section to see everything that can be counted about it."><Button onClick={() => go('/sales/setting')}>Calling numbers</Button><Button onClick={() => go('/stats/business')}>Business numbers</Button></Head><Load of={d}>{(x) => <div className="cols">{x.sections.map((s: any) => <A key={s.key} to={`/stats/${s.key}`} className="card s4" style={{ textDecoration: 'none' }}><div className="row"><b className="grow">{s.title}</b>{s.today > 0 && <Tag tone="good">{`${num(s.today)} today`}</Tag>}</div><div className="row" style={{ marginTop: 8, alignItems: 'flex-end' }}><div className="grow"><b style={{ font: '700 28px/1.1 var(--head)' }}>{num(s.total)}</b><small className="soft" style={{ display: 'block' }}>{num(s.week)} this week</small></div><Spark values={s.line.map((l: any) => (typeof l === 'number' ? l : l.n))} w={130} h={40} /></div></A>)}</div>}</Load></div>
+  return <div className="page"><Head title="Statistics" text="Pick a section to see everything that can be counted about it.">{can('appointments', 1) && <Button onClick={() => go('/sales/setting')}>Calling numbers</Button>}{can('ops_stats', 2) && <Button onClick={() => go('/stats/business')}>Business numbers</Button>}{can('teamclock', 2) && <Button onClick={() => go('/team/clock?tab=numbers')}>Team clock-in</Button>}</Head><Load of={d}>{(x) => <div className="cols">{x.sections.map((s: any) => <A key={s.key} to={`/stats/${s.key}`} className="card s4" style={{ textDecoration: 'none' }}><div className="row"><b className="grow">{s.title}</b>{s.today > 0 && <Tag tone="good">{`${num(s.today)} today`}</Tag>}</div><div className="row" style={{ marginTop: 8, alignItems: 'flex-end' }}><div className="grow"><b style={{ font: '700 28px/1.1 var(--head)' }}>{num(s.total)}</b><small className="soft" style={{ display: 'block' }}>{num(s.week)} this week</small></div><Spark values={s.line.map((l: any) => (typeof l === 'number' ? l : l.n))} w={130} h={40} /></div></A>)}</div>}</Load></div>
 }
 export function Section({ k }: { k: string }) {
   const [q, put] = useParams(), p = { ...q, period: q.period ?? (k === 'calls' || k === 'visitors' ? '30' : 'all') }, d = useGet<any>(`/api/stats/${k}${qs(p)}`, 120), x = d.data, [a, b] = (q.cross ?? ',').split(','), on = Object.entries(q).filter(([f]) => f.startsWith('f.')); usePage(x ? `${x.title}: statistics` : 'Statistics', { resource: k })
