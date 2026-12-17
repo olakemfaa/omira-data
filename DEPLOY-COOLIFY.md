@@ -9,6 +9,8 @@ The app runs in one Docker container. Records, files, keys and backups live in t
 ## 1. Point a domain at the server
 At your domain provider, add an **A record**, for example `app`, pointing to `179.236.248.191`. Wait until it resolves.
 
+**No domain yet?** Use the free temporary address `omira.179.236.248.191.sslip.io`. sslip.io points any name that contains an IP address at that IP, so it needs no setup, and Coolify still gets an https certificate for it. Wherever this guide says `app.yourdomain.com`, use that address instead. To move to a real domain later, change the domain and `PUBLIC_URL` in Coolify, then redeploy. Zoom Smart Embed should wait for the real domain.
+
 ## 2. Create the app in Coolify
 1. **Projects**, open your project, then **+ New**, then **Public Repository**.
 2. Repository URL `https://github.com/olakemfaa/omira-data`. Branch `main`, or `claude/coolify-deploy` until that branch is merged.
