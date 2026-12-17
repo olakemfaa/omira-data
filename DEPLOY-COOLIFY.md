@@ -32,25 +32,27 @@ The app refuses any address other than `PUBLIC_URL`, so the domain and `PUBLIC_U
 ## 3. Move your records from the laptop
 Only one copy may be in use at a time. Pick a quiet moment and tell the team.
 
-**On the laptop** (Command Prompt):
+**On the laptop** (PowerShell):
 ```
-powershell -File "%USERPROFILE%\OMIRA DATA\scripts\stop.ps1"
-tar -czf "%USERPROFILE%\Desktop\omira-move.tgz" -C "%USERPROFILE%\OMIRA DATA Files" storage secret.key .env
-scp "%USERPROFILE%\Desktop\omira-move.tgz" root@179.236.248.191:/root/
+$d = "$env:USERPROFILE\OMIRA DATA Files"
+& "$d\runtime\scripts\stop.ps1"
+$items = @('storage', 'secret.key', '.env') | Where-Object { Test-Path "$d\$_" }
+tar -czf "$env:USERPROFILE\Desktop\omira-move.tgz" -C $d @items
+scp "$env:USERPROFILE\Desktop\omira-move.tgz" root@179.236.248.191:/root/
 ```
-Use the path of the source folder (the one that holds `scripts\stop.ps1`) if it differs. `secret.key` is essential: without it, saved keys such as Zoom cannot be opened. Leave `.env` out of the command if the file does not exist.
+`secret.key` is essential: without it, saved keys such as Zoom cannot be opened. Do not start OMIRA DATA on the laptop again after this, or the two copies drift apart.
 
-**On the server** (SSH, or the Terminal in Coolify for the server):
+**On the server** (SSH as root, or hPanel's Browser terminal):
 ```
-docker volume ls | grep omira-data
-docker ps -a --format '{{.Names}}' | grep omira
+V=$(docker volume ls -q | grep omira-data); C=$(docker ps -a --format '{{.Names}}' | grep '^omira'); echo "volume: $V  container: $C"
 ```
-Then, with those two names:
+Each must show exactly one name. Then:
 ```
-docker stop CONTAINER
-docker run --rm -v VOLUME:/data -v /root:/in ubuntu:24.04 sh -c "tar -xzf /in/omira-move.tgz -C /data && chown -R 10001:10001 /data"
-docker start CONTAINER
+docker stop $C
+docker run --rm -v $V:/data -v /root:/in ubuntu:24.04 sh -c "rm -f /data/storage/omira.db /data/storage/omira.db-wal /data/storage/omira.db-shm && tar -xzf /in/omira-move.tgz -C /data && chown -R 10001:10001 /data"
+docker start $C
 ```
+The empty database Coolify made on the first start is removed first, so none of its files mix with yours.
 Open `https://app.yourdomain.com` and sign in with your usual account. Settings from the laptop's `.env` are read too, but the Coolify variables win.
 
 **Starting empty instead:** skip this step. The first visit asks for the main admin account and the `SETUP_CODE`.
