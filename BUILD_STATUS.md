@@ -120,3 +120,29 @@ Hiring > Interviews (`/r/interviews`), an Interviews tab on every application, a
 - Whisper is built from source (v1.9.6, `GGML_NATIVE=ON`, so the image is built on the VPS). `ggml-small-q8_0.bin` downloads into `/data/models` at the first start. PyAV and NumPy are in `/opt/audio`. Speaker separation is off: there are no sherpa models.
 - `server/main.ts` now honours `TRUST_PROXY=1` (trusts loopback and private addresses), so visitor IPs and sign-in limits see the real visitor behind Coolify's proxy, not the proxy.
 - Checked in Docker: the image builds; `/api/session` answers; another host gets 421; a request through a private-address hop records the visitor's IP; `npm run typecheck` and `npm test` (57 tests) pass on Linux. Not checked: the model download (blocked in the build sandbox), a real transcription, and a deployment on the VPS itself.
+
+## Sync to Mailstream (December 17, 2026)
+**Sync to Mailstream** on Data sheets sends every sheet that icL Mailstream does not have yet to the live copy at omirastaff.com. Code: `server/mailstream.ts`, `web/src/mailsync.tsx`, tables `mail_sheets` and `mail_runs`.
+- It uses Mailstream's ordinary import, so nothing had to change there. One sheet becomes one list in the Omira workspace.
+- Already there means, in this order: the list it was sent to before, the same name, or a list of similar size where 70% or more of a sample are the same businesses. Those sheets are skipped whole, so rows added later to a sheet that is already there are not sent.
+- Leads arrive held (basis "unsure"). Businesses marked Do not call go on Mailstream's do-not-contact list if they have an email. The sync cannot send email.
+- A branch that shares an email with another keeps its place, with the email in "Also uses email". An email that cannot be read is kept in the notes.
+- The password is used once and not saved. The sign-in is kept sealed and ends after two weeks, as everywhere in Mailstream.
+- It has its own background line, survives a restart, and picks up a cut-off upload without making a second list.
+- Tested twice end to end against the same Mailstream version that is online, on throwaway copies with made-up businesses, the largest sheet 15,258 rows. The first real sync, the same day, sent 21 sheets with 41,874 businesses in 10 minutes and skipped 30: 41,689 new leads, 183 it already had, 2 left out.
+
+## Duplicate warning and new sheet steps (December 17, 2026)
+The lead scraper warns while you type, and asks before it starts, when a sheet with businesses already covers that type and state. The server checks it too, for Run again as well (`sheetsFor` in `server/labels.ts`, error `have_sheet`, `sure: true` to go ahead). Types are matched by meaning, so Doctor Offices counts as Medical offices. New data sheet now starts with a list of states, then the sheets that state has, then Add a new sheet.
+
+## One Nigerian team page (December 17, 2026)
+Accounts and invites is now part of Nigerian team (`/r/staff`): tabs Team, Requests and Invitations, an App account column, and people without a staff record in a list underneath. Old `/admin/team` links open the new place. Code: `web/src/accounts.tsx` and `Staff` in `web/src/team.tsx`.
+
+## Team clock-in and a switch for every tab · December 17, 2026 (Claude)
+
+- One clock for everybody. `server/clocking.ts` holds the rules (planned start, late, announcing, forgotten shifts) and `server/teamclock.ts` the routes. `web/src/teamclock.tsx` is the page at `/team/clock`; `web/src/clockcard.tsx` has the picture dialog, opened from any page with `askClock('in' | 'out')`. The older clock-in routes for assistants and setters now refuse with the code `photo`, so nobody can clock in without a picture.
+- Late means after `staff.work_start` plus the setting `clock_grace` (5 minutes). Without own hours, client shifts are used. Only the first clock-in of a shift is judged. HR (role or badge), admins and teamclock level 3 are notified of every clock-in and clock-out; a late one is titled "... is late".
+- Clock rows and their pictures (files with resource `clock`) have no delete route. A corrected time keeps the first one in `clock.was`.
+- `staff.badge` is the special role (`BADGES`). It is shown by `Badge` and is separate from the account role. Only HR changes who is notified.
+- Permissions: accounts other than admins start with nothing, plus `teamclock: 1` when linked to a staff record (`startsWith` in `server/auth.ts`). `GRANTS` is now only the "usual set" a button turns on. `PATCH /api/team/:id` with `grants` replaces the whole set, so always send all of it.
+- Tabs that shared a permission now have their own: setterhub, daylog, sheets, finder, schedule, interviews, payroll, payarchive, stats, connections. `KEPT` lists what people may read about themselves but never write, which is how monthly check-ins stay with HR.
+- Not proven: a real phone camera (the browser used for testing blocks cameras, so a stand-in video was used), and a real push notification for a clock-in.

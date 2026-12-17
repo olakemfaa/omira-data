@@ -1,6 +1,6 @@
 // Every data sheet is named the same way: Type of Business (STATE). Whatever somebody types is put into that shape.
 import { all, one, update } from './db.ts'
-import { KINDS, STATES } from './kinds.ts'
+import { KINDS, readAsk, STATES, type Kind } from './kinds.ts'
 
 const CODE = new Map(Object.entries(STATES).map(([c, n]) => [n.toLowerCase(), c])); CODE.set('washington dc', 'DC').set('washington, dc', 'DC').set('washington d.c.', 'DC').set('washington, d.c.', 'DC')
 const NAMES = [...CODE.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.]/g, '\\.')).join('|')
@@ -45,6 +45,15 @@ export function sameIndustry(name: string, fallback: string | null, not = ''): s
 /** Runs when the app starts, so a sheet that came in another way is named properly too. */
 export function tidySheets() {
   let n = 0; for (const s of all('SELECT * FROM sheets WHERE deleted_at IS NULL ORDER BY created_at')) { const many = readName(s.name).states, r = sheetName(s.name, s.state, { sure: true, not: s.id, ...(many.length > 1 && !s.state ? { states: many } : {}) }); if (r.name !== s.name || (r.state ?? null) !== (s.state ?? null)) { update('sheets', s.id, { name: r.name, state: r.state }); n++ } } return n
+}
+const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ''), words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((x) => x.length > 2 && x !== 'and').map(single)
+/** Whether a sheet's type of business is this kind, however either of them is worded: Doctor Offices and Medical offices are the same. */
+function sameType(type: string, k: Kind) { const name = typeName(k.label); if (flat(type) === flat(name)) return true; if (k.own) { const have = words(type), ask = words(name); return ask.length > 0 && ask.every((x) => have.includes(x)) } return !/^adult /i.test(type) && readAsk(type).kinds.some((x) => !x.own && x.key === k.key) }
+/** Sheets that already hold this type of business in this state, so nobody makes the same list twice by accident. Empty sheets do not count. */
+export function sheetsFor(kinds: Kind[], states: string[]) {
+  const out: { id: string; name: string; total: number; at: string; kind: string; state: string }[] = []
+  for (const s of all('SELECT s.id, s.name, s.state, s.created_at at, COUNT(l.id) total FROM sheets s JOIN leads l ON l.sheet_id=s.id AND l.deleted_at IS NULL WHERE s.deleted_at IS NULL GROUP BY s.id ORDER BY total DESC')) { const n = readName(s.name), own = stateCode(s.state), where = n.states.length ? n.states : own ? [own] : [], types = n.type.split(/\s*,\s*/); for (const k of kinds) for (const st of states) if (where.includes(st) && types.some((t) => sameType(t, k))) out.push({ id: s.id, name: s.name, total: Number(s.total), at: s.at, kind: k.own ? `own:${k.label}` : k.key, state: st }) }
+  return out
 }
 /** What a search's sheet will be called. */
 export const searchSheet = (kinds: { key: string; label: string }[], states: string[], town?: string | null) => `${kinds.map((k) => typeName(KINDS.find((x) => x.key === k.key)?.label ?? k.label)).join(', ')}${town ? `, ${town}` : ''} (${states.join(', ')})`

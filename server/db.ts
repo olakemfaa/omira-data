@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS finds (id TEXT PRIMARY KEY, ask TEXT, title TEXT NOT 
 CREATE TABLE IF NOT EXISTS found (find_id TEXT NOT NULL, k INTEGER NOT NULL, business_name TEXT, phone TEXT, town TEXT, state TEXT, zip_code TEXT, address TEXT, email TEXT, person TEXT, dm_title TEXT, website TEXT, facebook TEXT, instagram TEXT, linkedin TEXT, industry TEXT, lat REAL, lon REAL, level TEXT, why TEXT, chain TEXT, web TEXT, sources TEXT, have TEXT, moved TEXT, PRIMARY KEY (find_id, k)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, kind TEXT, ref TEXT, payload TEXT, state TEXT, attempts INTEGER DEFAULT 0, run_after TEXT, message TEXT, error TEXT, created_at TEXT, started_at TEXT, finished_at TEXT, priority INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, run_after);
+CREATE TABLE IF NOT EXISTS mail_sheets (sheet_id TEXT PRIMARY KEY, list_id TEXT, list_name TEXT, import_id TEXT, state TEXT, how TEXT, businesses INTEGER, created INTEGER, already INTEGER, left_out INTEGER, at TEXT);
+CREATE TABLE IF NOT EXISTS mail_runs (id TEXT PRIMARY KEY, by_id TEXT, started_at TEXT, finished_at TEXT, state TEXT, todo INTEGER, sent INTEGER DEFAULT 0, skipped INTEGER, businesses INTEGER DEFAULT 0, created INTEGER DEFAULT 0, already INTEGER DEFAULT 0, left_out INTEGER DEFAULT 0, error TEXT);
 CREATE TABLE IF NOT EXISTS zoom_events (key TEXT PRIMARY KEY, event TEXT, body TEXT, at TEXT, state TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS clock (id TEXT PRIMARY KEY, staff_id TEXT, user_id TEXT, client_id TEXT, started_at TEXT, ended_at TEXT, break_at TEXT, break_seconds INTEGER DEFAULT 0, worklog_id TEXT, ip TEXT, place TEXT);
 CREATE TABLE IF NOT EXISTS fx (day TEXT PRIMARY KEY, rate REAL, source TEXT, at TEXT);
@@ -66,7 +68,7 @@ CREATE TABLE IF NOT EXISTS brain_memory (id TEXT PRIMARY KEY, user_id TEXT, body
 CREATE TABLE IF NOT EXISTS reminders (key TEXT PRIMARY KEY, at TEXT);
 `
 /** Columns that came after the first version. */
-const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT'], found: ['deep TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
+const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT'], found: ['deep TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
 const EXTRA: Record<string, string[]> = { interviews: ['file_id TEXT', 'segments TEXT', 'transcript TEXT', 'heard TEXT', 'ai_state TEXT', 'ai_note TEXT', 'ai TEXT', 'scored_at TEXT', 'scored_by TEXT'], proposals: ['lat REAL', 'lon REAL'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
   if (db) return db
