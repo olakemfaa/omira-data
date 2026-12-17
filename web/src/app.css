@@ -35,7 +35,7 @@ img, svg, video { display: block; max-width: 100% } [hidden] { display: none !im
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 
 /* a small Nigerian flag beside the title of the team's pages */
-[data-team='ng'] .ph h1::before, [data-team='ng'] .gate .box h1::before { content: ''; display: inline-block; width: 27px; height: 18px; margin-right: 10px; vertical-align: -1px; border-radius: 3px; box-shadow: 0 0 0 1px var(--line-strong); background: linear-gradient(90deg, var(--flag) 33.3%, #fff 33.3% 66.6%, var(--flag) 66.6%) }
+[data-team='ng'] .ph h1::before, [data-team='ng'] .sheet-head h1::before, [data-team='ng'] .gate .box h1::before { content: ''; display: inline-block; width: 27px; height: 18px; margin-right: 10px; vertical-align: -1px; border-radius: 3px; box-shadow: 0 0 0 1px var(--line-strong); background: linear-gradient(90deg, var(--flag) 33.3%, #fff 33.3% 66.6%, var(--flag) 66.6%) }
 [data-team='ng'] .rail-top b span { color: #f50808 } [data-team='ng'] .rail .count { background: #dc0505 }
 .pinmap { height: 300px; border-radius: var(--r2); overflow: clip; border: 1px solid var(--line-strong) } .pinmap .maplibregl-canvas { cursor: crosshair }
 .pinsay { display: flex; gap: 8px; align-items: flex-start; color: var(--soft) } .pinsay svg { flex: none; margin-top: 2px } .pinsay.set { color: var(--good); font-weight: 600 }
