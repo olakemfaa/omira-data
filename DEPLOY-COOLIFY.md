@@ -37,8 +37,8 @@ Only one copy may be in use at a time. Pick a quiet moment and tell the team.
 $d = "$env:USERPROFILE\OMIRA DATA Files"
 & "$d\runtime\scripts\stop.ps1"
 $items = @('storage', 'secret.key', '.env') | Where-Object { Test-Path "$d\$_" }
-tar -czf "$env:USERPROFILE\Desktop\omira-move.tgz" -C $d @items
-scp "$env:USERPROFILE\Desktop\omira-move.tgz" root@179.236.248.191:/root/
+tar -czf "$env:USERPROFILE\omira-move.tgz" --exclude "storage/ai-ready" -C $d @items
+scp "$env:USERPROFILE\omira-move.tgz" root@179.236.248.191:/root/
 ```
 `secret.key` is essential: without it, saved keys such as Zoom cannot be opened. Do not start OMIRA DATA on the laptop again after this, or the two copies drift apart.
 
