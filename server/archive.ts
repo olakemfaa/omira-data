@@ -11,7 +11,7 @@ function filter(q: Record<string, string>) {
   if (q.from && WHEN.test(q.from)) { w.push('paid_on>=?'); p.push(q.from) } if (q.to && WHEN.test(q.to)) { w.push('paid_on<=?'); p.push(q.to.length === 10 ? q.to : q.to + '~') }
   if (q.receipt === 'yes') w.push('file_id IS NOT NULL'); if (q.receipt === 'no') w.push('file_id IS NULL'); if (q.receipt === 'twice') w.push(TWICE)
   if (q.min && Number.isFinite(Number(q.min))) { w.push('amount_ngn>=?'); p.push(Number(q.min)) } if (q.max && Number.isFinite(Number(q.max))) { w.push('amount_ngn<=?'); p.push(Number(q.max)) }
-  if (q.q) { const l = `%${q.q.slice(0, 80)}%`; w.push('(person LIKE ? OR reason LIKE ? OR notes LIKE ?)'); p.push(l, l, l) } return { sql: w.join(' AND '), p }
+  for (const part of (q.q ?? '').slice(0, 80).split(/\s+/).filter(Boolean)) { const l = `%${part}%`; w.push('(person LIKE ? OR reason LIKE ? OR notes LIKE ?)'); p.push(l, l, l) } return { sql: w.join(' AND '), p }
 }
 const SORT: Record<string, string> = { newest: 'paid_on DESC, old_id DESC', oldest: 'paid_on, old_id', most: 'amount_ngn DESC, paid_on DESC', least: 'amount_ngn, paid_on DESC', name: 'person COLLATE NOCASE, paid_on DESC' }
 export function archiveRoutes(route: Route) {

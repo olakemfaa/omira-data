@@ -1,7 +1,7 @@
 // The payments made to the Nigerian team before OMIRA DATA, copied from MIRODATA with their receipts. This is history: it can be read, never changed.
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, ImageOff, ReceiptText } from 'lucide-react'
-import { can, cap, day, download, many, monthName, ngn, num, qs, useDebounced, useGet, useParams, usePage, useWide } from './lib.ts'
+import { can, cap, day, download, go, many, monthName, ngn, num, qs, useDebounced, useGet, useParams, usePage, useWide } from './lib.ts'
 import { Alert, Button, Card, Dialog, Empty, Figures, Head, Icon, Load, Pages, Pick, SearchBox, Tag, Wide } from './ui.tsx'
 import { Bars, ChartCard, Columns, Line, Ring } from './charts.tsx'
 
@@ -25,6 +25,8 @@ export default function Archive() {
           : <div className="list pad">{x.rows.map((r: any) => <button key={r.id} onClick={() => put({ open: r.id })}><Thumb r={r} /><span className="grow"><b className="cut" style={{ display: 'block' }}>{r.person}</b><small className="cut">{day(r.paid_on)}, {r.category.toLowerCase()}</small></span><b>{ngn(r.amount_ngn)}</b></button>)}</div>}<Pages total={S.n} page={x.page} size={x.size} onPage={(p) => put({ page: String(p) }, true)} /></Card></>}</div> }}</Load>
     {q.open && <One id={q.open} onClose={() => put({ open: null })} before={at > 0 ? () => put({ open: list[at - 1].id }) : undefined} next={at >= 0 && at < list.length - 1 ? () => put({ open: list[at + 1].id }) : undefined} />}</div>
 }
+/** Points to the archive from the new payment list, so the old payments never look lost. */
+export function OldPayments() { const d = useGet<any>(can('staff_payments', 2) ? '/api/archive/payments?size=1' : null), s = d.data?.sum; return s?.n ? <Alert acts={<Button size="small" onClick={() => go('/money/archive')}>Open the archive</Button>}>The {num(s.n)} older payments from MIRODATA, {ngn(s.total)} up to {day(s.last)}, are in the archive. New payments are listed here.</Alert> : null }
 function Thumb({ r }: { r: any }) { const [bad, setBad] = useState(false); return <span className="thumb">{r.file_id && !bad ? <img loading="lazy" src={`/api/files/${r.file_id}`} alt="Receipt" onError={() => setBad(true)} /> : r.file_id ? <ReceiptText size={18} /> : <ImageOff size={18} aria-label="No receipt" />}</span> }
 function One({ id, onClose, before, next }: { id: string; onClose: () => void; before?: () => void; next?: () => void }) {
   const d = useGet<any>(`/api/archive/payments/${id}`), r = d.data?.row, f = d.data?.file

@@ -81,3 +81,5 @@ llama-server and whisper-server come from icL Scribe's tools. Models are in `OMI
 - Searches can be slowed by a website that never answers; `within()` in `finder-worker.ts` gives up on it.
 
 **Cleaning sheets, December 16, 2026:** 14 new Eastern-state sheets (8,987 businesses) are live, so there are 49 sheets and 74,273 businesses. They passed a homes-only website check and name rules, done by a one-time script, not by the app itself. The scraper now also recognises more national cleaning franchises, such as Vanguard Cleaning, Jani King and System4. Not checked by phone.
+
+The NY, SC and VA sheets then lost 1,070 homes-only and specialty cleaners (backup before-cleaning-ny-sc-va-2026-12-16.db), leaving 73,203 businesses. The payment archive was compared again with MIRODATA: all 1,420 Nigerian payments match. MIRODATA has 87 unused payment numbers across US and Nigerian payments, probably deleted entries.
