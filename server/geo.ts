@@ -4,12 +4,29 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import maxmind, { type Reader } from 'maxmind'
 import { config, log } from './config.ts'
+import { NG_STATES } from '../shared/schema.ts'
 const need = createRequire(import.meta.url), zips = need('zipcodes'), mods = join(config.root, 'node_modules/@ip-location-db')
 export type Spot = { lat: number; lon: number }
 let cities: Map<string, Spot & { pop: number }> | null = null
 function cityMap() { if (cities) return cities; cities = new Map(); for (const c of need('all-the-cities') as any[]) { const p = { lat: c.loc.coordinates[1], lon: c.loc.coordinates[0], pop: c.population ?? 0 }; for (const k of [`${c.country}|${String(c.name).toLowerCase()}`, ...(c.country === 'US' ? [`US|${c.adminCode}|${String(c.name).toLowerCase()}`] : [])]) { const o = cities.get(k); if (!o || o.pop < p.pop) cities.set(k, p) } } return cities }
 /** Nigerian state capitals and centers, for addresses that only give a state. */
 const NG: Record<string, [number, number]> = { lagos: [6.52, 3.38], abuja: [9.06, 7.49], fct: [9.06, 7.49], oyo: [7.38, 3.93], ogun: [7.15, 3.35], rivers: [4.82, 7.03], kano: [12.0, 8.52], kaduna: [10.52, 7.44], edo: [6.34, 5.62], delta: [6.2, 6.73], enugu: [6.45, 7.5], anambra: [6.21, 7.07], imo: [5.49, 7.03], abia: [5.53, 7.49], 'akwa ibom': [5.04, 7.91], 'cross river': [4.96, 8.33], osun: [7.77, 4.57], ondo: [7.25, 5.19], ekiti: [7.62, 5.22], kwara: [8.5, 4.55], kogi: [7.8, 6.74], benue: [7.73, 8.54], plateau: [9.9, 8.86], nasarawa: [8.49, 8.52], niger: [9.61, 6.56], bayelsa: [4.93, 6.26], ebonyi: [6.32, 8.11], katsina: [12.99, 7.6], sokoto: [13.06, 5.24], bauchi: [10.31, 9.84], borno: [11.83, 13.15], adamawa: [9.2, 12.48], taraba: [8.89, 11.36], gombe: [10.29, 11.17], yobe: [11.75, 11.97], jigawa: [11.76, 9.34], kebbi: [12.45, 4.2], zamfara: [12.17, 6.66] }
+/** The place list numbers each Nigerian state. */
+const NG_CODE: Record<string, string> = { '05': 'Lagos', 11: 'FCT Abuja', 16: 'Ogun', 21: 'Akwa Ibom', 22: 'Cross River', 23: 'Kaduna', 24: 'Katsina', 25: 'Anambra', 26: 'Benue', 27: 'Borno', 28: 'Imo', 29: 'Kano', 30: 'Kwara', 31: 'Niger', 32: 'Oyo', 35: 'Adamawa', 36: 'Delta', 37: 'Edo', 39: 'Jigawa', 40: 'Kebbi', 41: 'Kogi', 42: 'Osun', 43: 'Taraba', 44: 'Yobe', 45: 'Abia', 46: 'Bauchi', 47: 'Enugu', 48: 'Ondo', 49: 'Plateau', 50: 'Rivers', 51: 'Sokoto', 52: 'Bayelsa', 53: 'Ebonyi', 54: 'Ekiti', 55: 'Gombe', 56: 'Nasarawa', 57: 'Zamfara' }
+type Town = Spot & { name: string; state: string; pop: number }
+let towns: Town[] | null = null
+const ngTowns = () => (towns ??= (need('all-the-cities') as any[]).filter((c) => c.country === 'NG' && NG_CODE[c.adminCode]).map((c) => ({ name: String(c.name), state: NG_CODE[c.adminCode]!, lat: c.loc.coordinates[1], lon: c.loc.coordinates[0], pop: c.population ?? 0 })).sort((a, b) => b.pop - a.pop))
+const flat = (v: any) => String(v ?? '').normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase()
+export const ngState = (v: any) => { const s = flat(v).replace(/state$/, ''); return NG_STATES.find((x) => flat(x) === s) ?? (/^(abuja|fct|federalcapitalterritory)$/.test(s) ? 'FCT Abuja' : null) }
+export const townsIn = (state: any) => { const s = ngState(state), seen = new Set<string>(); return ngTowns().filter((t) => t.state === s && !seen.has(flat(t.name)) && seen.add(flat(t.name))).map(({ name, lat, lon }) => ({ name, lat, lon })).sort((a, b) => a.name.localeCompare(b.name)) }
+const km = (a: Spot, b: Spot) => { const r = Math.PI / 180, x = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lon - a.lon) * r) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)) }
+/** Says what is wrong with a home address in Nigeria, or nothing when it can be found on the map. */
+export function homeProblem(h: { address?: any; city?: any; state?: any; lat?: any; lon?: any }): string | null {
+  const state = ngState(h.state); if (!state) return 'Choose the state from the list.'; const town = townsIn(state).find((t) => flat(t.name) === flat(h.city)); if (!town) return `"${String(h.city ?? '').trim() || 'That town'}" is not on the map in ${state}. Choose the nearest town from the list.`
+  const a = String(h.address ?? '').trim(); if (a.length < 8 || !/[a-z]{3}/i.test(a) || a.split(/[\s,]+/).filter(Boolean).length < 2) return 'Write the full address: house number, street and area.'
+  const lat = Number(h.lat), lon = Number(h.lon); if (h.lat === null || h.lat === undefined || h.lon === null || h.lon === undefined || !Number.isFinite(lat) || !Number.isFinite(lon)) return 'Put the pin on the map where the home is.'
+  const near = ngTowns().map((t) => ({ s: t.state, d: km(t, { lat, lon }) })).sort((x, y) => x.d - y.d).slice(0, 8); if (km(town, { lat, lon }) > 60 || !near.some((n) => n.s === state)) return `The pin is too far from ${town.name}. Move it to where the home is, or change the town.`; return null
+}
 /** Pins in the same town are spread a little, the same way every time, so they do not hide each other. */
 const spread = (s: Spot, seed: string, r: number): Spot => { let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619); const a = ((h >>> 0) % 3600) / 1800 * Math.PI, d = Math.sqrt(((h >>> 12) % 1000) / 1000) * r; return { lat: +(s.lat + d * Math.sin(a)).toFixed(5), lon: +(s.lon + d * Math.cos(a) / Math.cos(s.lat * Math.PI / 180)).toFixed(5) } }
 export function locate(r: { zip?: any; city?: any; state?: any; country?: any }, seed: string): Spot | null {

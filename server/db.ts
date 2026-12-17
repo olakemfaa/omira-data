@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS quotes_shown (n INTEGER PRIMARY KEY, user_id TEXT NOT
 CREATE INDEX IF NOT EXISTS quotes_shown_user ON quotes_shown (user_id, n);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT, type TEXT, size INTEGER, sha TEXT, resource TEXT, record_id TEXT, created_by TEXT, created_at TEXT, deleted_at TEXT);
 CREATE INDEX IF NOT EXISTS files_rec ON files(resource, record_id);
+CREATE TABLE IF NOT EXISTS old_payments (id TEXT PRIMARY KEY, old_id INTEGER UNIQUE, paid_on TEXT, person TEXT, group_name TEXT, category TEXT, amount_ngn REAL, reason TEXT, notes TEXT, logged_by TEXT, logged_at TEXT, file_id TEXT, added_at TEXT);
+CREATE INDEX IF NOT EXISTS old_payments_person ON old_payments(person COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, resource TEXT, record_id TEXT, user_id TEXT, body TEXT, at TEXT);
 CREATE INDEX IF NOT EXISTS comments_rec ON comments(resource, record_id);
 CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, resource TEXT, record_id TEXT, user_id TEXT, who TEXT, at TEXT, kind TEXT, changes TEXT);
@@ -65,12 +67,12 @@ CREATE TABLE IF NOT EXISTS reminders (key TEXT PRIMARY KEY, at TEXT);
 `
 /** Columns that came after the first version. */
 const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT'], found: ['deep TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
-const EXTRA: Record<string, string[]> = { proposals: ['lat REAL', 'lon REAL'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
+const EXTRA: Record<string, string[]> = { proposals: ['lat REAL', 'lon REAL'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
   if (db) return db
   const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;')
   d.exec('BEGIN IMMEDIATE'); try {
-    d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
+    d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city', 'emergency_name', 'emergency_phone', 'emergency_relation']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
     for (const [t, l] of Object.entries(LATER)) { const have = new Set(d.prepare(`PRAGMA table_info(${t})`).all().map((c: any) => c.name)); for (const c of l) if (!have.has(c.split(' ')[0]!)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`) }
     d.exec('CREATE INDEX IF NOT EXISTS clock_user ON clock(user_id, started_at)')
     for (const r of RESOURCES) {

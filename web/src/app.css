@@ -16,6 +16,9 @@
   --c1: #e23b3b; --c2: #3987e5; --c3: #c98500; --c4: #199e70; --c5: #9085e9; --c6: #d55181; --c0: #6b6b69; --grid: #272726; --axis: #474746; --seq: 226, 59, 59;
   --shadow: 0 0 0 1px rgb(255 255 255 / .02); --pop: 0 16px 48px rgb(0 0 0 / .6), 0 0 0 1px #2d2d2c; --veil: rgb(0 0 0 / .62); color-scheme: dark
 }
+/* Everything about the team in Nigeria is green. */
+:root[data-team='ng'] { --brand: #00734a; --mark: #14b877; --picked: #e0f3ea; --brand-text: #006341; --c1: #00804d; --c4: #d21414; --seq: 0, 128, 77; --flag: #008751 }
+:root[data-team='ng'][data-theme='dark'] { --brand: #007a4e; --picked: #0e2d20; --brand-text: #52d39c; --c1: #1c9a66; --c4: #e23b3b; --seq: 40, 170, 115; --flag: #0a9d63 }
 *, *::before, *::after { box-sizing: border-box }
 html, body { margin: 0; height: 100%; overflow-x: clip }
 body { font: 400 15px/1.5 var(--body); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums }
@@ -30,6 +33,13 @@ img, svg, video { display: block; max-width: 100% } [hidden] { display: none !im
 ::selection { background: var(--brand); color: var(--on-brand) } :target { scroll-margin-top: 80px }
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+/* a small Nigerian flag beside the title of the team's pages */
+[data-team='ng'] .ph h1::before, [data-team='ng'] .gate .box h1::before { content: ''; display: inline-block; width: 27px; height: 18px; margin-right: 10px; vertical-align: -1px; border-radius: 3px; box-shadow: 0 0 0 1px var(--line-strong); background: linear-gradient(90deg, var(--flag) 33.3%, #fff 33.3% 66.6%, var(--flag) 66.6%) }
+[data-team='ng'] .rail-top b span { color: #f50808 } [data-team='ng'] .rail .count { background: #dc0505 }
+.pinmap { height: 300px; border-radius: var(--r2); overflow: clip; border: 1px solid var(--line-strong) } .pinmap .maplibregl-canvas { cursor: crosshair }
+.pinsay { display: flex; gap: 8px; align-items: flex-start; color: var(--soft) } .pinsay svg { flex: none; margin-top: 2px } .pinsay.set { color: var(--good); font-weight: 600 }
+.thumb { width: 40px; height: 40px; border-radius: var(--r1); border: 1px solid var(--line); background: var(--sunk); display: inline-grid; place-items: center; overflow: hidden; flex: none; color: var(--faint) } .thumb img { width: 100%; height: 100%; object-fit: cover } .receipt { width: 100%; border-radius: var(--r2); border: 1px solid var(--line) }
 
 /* frame */
 .frame { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100dvh } .frame.narrow { grid-template-columns: 68px minmax(0, 1fr) }

@@ -1,0 +1,31 @@
+// Where somebody in Nigeria lives: the state, a town from the list, the street, and a pin they put on the map themselves.
+// Street lists in Nigeria are patchy, so the pin is what makes the address findable. Nothing is sent to an address service.
+import { useEffect, useRef, useState } from 'react'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import mapWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+import { Check as Tick, LocateFixed, MapPin } from 'lucide-react'
+import { useApp, useGet } from './lib.ts'
+import { Alert, Button, Field, Pick, Text } from './ui.tsx'
+import { NG_STATES } from '../../shared/schema.ts'
+
+export type Home = { address: string; city: string; state: string; lat: number | null; lon: number | null }
+const CLOSE = 15, same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+export const homeReady = (v: Home) => !!v.state && !!v.city && v.address.trim().length >= 8 && v.lat !== null && v.lon !== null
+/** What the person still has to do, in plain words. */
+export const homeNext = (v: Home) => (!v.state ? 'Choose the state.' : !v.city ? 'Choose the town.' : v.address.trim().length < 8 ? 'Write the house number, street and area.' : v.lat === null ? 'Put the pin on the map where the home is.' : '')
+export default function HomePin({ v, put, mine }: { v: Home; put: (o: Partial<Home>) => void; mine?: boolean }) {
+  const theme = useApp((s) => s.theme), state = NG_STATES.find((x) => same(x, v.state) || same(x, v.state.replace(/ state$/i, ''))) ?? '', d = useGet<any>(state ? `/api/places/ng?state=${encodeURIComponent(state)}` : null), towns: { name: string; lat: number; lon: number }[] = d.data?.rows ?? [], town = towns.find((t) => same(t.name, v.city)), box = useRef<HTMLDivElement>(null), map = useRef<any>(null), pin = useRef<any>(null), lib = useRef<any>(null), say = useRef(put), at = useRef(v), [ready, setReady] = useState(false), [bad, setBad] = useState(''), [tip, setTip] = useState(''), [busy, setBusy] = useState(false); say.current = put; at.current = v
+  const drop = (lat: number, lon: number) => { setTip(''); say.current({ lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)) }) }, show = !!town || v.lat !== null
+  useEffect(() => { if (!show) return; let gone = false; setReady(false); void (async () => { try { const M = (await import('maplibre-gl')) as any; lib.current = M.default ?? M; (M.setWorkerUrl ?? lib.current.setWorkerUrl)(mapWorker); if (gone || !box.current) return
+    const h = at.current, m = new lib.current.Map({ container: box.current, style: `https://tiles.openfreemap.org/styles/${theme === 'dark' ? 'dark' : 'bright'}`, center: h.lat !== null ? [h.lon, h.lat] : [town!.lon, town!.lat], zoom: h.lat !== null ? 16 : 12, attributionControl: { compact: true } }); m.addControl(new lib.current.NavigationControl({ showCompass: false }), 'top-right'); map.current = m; m.on('load', () => !gone && setReady(true))
+    m.on('error', (e: any) => { if (/Failed to fetch|NetworkError|AJAX/i.test(e.error?.message ?? '')) setBad('The map could not be loaded. Check the internet connection, then try again.') })
+    m.on('click', (e: any) => { if (m.getZoom() < CLOSE) { m.easeTo({ center: e.lngLat, zoom: CLOSE + 0.6 }); setTip('Closer now. Tap the exact spot.'); return } drop(e.lngLat.lat, e.lngLat.lng) }) } catch { setBad('This browser cannot show the map. Try another browser or phone.') } })(); return () => { gone = true; pin.current = null; map.current?.remove(); map.current = null } }, [show, theme])
+  // The pin follows the saved spot, and it can be dragged.
+  useEffect(() => { const m = map.current; if (!ready || !m) return; if (v.lat === null || v.lon === null) { pin.current?.remove(); pin.current = null; return } if (!pin.current) { pin.current = new lib.current.Marker({ draggable: true, color: '#00804d' }).setLngLat([v.lon, v.lat]).addTo(m); pin.current.on('dragend', () => { const p = pin.current.getLngLat(); drop(p.lat, p.lng) }) } else pin.current.setLngLat([v.lon, v.lat]) }, [ready, v.lat, v.lon])
+  useEffect(() => { const m = map.current; if (m && ready && town && at.current.lat === null) m.jumpTo({ center: [town.lon, town.lat], zoom: 12 }) }, [town?.name, ready])
+  const here = () => { setBusy(true); setTip(''); navigator.geolocation.getCurrentPosition((p) => { setBusy(false); if (p.coords.accuracy > 2000) { map.current?.easeTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 13 }); setTip('That was only a rough guess. Move closer and tap the exact spot.'); return } drop(p.coords.latitude, p.coords.longitude); map.current?.easeTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 16.5 }) }, () => { setBusy(false); setTip('Your device did not share its place. Tap the map instead.') }, { enableHighAccuracy: true, timeout: 15_000 }) }
+  return <div className="stack homepin"><div className="grid2"><Field label="State">{(id) => <Pick id={id} any="Choose" value={state} options={NG_STATES} onChange={(x) => put({ state: x, city: '', lat: null, lon: null })} />}</Field><Field label="Town" help="If it is not listed, choose the nearest one.">{(id) => <Pick id={id} any={state ? (d.data ? 'Choose' : 'One moment') : 'Choose the state first'} value={town?.name ?? ''} options={towns.map((t) => t.name)} onChange={(x) => put({ city: x, lat: null, lon: null })} />}</Field></div>
+    <Text label="House number, street and area" value={v.address} autoComplete="street-address" maxLength={200} onChange={(address) => put({ address })} help="For example: 12 Allen Avenue, Alausa. No house number? Add a landmark nearby." />
+    {show && <div className="stack tight"><div className="row wrap"><b className="grow">{mine ? 'Put the pin on your home' : 'Put the pin on their home'}</b>{mine && isSecureContext && 'geolocation' in navigator && <Button size="small" icon={LocateFixed} busy={busy} onClick={here}>Use where I am now</Button>}</div><div ref={box} className="pinmap" role="application" aria-label="Map for the home pin" />{bad && <Alert tone="warn">{bad}</Alert>}
+      <p className={`pinsay ${v.lat !== null ? 'set' : ''}`} role="status">{v.lat !== null ? <><Tick size={17} />The pin is set. Drag it if it is not on the right house.</> : <><MapPin size={17} />{tip || 'Tap near the home to move closer, then tap the exact spot.'}</>}</p></div>}</div>
+}

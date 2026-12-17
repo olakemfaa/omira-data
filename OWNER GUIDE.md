@@ -24,6 +24,8 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 | Job applications and filters | Team, Hiring |
 | Make any form, with its statistics | Team, Forms |
 | Salaries in dollars and naira | Money, Payroll |
+| Old Nigerian payments from MIRODATA, with receipts | Money, Payroll, Archive tab |
+| Who has no photo, emergency contact, pinned home or signed agreement | Team, Nigerian staff |
 | Lateness and other problems | Team, Misconduct tracker |
 | Charts for every section | Statistics, near the top |
 | What every user did | Admin, Omira Watch |
@@ -39,6 +41,15 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 - **Ready to move** is the list to use. **Needs a check** comes from one old or uncertain listing. Press **Do a deeper dive** to check those again: it looks for a second listing, searches for their website, and reads more of it. Franchises, and numbers you already have, are kept apart.
 - Press **Move to a data sheet** and choose a new sheet or one you have.
 - It cannot promise every single business: one with no listing, license or website anywhere will not show up.
+
+## The Nigerian team
+
+- Everything about the Nigerian team is **green**, with a small flag beside the title. The rest of the app stays red.
+- **Profiles** hold a picture, an emergency contact, the home address on the map and the signed team member agreement. Upload the picture and the agreement at the top of the person's profile, or they add them when they join with their link.
+- **When they make an account** they must give an emergency contact with a different number from their own. With a staff link they must also give their home address. Anyone with something missing is asked for it when they sign in.
+- **Home address:** they choose the state and town from a list, write the street, and put a pin on the map, or press **Use where I am now**. An address without a pin, or with a pin too far from the town, is not accepted.
+- Only the person, and people who may edit staff, can open a signed agreement.
+- **Payment archive:** every Nigerian payment from MIRODATA up to December 12, 2026, with the receipts. It cannot be changed and does not count in payroll. Press **See them** on the yellow note to check receipts that are on more than one payment.
 
 ## The setter hub and the time clock
 

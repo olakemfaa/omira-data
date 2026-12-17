@@ -4,7 +4,7 @@ import { create } from 'zustand'
 import { applyChanges, look } from '../../shared/custom.ts'
 import type { ModuleKey, Role } from '../../shared/schema.ts'
 
-export type User = { id: string; name: string; email: string; username: string | null; role: Role; status: string; phone: string | null; avatar: string | null; mfa: boolean; grants: Record<ModuleKey, number>; brainOff: ModuleKey[]; staffId: string | null; staff: any; timezone: string | null; prefs: any }
+export type User = { id: string; name: string; email: string; username: string | null; role: Role; status: string; phone: string | null; avatar: string | null; mfa: boolean; grants: Record<ModuleKey, number>; brainOff: ModuleKey[]; staffId: string | null; staff: any; timezone: string | null; prefs: any; /** What is still missing from their staff record. */ todo?: string[] }
 export type Session = { user: User | null; site: { company: string; setup: boolean; needsCode: boolean; requests: boolean }; csrf: string; pushKey: string; unread: number; requests: number; chat: number }
 type Toast = { id: number; text: string; bad?: boolean; undo?: () => void }
 type App = { session: Session | null; failed: string; version: number; theme: 'light' | 'dark'; toasts: Toast[]; brain: boolean; search: boolean; menu: boolean; ctx: { resource?: string; id?: string; page?: string; title?: string } }
@@ -59,6 +59,9 @@ export function useAct() { const [busy, setBusy] = useState(false), on = useRef(
 const moved = new Set<() => void>(), here = () => location.pathname + location.search
 window.addEventListener('popstate', () => moved.forEach((f) => f()))
 export function go(to: string, o: { replace?: boolean; keep?: boolean } = {}) { if (/^https?:/.test(to)) { window.open(to, '_blank', 'noopener'); return } if (to === here()) return; const path = location.pathname; history[o.replace ? 'replaceState' : 'pushState'](null, '', to); moved.forEach((f) => f()); if (!o.keep && location.pathname !== path) document.getElementById('main')?.scrollTo(0, 0) }
+/** Everything about the team in Nigeria wears green instead of red. */
+export const ngPage = (p: string) => /^\/(r\/(staff|staff_payments|placements|worklogs|applicants|positions|checkins|misconduct|daily_reports)|money\/(payroll|archive)|ops|team)(\/|$)/.test(p)
+export const teamLook = (on: boolean) => { if (on) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
 export const useUrl = () => useSyncExternalStore((f) => { moved.add(f); return () => moved.delete(f) }, here)
 export const usePath = () => useUrl().split('?')[0]!
 /** The settings of a page (filters, period, open record) live in the address, so Back works and links can be shared. */

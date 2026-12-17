@@ -71,3 +71,11 @@ llama-server and whisper-server come from icL Scribe's tools. Models are in `OMI
 - `shell.tsx` NAV holds the sections; `tabs` on a link puts several pages under one menu entry. Each person's order is `prefs.order`.
 - `POST /api/invites/staff` makes a staff link; `ABOUT_ME` in `accounts.ts` is the list of fields a new person may fill in.
 - The deeper dive is `deeper()` in `finder-worker.ts`. Tested with made-up businesses only, never yet on the real list.
+
+## Nigerian team: green look, archive, profiles and addresses · December 16, 2026 (Claude)
+- Green: `teamLook()` sets `data-team="ng"` on the page root by address (`ngPage` in `lib.ts`); the colours are at the top of `app.css`. The joining and finish-profile pages set it themselves.
+- Archive: table `old_payments`, read-only `server/archive.ts`, `web/src/archive.tsx`. Filled by `node scripts/import-payments.ts` from `OMIRA DATA Files\imports\mirodata-payments` (safe to repeat; it compares every amount, date and receipt fingerprint). 1,420 payments, 112,991,410 naira, 1,415 receipts. Payment 162 has no name in MIRODATA; 1580, 1031, 1029, 471 and 289 never had a receipt.
+- MIRODATA's links to 924 older receipts point to a closed picture store. The same files are in its newer store, and they were copied from there.
+- Profiles: `staff.photo` (kept the same as the account picture), `staff.agreement_id`, `emergency_relation`. Routes are in `accounts.ts`. `todo` in the session asks people for what is missing.
+- Addresses: `homeProblem()` in `geo.ts` checks state, town (from the all-the-cities list), street text, and a pin within 60 km of the town. `placeHome()` in `crud.ts` applies it to every way of saving staff. No address is sent to an address service. It proves the pin is in the right area, not that the house number is true.
+- Searches can be slowed by a website that never answers; `within()` in `finder-worker.ts` gives up on it.
