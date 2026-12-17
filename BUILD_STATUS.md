@@ -126,3 +126,6 @@ Hiring > Interviews (`/r/interviews`), an Interviews tab on every application, a
 
 ## Duplicate warning and new sheet steps (December 17, 2026)
 The lead scraper warns while you type, and asks before it starts, when a sheet with businesses already covers that type and state. The server checks it too, for Run again as well (`sheetsFor` in `server/labels.ts`, error `have_sheet`, `sure: true` to go ahead). Types are matched by meaning, so Doctor Offices counts as Medical offices. New data sheet now starts with a list of states, then the sheets that state has, then Add a new sheet.
+
+## One Nigerian team page (December 17, 2026)
+Accounts and invites is now part of Nigerian team (`/r/staff`): tabs Team, Requests and Invitations, an App account column, and people without a staff record in a list underneath. Old `/admin/team` links open the new place. Code: `web/src/accounts.tsx` and `Staff` in `web/src/team.tsx`.

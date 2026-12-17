@@ -14,8 +14,8 @@ export const MODULES = {
   clients: 'Clients', ops_stats: 'Statistics', complaints: 'Complaints', assistants: 'Virtual assistants', worklog: 'VA work log', quality: 'Quality checks', ops_calls: 'Client call log', candidates: 'Potential assistants',
   dialer: 'Dialer', leads: 'Leads and data sheets', pipeline: 'Sales pipeline', appointments: 'Calling numbers', meetings: 'Sales calendar', followups: 'Follow-ups', calls: 'Calls and reviews', proposals: 'Proposals', campaigns: 'Campaigns', playbook: 'Scripts and rules', coaching: 'Coaching',
   client_payments: 'Client payments', staff_payments: 'Payment tracker', expenses: 'Expenses',
-  staff: 'Nigerian staff', misconduct: 'Misconduct tracker', checkins: 'Monthly check-ins', reports: 'Daily reports', hiring: 'Open positions', forms: 'Forms',
-  tasks: 'Tasks', chat: 'Chat', map: 'Omira Map', brain: 'Omira Brain', team: 'Accounts and invites', watch: 'Omira Watch', settings: 'Settings and connections',
+  staff: 'Nigerian team', misconduct: 'Misconduct tracker', checkins: 'Monthly check-ins', reports: 'Daily reports', hiring: 'Open positions', forms: 'Forms',
+  tasks: 'Tasks', chat: 'Chat', map: 'Omira Map', brain: 'Omira Brain', team: 'Team accounts and permissions', watch: 'Omira Watch', settings: 'Settings and connections',
 } as const
 export type ModuleKey = keyof typeof MODULES
 export type Level = 0 | 1 | 2 | 3 | 4
