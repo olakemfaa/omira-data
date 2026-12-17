@@ -113,3 +113,13 @@ Hiring > Interviews (`/r/interviews`), an Interviews tab on every application, a
 - Recordings are NOT in the daily backups (size). Scores, transcripts and summaries are.
 - Proven only with one made-up interview in two computer voices. Not proven: real Nigerian accents, noisy calls, an hour-long file, three or more people.
 - Known: the test "setter hub" fails if run between midnight and 4am.
+
+## Sync to Mailstream (December 17, 2026)
+**Sync to Mailstream** on Data sheets sends every sheet that icL Mailstream does not have yet to the live copy at omirastaff.com. Code: `server/mailstream.ts`, `web/src/mailsync.tsx`, tables `mail_sheets` and `mail_runs`.
+- It uses Mailstream's ordinary import, so nothing had to change there. One sheet becomes one list in the Omira workspace.
+- Already there means, in this order: the list it was sent to before, the same name, or a list of similar size where 70% or more of a sample are the same businesses. Those sheets are skipped whole, so rows added later to a sheet that is already there are not sent.
+- Leads arrive held (basis "unsure"). Businesses marked Do not call go on Mailstream's do-not-contact list if they have an email. The sync cannot send email.
+- A branch that shares an email with another keeps its place, with the email in "Also uses email". An email that cannot be read is kept in the notes.
+- The password is used once and not saved. The sign-in is kept sealed and ends after two weeks, as everywhere in Mailstream.
+- It has its own background line, survives a restart, and picks up a cut-off upload without making a second list.
+- Tested twice end to end against the same Mailstream version that is online, on throwaway copies with made-up businesses, the largest sheet 15,258 rows. **Not proven:** a sync to the real omirastaff.com. The owner has to sign in first.
