@@ -36,7 +36,7 @@ export function findAnywhere(a: Actor, said: string) { const out: { section: str
 // ---------- notes by meaning ----------
 type Doc = { key: string; resource: string; ref: string; title: string; text: string; link: string; at: string }
 const long = (r: Resource) => r.fields.filter((f) => f.t === 'long' && !f.need).map((f) => f)
-const SOURCES = ['clients', 'complaints', 'misconduct', 'quality', 'ops_calls', 'worklogs', 'daily_reports', 'checkins', 'playbook', 'proposals', 'meetings', 'deals', 'coaching', 'tasks', 'staff', 'leads', 'positions', 'campaigns']
+const SOURCES = ['clients', 'complaints', 'misconduct', 'quality', 'ops_calls', 'worklogs', 'daily_reports', 'checkins', 'playbook', 'proposals', 'meetings', 'deals', 'coaching', 'tasks', 'staff', 'leads', 'positions', 'campaigns', 'interviews']
 const cut = (t: string, size = 1400) => { const out: string[] = []; let s = t; while (s.length > size) { const i = Math.max(s.lastIndexOf('\n', size), s.lastIndexOf('. ', size), size - 300); out.push(s.slice(0, i + 1)); s = s.slice(i + 1) } if (s.trim()) out.push(s); return out }
 const nameIn = (r: Resource, x: any) => r.fields.filter((f) => f.t === 'ref' && ['clients', 'staff', 'leads'].includes(f.ref!) && x[f.k]).map((f) => one(`SELECT ${REF_TABLES[f.ref!]!.title} n FROM ${f.ref} WHERE id=?`, x[f.k])?.n).filter(Boolean).join(', ')
 function* changed(since: string): Generator<{ resource: string; ref: string; gone: boolean; docs: Doc[] }> {

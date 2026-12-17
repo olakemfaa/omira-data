@@ -7,6 +7,7 @@ import { api, can, deviceInfo, go, isAdmin, isOwner, ngPage, paint, teamLook, re
 import { Button, Empty, Toasts, Wait } from './ui.tsx'
 import { Finish, Link, Request, SetUp, SignIn } from './gate.tsx'
 import { Shell } from './shell.tsx'
+import { InterviewsHead } from './interviews.tsx'
 import { Records } from './records.tsx'
 import Dashboard from './dashboard.tsx'
 
@@ -31,7 +32,7 @@ const None = ({ text = 'Your account cannot open this page. Ask an admin if you 
 function Page({ path }: { path: string }) {
   const [, a = '', b = '', c = ''] = path.split('/').map(decodeURIComponent), id = c || undefined
   if (!a) return <Dashboard />
-  if (a === 'r') { const r = byKey[b]; if (!r) return <None text="That page does not exist." />; if (!can(r.module, 1)) return <None />; return b === 'applicants' ? <Applications id={id} /> : b === 'staff' ? <Staff id={id} /> : b === 'campaigns' ? <Campaigns id={id} /> : b === 'daily_reports' ? <Reports id={id} /> : b === 'placements' ? <Records key={b} resource={b} id={id} title="Virtual assistants" text="Which assistant works for which client, and when." /> : b === 'staff_payments' ? <Records key={b} resource={b} id={id} head={<OldPayments />} /> : <Records key={b} resource={b} id={id} /> }
+  if (a === 'r') { const r = byKey[b]; if (!r) return <None text="That page does not exist." />; if (!can(r.module, 1)) return <None />; return b === 'applicants' ? <Applications id={id} /> : b === 'staff' ? <Staff id={id} /> : b === 'campaigns' ? <Campaigns id={id} /> : b === 'daily_reports' ? <Reports id={id} /> : b === 'placements' ? <Records key={b} resource={b} id={id} title="Virtual assistants" text="Which assistant works for which client, and when." /> : b === 'interviews' ? <Records key={b} resource={b} id={id} title="Interviews" text="Every interview: the recording, the transcript, the AI summary and the scorecard." head={<InterviewsHead />} /> : b === 'staff_payments' ? <Records key={b} resource={b} id={id} head={<OldPayments />} /> : <Records key={b} resource={b} id={id} /> }
   if (a === 'ops') return !can('worklog', 1) ? <None /> : b === 'schedule' ? <Schedule /> : <WorkLog id={id} />
   if (a === 'sales') { if (b === 'hub') return can('appointments', 1) ? <Hub /> : <None />; if (b === 'log') return can('appointments', 1) ? <DailyLog /> : <None />; if (b === 'dialer') return can('dialer', 2) ? <Dialer /> : <None />; if (b === 'setting') return can('appointments', 1) ? <Setting /> : <None />; if (b === 'calls') return !can('calls', 1) ? <None /> : id ? <CallPage key={id} id={id} /> : <Calls />; if (b === 'calendar') return can('meetings', 1) ? <Calendar id={id} /> : <None />; if (b === 'pipeline') return can('pipeline', 1) ? <Pipeline id={id} /> : <None />; if (b === 'playbook') return !can('playbook', 1) ? <None /> : c === 'grading' ? <Playbook rules /> : <Playbook id={id} /> }
   if (a === 'data') return !can('leads', 1) ? <None /> : b === 'finder' ? !can('leads', 2) ? <None /> : c ? <Found key={c} id={c} /> : <Finder /> : b ? <Sheet key={b} id={b} /> : <Sheets />

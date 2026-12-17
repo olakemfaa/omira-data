@@ -7,7 +7,7 @@ import { csv, sendFile, type Route } from './http.ts'
 import { fileRow, store, stream } from './files.ts'
 import { homeProblem, locate, ngState, townsIn } from './geo.ts'
 import { notify } from './notify.ts'
-import { month, today } from './time.ts'
+import { DateTime, month, today, zone } from './time.ts'
 import { nameOf } from './watch.ts'
 import { REF_TABLES, RESOURCES, byKey, type Field, type Resource } from '../shared/schema.ts'
 
@@ -28,7 +28,7 @@ export function getRow(a: Actor, r: Resource, id: string, write = false) { const
 export function shape(a: Actor, r: Resource, rows: any[]) {
   const refs: Record<string, Record<string, string>> = {}, get = (kind: string, ids: string[]) => { const t = kind === 'user' ? { table: 'users', title: 'name' } : REF_TABLES[kind]!; const m = (refs[kind] ??= {}), miss = [...new Set(ids.filter((x) => x && !(x in m)))]; for (let i = 0; i < miss.length; i += 400) { const c = miss.slice(i, i + 400); for (const x of all(`SELECT id, ${t.title} n FROM ${t.table} WHERE id IN (${c.map(() => '?').join(',')})`, ...c)) m[x.id] = x.n } }
   for (const f of r.fields) if (f.t === 'ref' || f.t === 'user') get(f.t === 'user' ? 'user' : f.ref!, rows.map((x) => x[f.k]))
-  return rows.map((x) => { const o: any = { id: x.id, created_at: x.created_at, updated_at: x.updated_at, created_by: x.created_by, deleted_at: x.deleted_at ?? undefined, lat: x.lat ?? undefined, lon: x.lon ?? undefined, pinned: x.pinned ?? undefined }; if (x.birthday) o.age = ageOf(x.birthday); for (const f of r.fields) { if (!canField(a, f)) continue; const v = x[f.k]; o[f.k] = f.t === 'multi' ? json(v, []) : f.t === 'bool' ? (r.key === 'applicants' && v === null ? null : !!v) : f.t === 'private' ? (v ? '••••' + unseal(v).slice(-4) : null) : v ?? null; if ((f.t === 'ref' || f.t === 'user') && v) o[f.k + '__name'] = refs[f.t === 'user' ? 'user' : f.ref!]?.[v] ?? 'Removed' } if (r.key === 'applicants') { o.answers = json(x.answers, []); if (isAdmin(a)) { o.ip = x.ip; o.place = x.place; o.device = x.device } o.ai_note = x.ai_note } if (r.key === 'staff') { o.photo = x.photo ?? null; o.agreement_at = x.agreement_id ? x.agreement_at : null } return o })
+  return rows.map((x) => { const o: any = { id: x.id, created_at: x.created_at, updated_at: x.updated_at, created_by: x.created_by, deleted_at: x.deleted_at ?? undefined, lat: x.lat ?? undefined, lon: x.lon ?? undefined, pinned: x.pinned ?? undefined }; if (x.birthday) o.age = ageOf(x.birthday); for (const f of r.fields) { if (!canField(a, f)) continue; const v = x[f.k]; o[f.k] = f.t === 'multi' ? json(v, []) : f.t === 'bool' ? (r.key === 'applicants' && v === null ? null : !!v) : f.t === 'private' ? (v ? '••••' + unseal(v).slice(-4) : null) : v ?? null; if ((f.t === 'ref' || f.t === 'user') && v) o[f.k + '__name'] = refs[f.t === 'user' ? 'user' : f.ref!]?.[v] ?? 'Removed' } if (r.key === 'applicants') { o.answers = json(x.answers, []); if (isAdmin(a)) { o.ip = x.ip; o.place = x.place; o.device = x.device } o.ai_note = x.ai_note } if (r.key === 'interviews') { o.ai_state = x.ai_state; o.recorded = !!x.file_id } if (r.key === 'staff') { o.photo = x.photo ?? null; o.agreement_at = x.agreement_id ? x.agreement_at : null } return o })
 }
 function clean(a: Actor, r: Resource, body: Record<string, any>, old: any | null) {
   const o: Record<string, any> = {}; for (const f of r.fields) {
@@ -72,6 +72,8 @@ export function save(a: Actor, r: Resource, body: any, id?: string) {
     else { insert(r.key, { id: rid, ...set, created_at: t, updated_at: t, created_by: a.userId }); keepHistory(a, r.key, rid, 'added', {}) } after[r.key]?.(a, one(`SELECT * FROM ${r.key} WHERE id=?`, rid), old)
   }); return one(`SELECT * FROM ${r.key} WHERE id=?`, rid)
 }
+/** A plain day in a filter on a date and time means that whole day in the business time zone. */
+const edge = (v: string, op: string) => { const d = DateTime.fromISO(v, { zone: zone() }).startOf('day'); return (op === 'lte' || op === 'gt' ? d.plus({ days: 1 }).minus({ milliseconds: 1 }) : d).toUTC().toISO()! }
 const OPS: Record<string, string> = { eq: '=', not: '<>', gte: '>=', gt: '>', lte: '<=', lt: '<' }
 /** The first birthday a person can have and still be this old today. */
 const bornBefore = (age: number) => { const d = new Date(today() + 'T12:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() - age); return d.toISOString().slice(0, 10) }
@@ -84,7 +86,7 @@ export function where(a: Actor, r: Resource, q: Record<string, string>) {
     if ((!f && !['created_at', 'created_by'].includes(key!)) || (f && !canField(a, f)) || f?.t === 'private') continue
     if (v === '(empty)') w.push(`(t.${key} IS NULL OR t.${key}='')`); else if (v === '(filled)') w.push(`t.${key} IS NOT NULL AND t.${key}<>''`)
     else if (f?.t === 'multi') { const L = v.split('|'), all = op === 'all'; w.push('(' + L.map(() => `t.${key} LIKE ?`).join(all ? ' AND ' : ' OR ') + ')'); p.push(...L.map((x) => '%"' + x.replace(/["%]/g, '') + '"%')) }
-    else if (op === 'in') { const L = v.split('|'); w.push(`t.${key} IN (${L.map(() => '?').join(',')})`); p.push(...L) } else if (op === 'has') { w.push(`t.${key} LIKE ?`); p.push(`%${v}%`) } else { w.push(`t.${key}${OPS[op] ?? '='}?${f?.t === 'text' && op === 'eq' ? ' COLLATE NOCASE' : ''}`); p.push(v === 'me' ? a.userId : f?.t === 'bool' ? (v === 'Yes' || v === '1' || v === 'true' ? 1 : 0) : ['int', 'num', 'usd', 'ngn', 'percent', 'rating'].includes(f?.t ?? '') ? Number(v) : v) }
+    else if (op === 'in') { const L = v.split('|'); w.push(`t.${key} IN (${L.map(() => '?').join(',')})`); p.push(...L) } else if (op === 'has') { w.push(`t.${key} LIKE ?`); p.push(`%${v}%`) } else { w.push(`t.${key}${OPS[op] ?? '='}?${f?.t === 'text' && op === 'eq' ? ' COLLATE NOCASE' : ''}`); p.push(v === 'me' ? a.userId : f?.t === 'bool' ? (v === 'Yes' || v === '1' || v === 'true' ? 1 : 0) : ['int', 'num', 'usd', 'ngn', 'percent', 'rating'].includes(f?.t ?? '') ? Number(v) : (f?.t === 'datetime' || key === 'created_at') && ['gte', 'lte', 'gt', 'lt'].includes(op) && /^\d{4}-\d\d-\d\d$/.test(v) ? edge(v, op) : v) }
   }
   if (q.q) { const text = r.fields.filter((f) => ['text', 'long', 'email', 'phone', 'select', 'url', 'multi'].includes(f.t) && canField(a, f)), l = `%${q.q.slice(0, 100)}%`, or = text.map((f) => `t.${f.k} LIKE ?`); p.push(...text.map(() => l)); if (have.has('phone') && phoneNorm(q.q).length >= 4 && r.key === 'leads') { or.push('t.phone_norm LIKE ?'); p.push(`%${phoneNorm(q.q)}%`) } for (const f of r.fields.filter((f) => (f.t === 'ref' || f.t === 'user') && f.ref !== 'calls')) { const t = f.t === 'user' ? { table: 'users', title: 'name' } : REF_TABLES[f.ref!]!; or.push(`t.${f.k} IN (SELECT id FROM ${t.table} WHERE ${t.title} LIKE ?)`); p.push(l) } w.push(`(${or.join(' OR ')})`) }
   return { sql: w.join(' AND '), p, scope: s }

@@ -104,3 +104,12 @@ The Google application form was rebuilt as the form `virtual-assistant` and its 
 
 ## Whole app online (December 17, 2026)
 Ola approved it. `scripts\online.ps1 -Quiet` opened a temporary Cloudflare link to port 4780. From the internet, every data address tried answered 401 without a sign-in, setup answered 409 and a post from another site answered 403. The separate forms-only link still works. No second person has signed in through the link yet.
+
+## Interviews (December 17, 2026)
+Hiring > Interviews (`/r/interviews`), an Interviews tab on every application, and `/stats/interviews`. Screens: `web/src/interviews.tsx`. Server: `server/interviews.ts`.
+- Scorecard: ten ratings 1 to 5, each with a reason (`SCORECARD` in `shared/schema.ts`). The total out of 50 is worked out by the server and only exists when all ten have a number and a reason. It can be saved unfinished. The newest interview updates the applicant's stage and interview result.
+- Recordings go up in 4 MB pieces (2 GB limit), carry on after a dropped connection, and then the job `interview` writes the transcript, names the speakers and sums it up. Interviews have their own line in `server/jobs.ts` so they never hold up other work.
+- Speech runs on the laptop's AI chip through icL Scribe's engine (`server/ears.py`, needs the `icL Scribe` folder and `icL Scribe Data`). A 2.8 minute recording took about 1 minute, against 3.5 to 4 on the processor. If it fails, `readAudio` falls back to whisper.cpp. Phone calls still use whisper.cpp.
+- Recordings are NOT in the daily backups (size). Scores, transcripts and summaries are.
+- Proven only with one made-up interview in two computer voices. Not proven: real Nigerian accents, noisy calls, an hour-long file, three or more people.
+- Known: the test "setter hub" fails if run between midnight and 4am.
