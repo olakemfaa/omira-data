@@ -122,4 +122,4 @@ Hiring > Interviews (`/r/interviews`), an Interviews tab on every application, a
 - A branch that shares an email with another keeps its place, with the email in "Also uses email". An email that cannot be read is kept in the notes.
 - The password is used once and not saved. The sign-in is kept sealed and ends after two weeks, as everywhere in Mailstream.
 - It has its own background line, survives a restart, and picks up a cut-off upload without making a second list.
-- Tested twice end to end against the same Mailstream version that is online, on throwaway copies with made-up businesses, the largest sheet 15,258 rows. **Not proven:** a sync to the real omirastaff.com. The owner has to sign in first.
+- Tested twice end to end against the same Mailstream version that is online, on throwaway copies with made-up businesses, the largest sheet 15,258 rows. The first real sync, the same day, sent 21 sheets with 41,874 businesses in 10 minutes and skipped 30: 41,689 new leads, 183 it already had, 2 left out.
