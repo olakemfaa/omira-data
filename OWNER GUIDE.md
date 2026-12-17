@@ -34,7 +34,8 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 ## Data sheets, leads and the lead scraper
 
 - **Data sheets** hold the raw lists to call. **Leads** holds only businesses somebody has called and spoken to. A voicemail or no answer leaves a business on its sheet.
-- **Lead scraper** (Data, Lead scraper): type what you want, for example "Find every print shop in Florida, no franchises", and press **Find them**. The first search in a state takes about a minute because it saves that state's directory on this computer. After that the list takes seconds, then it opens every website to confirm each business and pick up emails and names.
+- **Sheet names** are always Type of Business (STATE), for example Print Shop (FL). However a name is typed, it is corrected when it is saved. A second sheet with the same name gets a 2 at the end.
+- **Lead scraper** (Data, Lead scraper): type what you want, for example "Find every print shop in Florida, no franchises", and press **Find them**. You can start another search right away: up to four run side by side, for example gyms in California and gyms in Texas, and any more start by themselves. If you name several states, it makes a separate list for each one. The first search in a state takes about a minute because it saves that state's directory on this computer. After that the list takes seconds, then it opens every website to confirm each business and pick up emails and names.
 - **Ready to move** is the list to use. **Needs a check** comes from one old or uncertain listing. Press **Do a deeper dive** to check those again: it looks for a second listing, searches for their website, and reads more of it. Franchises, and numbers you already have, are kept apart.
 - Press **Move to a data sheet** and choose a new sheet or one you have.
 - It cannot promise every single business: one with no listing, license or website anywhere will not show up.
