@@ -101,3 +101,6 @@ The Google application form was rebuilt as the form `virtual-assistant` and its 
 
 ## Reading applications (December 17, 2026)
 `web/src/reader.tsx` is the full-screen reader. An application opens the same way from Hiring and from a form's answers: `Detail` in `records.tsx` uses it for `applicants`, and other forms use it through `PlainAnswer` in `forms.tsx`. `groupOf` puts every question in exactly one topic by its type, `maps` and wording; anything it does not know goes to "Other answers". `GET /api/applicants/:id/application` gives the answers, the "worth checking" list (facts only, from `checks()` in `server/forms.ts`) and other applications with the same email or phone. `useSteps` handles Previous and Next across pages, and when a decision removes somebody from a filtered list, Next is the person who took their place. The "setter hub" test still fails between midnight and 4am because it clocks in four hours ago.
+
+## Whole app online (December 17, 2026)
+Ola approved it. `scripts\online.ps1 -Quiet` opened a temporary Cloudflare link to port 4780. From the internet, every data address tried answered 401 without a sign-in, setup answered 409 and a post from another site answered 403. The separate forms-only link still works. No second person has signed in through the link yet.
