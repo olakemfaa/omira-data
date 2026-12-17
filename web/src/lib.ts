@@ -60,7 +60,7 @@ const moved = new Set<() => void>(), here = () => location.pathname + location.s
 window.addEventListener('popstate', () => moved.forEach((f) => f()))
 export function go(to: string, o: { replace?: boolean; keep?: boolean } = {}) { if (/^https?:/.test(to)) { window.open(to, '_blank', 'noopener'); return } if (to === here()) return; const path = location.pathname; history[o.replace ? 'replaceState' : 'pushState'](null, '', to); moved.forEach((f) => f()); if (!o.keep && location.pathname !== path) document.getElementById('main')?.scrollTo(0, 0) }
 /** Everything about the team in Nigeria wears green instead of red. */
-export const ngPage = (p: string) => /^\/(r\/(staff|staff_payments|placements|worklogs|applicants|positions|checkins|misconduct|daily_reports)|money\/(payroll|archive)|ops|team)(\/|$)/.test(p)
+export const ngPage = (p: string) => /^\/(forms|apply|f)(\/|$|\?)/.test(p) || /^\/(r\/(staff|staff_payments|placements|worklogs|applicants|positions|checkins|misconduct|daily_reports)|money\/(payroll|archive)|ops|team)(\/|$)/.test(p)
 export const teamLook = (on: boolean) => { if (on) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
 export const useUrl = () => useSyncExternalStore((f) => { moved.add(f); return () => moved.delete(f) }, here)
 export const usePath = () => useUrl().split('?')[0]!

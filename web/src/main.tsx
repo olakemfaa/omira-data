@@ -54,7 +54,7 @@ function Visit({ path }: { path: string }) { useEffect(() => { const at = Date.n
 function App() {
   const path = usePath(), s = useApp((x) => x.session), failed = useApp((x) => x.failed); useApp((x) => x.version)
   const form = path === '/apply' ? 'apply' : /^\/f\/([^/]+)/.exec(path)?.[1], [, kind, token] = /^\/(invite|reset)\/([^/]+)/.exec(path) ?? []
-  useEffect(() => { if (!token) teamLook(!!s?.user && ngPage(path)) }, [path, token, !!s?.user]); const [later, setLater] = useState(() => sessionStorage.getItem('later') === '1')
+  useEffect(() => { if (!token) teamLook((!!s?.user || /^\/(f\/|apply)/.test(path)) && ngPage(path)) }, [path, token, !!s?.user]); const [later, setLater] = useState(() => sessionStorage.getItem('later') === '1')
   if (!s) return failed ? <div className="page"><Empty title="OMIRA DATA cannot be reached" text={failed}><Button kind="main" onClick={() => void refresh()}>Try again</Button></Empty></div> : <div className="page"><Wait n={3} /></div>
   let body: ReactNode
   if (form) body = <PublicForm key={form} slug={form} />
