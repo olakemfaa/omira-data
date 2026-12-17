@@ -79,7 +79,7 @@ export function read(i: Item, raw: Answer): { v?: Answer; error?: string } {
   return { v }
 }
 export const range = (i: Item): [number, number] => (i.type === 'nps' ? [0, 10] : i.type === 'rating' ? [1, i.max ?? 5] : i.type === 'slider' ? [i.min ?? 0, i.max ?? 100] : [i.min ?? 1, i.max ?? 5])
-export const say = (v: Answer): string => (empty(v) ? '' : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? x.name : x)).join(', ') : typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${Array.isArray(x) ? x.join(', ') : x}`).join('; ') : String(v))
+export const say = (v: Answer): string => (empty(v) ? '' : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? x.url ?? x.name : x)).join(', ') : typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${Array.isArray(x) ? x.join(', ') : x}`).join('; ') : String(v))
 
 export type Mark = { got: number; of: number; right: boolean | null }
 /** Marks a quiz. Questions without an answer key wait for a person to give the points. */

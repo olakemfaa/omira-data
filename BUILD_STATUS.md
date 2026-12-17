@@ -85,3 +85,6 @@ llama-server and whisper-server come from icL Scribe's tools. Models are in `OMI
 The NY, SC and VA sheets then lost 1,070 homes-only and specialty cleaners (backup before-cleaning-ny-sc-va-2026-12-16.db), leaving 73,203 businesses. The payment archive was compared again with MIRODATA: all 1,420 Nigerian payments match. MIRODATA has 87 unused payment numbers across US and Nigerian payments, probably deleted entries.
 
 Ola then approved removing 776 franchises and doubtful names from NY, SC and VA too (backup before-removing-doubtful-2026-12-16.db), leaving 72,427 businesses in 49 sheets.
+
+## Virtual assistant applicants (December 16, 2026)
+The Google application form was rebuilt as the form `virtual-assistant` and its 2,438 applications (about 2,171 people) were imported from the form's CSV, with ratings and interview results from the linked Google Sheet. New applicant fields: interviewed before, application rating out of 10, reason, rated by, rated on, first contacted, times applied. CVs, ID pictures and face pictures are links to Google Drive, not copies. The Google form does not feed the app: later applications need another import. Backup: before-va-applicants-2026-12-16.db.
