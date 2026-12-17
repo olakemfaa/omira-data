@@ -79,3 +79,5 @@ llama-server and whisper-server come from icL Scribe's tools. Models are in `OMI
 - Profiles: `staff.photo` (kept the same as the account picture), `staff.agreement_id`, `emergency_relation`. Routes are in `accounts.ts`. `todo` in the session asks people for what is missing.
 - Addresses: `homeProblem()` in `geo.ts` checks state, town (from the all-the-cities list), street text, and a pin within 60 km of the town. `placeHome()` in `crud.ts` applies it to every way of saving staff. No address is sent to an address service. It proves the pin is in the right area, not that the house number is true.
 - Searches can be slowed by a website that never answers; `within()` in `finder-worker.ts` gives up on it.
+
+**Cleaning sheets, December 16, 2026:** 14 new Eastern-state sheets (8,987 businesses) are live, so there are 49 sheets and 74,273 businesses. They passed a homes-only website check and name rules, done by a one-time script, not by the app itself. The scraper now also recognises more national cleaning franchises, such as Vanguard Cleaning, Jani King and System4. Not checked by phone.
