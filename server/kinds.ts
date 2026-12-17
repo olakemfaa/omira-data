@@ -1,5 +1,6 @@
 // The types of business the lead scraper knows, and how it reads a request written in plain words.
 import { createRequire } from 'node:module'
+import { US_STATES as STATES } from '../shared/schema.ts'
 const need = createRequire(import.meta.url), zips = need('zipcodes')
 
 /** name: words in a business name. cats: types in the open map directory. fsq: types in the second directory. codes: official industry codes. */
@@ -85,7 +86,7 @@ export const BIG = "1-?800-?radiator|jan-?pro|coverall|vanguard clean(ing)?|anag
 
 /** Some big names are also everyday words, so they only count for their own kind of business. */
 export const bigFor = (kinds: { industry: string }[]) => BIG + (kinds.some((k) => /Insurance|Real estate/.test(k.industry)) ? '|allstate|progressive|nationwide|century 21' : '')
-export const STATES: Record<string, string> = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' }
+export { US_STATES as STATES } from '../shared/schema.ts'
 type Box = [number, number, number, number]
 let places: Map<string, { lat: number[]; lon: number[]; zip3: Set<string>; towns: Map<string, [number, number]> }> | null = null
 function usa() { if (places) return places; places = new Map(); for (const z of Object.values(zips.codes) as any[]) { if (!STATES[z.state] || !z.latitude) continue; let p = places.get(z.state); if (!p) places.set(z.state, (p = { lat: [], lon: [], zip3: new Set(), towns: new Map() })); p.lat.push(z.latitude); p.lon.push(z.longitude); p.zip3.add(String(z.zip).padStart(5, '0').slice(0, 3)); const t = String(z.city).toLowerCase(); if (!p.towns.has(t)) p.towns.set(t, [z.latitude, z.longitude]) } return places }

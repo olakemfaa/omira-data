@@ -123,3 +123,6 @@ Hiring > Interviews (`/r/interviews`), an Interviews tab on every application, a
 - The password is used once and not saved. The sign-in is kept sealed and ends after two weeks, as everywhere in Mailstream.
 - It has its own background line, survives a restart, and picks up a cut-off upload without making a second list.
 - Tested twice end to end against the same Mailstream version that is online, on throwaway copies with made-up businesses, the largest sheet 15,258 rows. The first real sync, the same day, sent 21 sheets with 41,874 businesses in 10 minutes and skipped 30: 41,689 new leads, 183 it already had, 2 left out.
+
+## Duplicate warning and new sheet steps (December 17, 2026)
+The lead scraper warns while you type, and asks before it starts, when a sheet with businesses already covers that type and state. The server checks it too, for Run again as well (`sheetsFor` in `server/labels.ts`, error `have_sheet`, `sure: true` to go ahead). Types are matched by meaning, so Doctor Offices counts as Medical offices. New data sheet now starts with a list of states, then the sheets that state has, then Add a new sheet.
