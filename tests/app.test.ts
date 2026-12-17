@@ -471,3 +471,15 @@ integration('app workshop: ChatGPT works on a copy, protected files are put back
     await assert.rejects(go('LIMIT'), /reached its limit/); const c = new AbortController(); setTimeout(() => c.abort(), 700); await assert.rejects(go('SLOW', c.signal), /You stopped/); ok(await req(boss, 'PUT', '/api/app/coder', { on: false })); const w = ok(await req(boss, 'GET', '/api/app/workshop')); assert.equal(w.chat.ready, false); assert.notEqual(w.engine, 'ChatGPT'); assert.equal((await req(setter, 'PUT', '/api/app/coder', { on: true })).s, 403)
   } finally { delete process.env.CODEX_EXE; delete process.env.OMIRA_SECRET_TEST; saveSetting('workshop_chatgpt', true); await coderState(true) }
 })
+
+test('different spellings of the same answer are counted together', async () => {
+  const { birthOf, heard, mailHost, readerOf, yearsOf, whereIs } = await import('../server/same.ts'), read = (label: string, v: string) => readerOf({ id: 'q', type: 'text', label } as any)!.read(v)
+  for (const v of ['Port Harcourt', 'portharcourt', 'PH', 'P.H', 'ph city', 'Porthacourt', 'Port-Harcourt, Rivers state', "River's State", 'rivers']) assert.equal(read('Which state do you live in?', v), 'Rivers', v)
+  for (const v of ['ABJ', 'Abuja', 'FCT', 'f.c.t', 'Abuha', 'Federal Capital Territory (FCT)', 'fct-abuja.', 'Kubwa']) assert.equal(read('Which state do you live in?', v), 'FCT Abuja', v)
+  for (const [v, s] of [['Cross Rivers', 'Cross River'], ['Niger State', 'Niger'], ['Ibadan', 'Oyo'], ['Obio imo street off Aka rd Uyo, Akwa Ibom', 'Akwa Ibom'], ['Lagos State but currently in Ibadan', 'Oyo'], ['Nigeria', 'Not clear'], ['Accra', 'Outside Nigeria'], ['Select one', 'Not clear']]) assert.equal(read('Which state do you live in?', v!), s, v)
+  assert.equal(whereIs('phc').town, 'Port Harcourt')
+  for (const [v, n] of [['2years', 2], ['two years', 2], ['3+', 3], ['0-1', 0.5], ['6 months', 0.5], ['none', 0], ['I have a three years experience', 3], ['less than a year', 0.5], ['10yrs', 10], ['I am a fast learner', null]] as const) assert.equal(yearsOf(v), n, v)
+  for (const [v, s] of [['Immidiately', 'Right away'], ['ASAP', 'Right away'], ['1 week notice', 'Within a week'], ['2weeks', 'In 2 to 3 weeks'], ['next month', 'In a month or later'], ['01/07/2026', 'Gave a date']]) assert.equal(read('How soon can you start?', v!), s, v)
+  assert.equal(heard("What'sapp group"), 'WhatsApp'); assert.equal(heard('x (formerly twitter)'), 'Twitter or X'); assert.equal(mailHost('a@gamil.com'), 'gmail.com'); assert.equal(mailHost('a@mail.com'), 'mail.com')
+  const T = '2026-12-17'; assert.equal(birthOf('1995-03-02', T), '1995-03-02'); assert.equal(birthOf('0095-03-02', T), '1995-03-02'); assert.equal(birthOf('0002-12-20', T), '2002-12-20'); for (const v of ['2026-03-02', '2023-09-13', '2014-10-08', '0200-04-04', '']) assert.equal(birthOf(v, T), null, v)
+})

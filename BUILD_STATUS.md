@@ -91,3 +91,10 @@ The Google application form was rebuilt as the form `virtual-assistant` and its 
 
 ## Public form link (December 16, 2026)
 `server/door.ts` is a forms-only door on port 4781. The Share window of a form turns on a free temporary Cloudflare address that leads to that door, so visitors can open and send forms and reach nothing else. Off until an admin turns it on. The address changes when the computer restarts. A lasting address needs a Cloudflare account and a domain. Turned on and tested over the internet on December 16, 2026 with Ola's approval. Form pages use the Nigerian team theme (black, green buttons and highlights, small flag), not a solid green header.
+
+## Form statistics (December 17, 2026)
+
+- `server/same.ts` puts different spellings of one answer together: places (PH, ABJ, FCT), years of experience, start date, reference relationship, how they heard, Telegram, email typos. Anything unreadable is counted as "Not clear", never guessed. Charts, answer filters and new applications all use it.
+- Impossible birthdays are shown as "Date cannot be right" and left out of the ages. "95" typed as a year is read as 1995.
+- "Count each person once" removes repeat applications (same email or phone).
+- The setter hub test fails between midnight and 4am only, because it clocks someone in four hours ago.

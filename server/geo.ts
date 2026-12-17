@@ -18,6 +18,7 @@ let towns: Town[] | null = null
 const ngTowns = () => (towns ??= (need('all-the-cities') as any[]).filter((c) => c.country === 'NG' && NG_CODE[c.adminCode]).map((c) => ({ name: String(c.name), state: NG_CODE[c.adminCode]!, lat: c.loc.coordinates[1], lon: c.loc.coordinates[0], pop: c.population ?? 0 })).sort((a, b) => b.pop - a.pop))
 const flat = (v: any) => String(v ?? '').normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase()
 export const ngState = (v: any) => { const s = flat(v).replace(/state$/, ''); return NG_STATES.find((x) => flat(x) === s) ?? (/^(abuja|fct|federalcapitalterritory)$/.test(s) ? 'FCT Abuja' : null) }
+export const townList = () => ngTowns()
 export const townsIn = (state: any) => { const s = ngState(state), seen = new Set<string>(); return ngTowns().filter((t) => t.state === s && !seen.has(flat(t.name)) && seen.add(flat(t.name))).map(({ name, lat, lon }) => ({ name, lat, lon })).sort((a, b) => a.name.localeCompare(b.name)) }
 const km = (a: Spot, b: Spot) => { const r = Math.PI / 180, x = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lon - a.lon) * r) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)) }
 /** Says what is wrong with a home address in Nigeria, or nothing when it can be found on the map. */
