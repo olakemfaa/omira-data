@@ -113,3 +113,10 @@ Hiring > Interviews (`/r/interviews`), an Interviews tab on every application, a
 - Recordings are NOT in the daily backups (size). Scores, transcripts and summaries are.
 - Proven only with one made-up interview in two computer voices. Not proven: real Nigerian accents, noisy calls, an hour-long file, three or more people.
 - Known: the test "setter hub" fails if run between midnight and 4am.
+
+## Linux server with Coolify (December 17, 2026)
+`Dockerfile`, `docker-compose.yml`, `scripts/docker-start.sh` and `DEPLOY-COOLIFY.md`. Ubuntu 24.04, Node 24 from nodejs.org, runs as user `omira` (uid 10001) with all records in the `/data` volume (`OMIRA_DATA=/data`).
+- The Brain uses Claude only on the server. No llama-server, Qwen or Nomic: `LLAMA_SERVER` and `EMBED_MODEL` are unset, so meaning search falls back to words.
+- Whisper is built from source (v1.9.6, `GGML_NATIVE=ON`, so the image is built on the VPS). `ggml-small-q8_0.bin` downloads into `/data/models` at the first start. PyAV and NumPy are in `/opt/audio`. Speaker separation is off: there are no sherpa models.
+- `server/main.ts` now honours `TRUST_PROXY=1` (trusts loopback and private addresses), so visitor IPs and sign-in limits see the real visitor behind Coolify's proxy, not the proxy.
+- Checked in Docker: the image builds; `/api/session` answers; another host gets 421; a request through a private-address hop records the visitor's IP; `npm run typecheck` and `npm test` (57 tests) pass on Linux. Not checked: the model download (blocked in the build sandbox), a real transcription, and a deployment on the VPS itself.

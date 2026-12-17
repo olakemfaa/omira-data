@@ -1,0 +1,75 @@
+# OMIRA DATA on the Hostinger VPS with Coolify
+
+The app runs in one Docker container. Records, files, keys and backups live in the `omira-data` volume (mounted at `/data`), so redeploying never touches them.
+
+- **The Brain uses Claude.** The free Qwen model is not installed on the server.
+- **Call recordings** are turned into words by the Whisper speech engine in the container. Claude cannot listen to audio. Its model (about 260 MB) downloads by itself the first time the app starts.
+- **Meaning search** (the Nomic model) is not installed. The Brain finds notes by their words instead.
+
+## 1. Point a domain at the server
+At your domain provider, add an **A record**, for example `app`, pointing to `179.236.248.191`. Wait until it resolves.
+
+## 2. Create the app in Coolify
+1. **Projects**, open your project, then **+ New**, then **Public Repository**.
+2. Repository URL `https://github.com/olakemfaa/omira-data`. Branch `main`, or `claude/coolify-deploy` until that branch is merged.
+3. **Build Pack: Docker Compose**, then **Continue**.
+4. On the `omira` service, set **Domains** to `https://app.yourdomain.com:4780`. The `:4780` tells Coolify which port inside the container to send visitors to. Visitors still use plain `https://app.yourdomain.com`.
+5. Under **Environment Variables**:
+
+| Name | Value |
+|---|---|
+| `PUBLIC_URL` | `https://app.yourdomain.com` (exactly the address people use, no `:4780`) |
+| `SETUP_CODE` | A long random code. Only needed if you start with an empty app: it is asked for when the main admin account is made. |
+| `REPORT_TIMEZONE` | `America/New_York`, or your own zone |
+| `SPEECH_MODEL` | `on`, or `off` if call recordings will never be transcribed |
+
+6. **Deploy.** The first build compiles the speech engine and takes about 5 to 15 minutes on this VPS. Later builds reuse it.
+
+The app refuses any address other than `PUBLIC_URL`, so the domain and `PUBLIC_URL` must match.
+
+## 3. Move your records from the laptop
+Only one copy may be in use at a time. Pick a quiet moment and tell the team.
+
+**On the laptop** (Command Prompt):
+```
+powershell -File "%USERPROFILE%\OMIRA DATA\scripts\stop.ps1"
+tar -czf "%USERPROFILE%\Desktop\omira-move.tgz" -C "%USERPROFILE%\OMIRA DATA Files" storage secret.key .env
+scp "%USERPROFILE%\Desktop\omira-move.tgz" root@179.236.248.191:/root/
+```
+Use the path of the source folder (the one that holds `scripts\stop.ps1`) if it differs. `secret.key` is essential: without it, saved keys such as Zoom cannot be opened. Leave `.env` out of the command if the file does not exist.
+
+**On the server** (SSH, or the Terminal in Coolify for the server):
+```
+docker volume ls | grep omira-data
+docker ps -a --format '{{.Names}}' | grep omira
+```
+Then, with those two names:
+```
+docker stop CONTAINER
+docker run --rm -v VOLUME:/data -v /root:/in ubuntu:24.04 sh -c "tar -xzf /in/omira-move.tgz -C /data && chown -R 10001:10001 /data"
+docker start CONTAINER
+```
+Open `https://app.yourdomain.com` and sign in with your usual account. Settings from the laptop's `.env` are read too, but the Coolify variables win.
+
+**Starting empty instead:** skip this step. The first visit asks for the main admin account and the `SETUP_CODE`.
+
+## 4. After the move
+- **Admin, Connections, Claude:** paste the key from platform.claude.com and set the monthly limit.
+- **Zoom:** approve `https://app.yourdomain.com` for Smart Embed in the Zoom app settings. The event address is `https://app.yourdomain.com/hooks/zoom`.
+- **Notifications on iPhone:** they work now that the address is https. Each person opens the site in Safari and chooses Add to Home Screen.
+- **Public forms:** links now use the fixed address. The temporary Cloudflare link is not needed and does not run on the server.
+- **Backups:** the app still makes one a day in `/data/backups`, on the same disk. Also keep Hostinger's weekly VPS backups on, and now and then download a copy.
+
+## Not on the server
+These belong to the Windows laptop and stay off:
+- App workshop (ChatGPT's Codex app)
+- the desktop updater and shortcuts
+- the Cloudflare link
+- the OneDrive second backup
+
+## Updating
+Push the change to the branch Coolify follows, then press **Redeploy**. Because the repository is added as public, Coolify does not hear about pushes by itself. For automatic deploys, connect it through Coolify's GitHub App.
+
+## Checks
+- `/api/session` is the health check. Coolify shows the container as healthy once it answers.
+- Logs: Coolify, the app, **Logs**. Model download progress is in `/data/logs/models.log`.

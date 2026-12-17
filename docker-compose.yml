@@ -1,0 +1,18 @@
+# For Coolify: New Resource > Public/Private Repository > Build Pack "Docker Compose".
+# Set the domain on the "omira" service as https://your-domain:4780 and fill in the variables below in Coolify.
+services:
+  omira:
+    build: .
+    restart: unless-stopped
+    environment:
+      - PUBLIC_URL=${PUBLIC_URL}
+      - SETUP_CODE=${SETUP_CODE}
+      - REPORT_TIMEZONE=${REPORT_TIMEZONE:-America/New_York}
+      - SPEECH_MODEL=${SPEECH_MODEL:-on}
+    volumes:
+      - omira-data:/data
+    expose:
+      - "4780"
+
+volumes:
+  omira-data:

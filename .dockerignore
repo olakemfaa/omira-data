@@ -1,0 +1,14 @@
+.git
+node_modules
+web/dist
+dist
+*.db
+*.db-*
+*.log
+.env*
+storage
+backups
+imports
+models
+logs
+online.json
