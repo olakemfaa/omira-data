@@ -202,6 +202,8 @@ dialog { border: 0; padding: 0; background: var(--raised); color: var(--ink); bo
 .signin-quote { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line) } .signin-quote blockquote { font-size: 16px; font-weight: 600 }
 @media (max-width: 900px) { .gate .wordmark.mini { display: flex } }
 
+/* Money that is fine is green, money still waiting is yellow, money that is late is red. */
+.money { color: var(--good); font-weight: 600 } .money-warn { color: var(--warn); font-weight: 600 } .money-bad { color: var(--bad); font-weight: 600 }
 /* The team directory: one card for each person. */
 .people-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) }
 .person-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 12px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); cursor: pointer; min-width: 0; overflow-wrap: anywhere }
