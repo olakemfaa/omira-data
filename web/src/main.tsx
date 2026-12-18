@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './app.css'
 import { byKey } from '../../shared/schema.ts'
 import { api, can, deviceInfo, go, isAdmin, isOwner, ngPage, paint, teamLook, refresh, report, useApp, usePath } from './lib.ts'
-import { Button, Empty, Toasts, Wait } from './ui.tsx'
+import { Button, Empty, Pulse, Toasts } from './ui.tsx'
 import { Finish, Link, Request, SetUp, SignIn } from './gate.tsx'
 import { Shell } from './shell.tsx'
 import { InterviewsHead } from './interviews.tsx'
@@ -61,15 +61,15 @@ function App() {
   const path = usePath(), s = useApp((x) => x.session), failed = useApp((x) => x.failed); useApp((x) => x.version)
   const form = path === '/apply' ? 'apply' : /^\/f\/([^/]+)/.exec(path)?.[1], [, kind, token] = /^\/(invite|reset)\/([^/]+)/.exec(path) ?? []
   useEffect(() => { if (!token) teamLook((!!s?.user || /^\/(f\/|apply)/.test(path)) && ngPage(path)) }, [path, token, !!s?.user]); const [later, setLater] = useState(() => sessionStorage.getItem('later') === '1')
-  if (!s) return failed ? <div className="page"><Empty title="OMIRA DATA cannot be reached" text={failed}><Button kind="main" onClick={() => void refresh()}>Try again</Button></Empty></div> : <div className="page"><Wait n={3} /></div>
+  if (!s) return failed ? <div className="page"><Empty title="OMIRA DATA cannot be reached" text={failed}><Button kind="main" onClick={() => void refresh()}>Try again</Button></Empty></div> : <Pulse full />
   let body: ReactNode
   if (form) body = <PublicForm key={form} slug={form} />
   else if (kind && token) body = <Link kind={kind as any} token={token} />
   else if (s.site.setup) body = <SetUp />
   else if (!s.user) body = path === '/request' && s.site.requests ? <Request /> : <SignIn />
   else if (s.user.todo?.length && !later) body = <Finish onLater={() => { sessionStorage.setItem('later', '1'); setLater(true) }} />
-  else body = <Shell brain={<Conversation />}><Safe at={path}><Suspense fallback={<div className="page"><Wait n={3} /></div>}><Page path={path} /></Suspense></Safe></Shell>
-  return <><Visit path={path} /><Safe at={path}><Suspense fallback={<div className="page"><Wait n={3} /></div>}>{body}</Suspense></Safe><Toasts /></>
+  else body = <Shell brain={<Conversation />}><Safe at={path}><Suspense fallback={<Pulse full />}><Page path={path} /></Suspense></Safe></Shell>
+  return <><Visit path={path} /><Safe at={path}><Suspense fallback={<Pulse full />}>{body}</Suspense></Safe><Toasts /></>
 }
 watchInstall(); paint(); void refresh(); createRoot(document.getElementById('root')!).render(<App />)
 if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) go(e.data.go) }) }

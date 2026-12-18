@@ -394,3 +394,48 @@ h1, h2, h3 { letter-spacing: -.005em } h1 { font-size: 34px; line-height: 1.15 }
   .phonebar svg { width: 20px; height: 20px } .phonebar .dot { top: 4px; left: calc(50% + 6px) }
   .page { padding-bottom: calc(106px + env(safe-area-inset-bottom)) } .more-sheet { bottom: calc(92px + env(safe-area-inset-bottom)) } .toasts, .dock, .dock.open { bottom: calc(98px + env(safe-area-inset-bottom)) }
 }
+
+/* ---------- loading: the Omira "O" beats like a heart ---------- */
+.pulse { display: grid; place-items: center; gap: 14px; padding: 56px 20px; min-height: 240px; align-content: center } .pulse.full { min-height: 70dvh }
+.pulse-o { position: relative; display: grid; place-items: center; width: 76px; height: 76px } .pulse-o img { position: relative; width: 58px; height: 58px; animation: heartbeat 1.2s ease-in-out infinite; filter: drop-shadow(0 6px 16px rgb(225 6 6 / .35)) }
+.pulse-o i { position: absolute; inset: 6px; border-radius: 50%; border: 2px solid var(--brand); opacity: 0; animation: ripple 1.2s ease-out infinite } .pulse-o i + i { animation-delay: .3s }
+.pulse-say { font-size: 13px; color: var(--faint); letter-spacing: .12em; text-transform: uppercase; font-weight: 600; animation: breathe 1.2s ease-in-out infinite }
+@keyframes heartbeat { 0%, 70%, 100% { transform: scale(1) } 14% { transform: scale(1.16) } 28% { transform: scale(1) } 42% { transform: scale(1.1) } }
+@keyframes ripple { 0% { transform: scale(.85); opacity: .7 } 100% { transform: scale(1.7); opacity: 0 } }
+
+/* ---------- motion: pages slide in, cards rise one after another, charts draw themselves ---------- */
+@keyframes pageIn { from { opacity: 0; transform: translateY(10px) } }
+@keyframes cardIn { from { opacity: 0; transform: translateY(14px) scale(.985) } }
+@keyframes drawLine { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+@keyframes fadeIn { from { opacity: 0 } }
+@keyframes growUp { from { transform: scaleY(0) } }
+@keyframes growSide { from { transform: scaleX(0) } }
+main > .page, main > .page-tabs, main > .crumb { animation: pageIn .38s var(--ease) backwards }
+.hero, .goal, .fig, .dash-cards > div, .stack > .card, .activity, .cols > * > .card, .more-tile, .person-card, .board .lane { animation: cardIn .5s var(--ease) backwards }
+.goal { animation-delay: .06s }
+.figures > :nth-child(1) { animation-delay: .08s } .figures > :nth-child(2) { animation-delay: .12s } .figures > :nth-child(3) { animation-delay: .16s } .figures > :nth-child(4) { animation-delay: .2s } .figures > :nth-child(5) { animation-delay: .24s } .figures > :nth-child(6) { animation-delay: .28s } .figures > :nth-child(7) { animation-delay: .32s }
+.dash-cards > :nth-child(1) { animation-delay: .1s } .dash-cards > :nth-child(2) { animation-delay: .15s } .dash-cards > :nth-child(3) { animation-delay: .2s } .dash-cards > :nth-child(4) { animation-delay: .25s } .dash-cards > :nth-child(5) { animation-delay: .3s } .dash-cards > :nth-child(6) { animation-delay: .35s } .dash-cards > :nth-child(n+7) { animation-delay: .4s }
+.more-grid > :nth-child(2) { animation-delay: .03s } .more-grid > :nth-child(3) { animation-delay: .06s } .more-grid > :nth-child(n+4) { animation-delay: .09s }
+.chart .ln { stroke-dasharray: 1; animation: drawLine 1.1s cubic-bezier(.4, 0, .2, 1) both } .chart .ar { animation: fadeIn 1s .35s ease both } .chart .col { transform-box: fill-box; transform-origin: bottom; animation: growUp .7s var(--ease) both }
+.bars .track i, .bar i { animation: growSide .9s var(--ease) both } .chart circle { animation: fadeIn .2s ease both }
+@media (hover: hover) { .fig, .dash-cards .card, .goal, .act-sum, .more-tile { transition: transform .2s var(--ease), box-shadow .2s } a.fig:hover, .dash-cards .card:hover, a.goal:hover { transform: translateY(-3px) } }
+
+/* ---------- feels like an app: no stray selection, no page bounce, firm presses ---------- */
+html, body { overscroll-behavior: none } body { -webkit-tap-highlight-color: transparent; touch-action: manipulation }
+.rail, .top, .phonebar, .more-sheet, .crumb, .tabs, .seg, .btn, .icon, .fig > span, .card > header, .chip, .tag, .pulse { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+img, svg { -webkit-user-drag: none } .rail nav, main, .more-sheet { overscroll-behavior: contain }
+.btn, .icon, .chip, .phonebar a, .phonebar button, .rail-link, .rail-group > button, .more-tile, .more-foot button, .seg button, .tabs a { transition: transform .12s var(--ease), background-color .15s, color .15s, box-shadow .15s }
+.btn:active:not(:disabled), .icon:active:not(:disabled), .chip:active, .phonebar a:active, .phonebar button:active, .rail-link:active, .rail-group > button:active, .more-tile:active, .more-foot button:active, a.fig:active { transform: scale(.96) }
+@media (display-mode: standalone) { body { -webkit-user-select: none; user-select: none } input, textarea, [contenteditable], .said, .words, td, .facts dd, .pre, .cells dd, .said-it, .me-said { -webkit-user-select: text; user-select: text } }
+:root[data-theme='dark'] ::-webkit-scrollbar { width: 10px; height: 10px } :root[data-theme='dark'] ::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 10px; border: 3px solid transparent; background-clip: padding-box } :root[data-theme='dark'] ::-webkit-scrollbar-track { background: transparent }
+
+/* the menu: the section holding the open page is marked even while it is closed */
+.rail-group > button[data-here]:not([aria-expanded='true']) { box-shadow: inset 3px 0 0 var(--brand) } .rail-group > button[data-here] > svg:first-child { color: var(--brand-text) }
+.rail-group > button[aria-expanded='true'] ~ .rail-link { animation: fadeIn .25s ease both }
+
+/* the activity chart */
+.activity > header { margin-bottom: 14px } .act-sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px }
+.act-sum { display: grid; gap: 2px; padding: 12px 14px; border-radius: 14px; background: var(--sunk); text-decoration: none } .act-sum span { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 13.5px } .act-sum i { width: 10px; height: 10px; border-radius: 3px } .act-sum b { font: 700 26px/1.2 var(--head) } .act-sum small { font-size: 12.5px; color: var(--faint) } a.act-sum:hover { transform: translateY(-2px) }
+.see-all { margin-top: 2px } 
+@media (max-width: 900px) { .act-sums { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px } .act-sum { padding: 9px 10px; border-radius: 12px } .act-sum b { font-size: 20px } .act-sum span { font-size: 11.5px } .act-sum small { display: none } .hero > p:not(.when) { display: none } }
+@media (prefers-reduced-motion: reduce) { .pulse-o img, .pulse-o i, .pulse-say { animation: none } .pulse-o i { display: none } }
