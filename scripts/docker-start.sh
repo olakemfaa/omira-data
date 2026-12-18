@@ -4,6 +4,8 @@
 # transcripts start working when the download finishes. SPEECH_MODEL=off skips it.
 set -eu
 mkdir -p /data/models /data/logs
+# Records moved from Windows arrive writable by everyone. Only this app's user may change them.
+chmod -R go-w /data 2>/dev/null || true
 
 fetch() { # url, file
   [ -s "$2" ] && return 0

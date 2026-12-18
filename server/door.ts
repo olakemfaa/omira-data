@@ -44,6 +44,7 @@ const ours = (pid: number | null) => new Promise<boolean>((done) => { if (!pid) 
 let busy: Promise<Link> | null = null
 export async function linkOn(): Promise<Link> {
   return (busy ??= (async () => {
+    if (config.publicUrl) throw new AppError(409, 'tunnel', `Forms already use ${config.publicUrl}. No temporary link is needed.`)
     const was = formsLink(); if (was.url && (await ours(was.pid))) return was
     const exe = tool(); if (!exe) throw new AppError(503, 'tunnel', 'The program that makes the link is missing. Ask Claude to put cloudflared.exe back.')
     openDoor(); const log = join(config.home, 'logs/forms-link.log'); rmSync(log, { force: true })
@@ -55,4 +56,4 @@ export async function linkOn(): Promise<Link> {
 }
 export async function linkOff() { const l = formsLink(); if (await ours(l.pid)) try { process.kill(l.pid!) } catch { /* It had already stopped. */ } saveSetting('forms_link', OFF); return OFF }
 /** Brings the link back after the computer was off. The free address is a new one each time, so the admins are told. */
-export async function keepLink() { const l = formsLink(); if (!l.on || (await ours(l.pid))) return; const n = await linkOn(); if (n.url !== l.url) notify(all("SELECT id FROM users WHERE role IN ('owner','admin') AND status='active'").map((u) => u.id), { title: 'Your form link changed', body: 'The old link stopped when the computer was off. Open the form and copy the new one.', link: '/forms', kind: 'people' }) }
+export async function keepLink() { const l = formsLink(); if (config.publicUrl) { if (l.on) saveSetting('forms_link', OFF); return } if (!l.on || (await ours(l.pid))) return; const n = await linkOn(); if (n.url !== l.url) notify(all("SELECT id FROM users WHERE role IN ('owner','admin') AND status='active'").map((u) => u.id), { title: 'Your form link changed', body: 'The old link stopped when the computer was off. Open the form and copy the new one.', link: '/forms', kind: 'people' }) }
