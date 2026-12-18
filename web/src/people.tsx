@@ -1,6 +1,6 @@
 // The Nigerian team in one place: everybody's picture and how to reach them, and, for the people allowed, each person's salary and level.
 import { useState } from 'react'
-import { Mail, MessageCircle, Phone } from 'lucide-react'
+import { Cake, Mail, MessageCircle, Phone } from 'lucide-react'
 import { TIERS } from '../../shared/schema.ts'
 import { api, can, day, go, isAdmin, ngn, num, stale, usd, useAct, useGet } from './lib.ts'
 import { Avatar, Badge, Button, Card, Dialog, Empty, Field, Figures, Load, Pick, Tag, Text } from './ui.tsx'
@@ -39,6 +39,24 @@ function EditPay({ row, rate, onClose, done }: { row: any; rate?: number; onClos
       {admin && <Field label="Level" help="Executives see everybody's salary and home address. Commanders see the salaries of agents. Agents see their own.">{(id) => <Pick id={id} any="Not set" value={tier} options={TIERS} onChange={setTier} />}</Field>}
     </div>
   </Dialog>
+}
+
+/** Today's birthdays on the team, with their picture, for everybody: the person sees a message for them, the rest are asked to wish them well. */
+export function Birthdays() {
+  const d = useGet<any>('/api/birthdays', 900), x = d.data; if (!x?.today?.length && !x?.soon?.length) return null
+  const when = (n: number) => (n === 1 ? 'tomorrow' : new Date(Date.now() + n * 864e5).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Africa/Lagos' }))
+  return <section className="bday-wrap" aria-label="Birthdays">
+    {x.today.map((p: any) => <div key={p.id} className="bday" role="status">
+      <Avatar size="big" name={p.name} src={p.photo} />
+      <div className="grow" style={{ minWidth: 0 }}>
+        <h2 className="bday-title">{p.me ? `Happy birthday, ${p.first}!` : `Today is ${p.name}'s birthday!`}</h2>
+        <p>{p.me ? 'The whole Omira team is celebrating you today. Have a wonderful day.' : `Everybody, wish ${p.first} a happy birthday today.${p.job_title ? ` ${p.first} is our ${String(p.job_title).toLowerCase()}.` : ''}`}</p>
+        {!p.me && <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>{p.whatsapp && <a className="btn small main" href={`${wa(p.whatsapp)}?text=${encodeURIComponent(`Happy birthday ${p.first}! Wishing you a wonderful year. From the Omira team`)}`} target="_blank" rel="noreferrer"><MessageCircle size={15} aria-hidden />Wish {p.first} on WhatsApp</a>}{p.user_id && can('chat', 1) && <Button size="small" onClick={() => go('/chat')}>Say it in the team chat</Button>}</div>}
+      </div>
+      <Cake className="bday-icon" size={44} strokeWidth={1.6} aria-hidden />
+    </div>)}
+    {x.soon.length > 0 && <p className="soft bday-soon"><Cake size={15} aria-hidden /> Coming up: {x.soon.map((p: any) => `${p.first} ${when(p.in)}`).join(', ')}.</p>}
+  </section>
 }
 
 /** A job title from the list, or "Add new role", which keeps the new one for next time. */

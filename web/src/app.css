@@ -208,3 +208,7 @@ dialog { border: 0; padding: 0; background: var(--raised); color: var(--ink); bo
 .people-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) }
 .person-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 12px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); cursor: pointer; min-width: 0; overflow-wrap: anywhere }
 .person-card:hover { background: var(--hover) } .person-card:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px }
+
+/* A teammate's birthday: their picture, a cake and a warm message, on everybody's home screen. */
+.bday-wrap { display: grid; gap: 10px } .bday { display: flex; align-items: center; gap: 18px; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--line); background: linear-gradient(120deg, var(--warn-bg), var(--good-bg)) } .bday .av.big { width: 72px; height: 72px; flex: none } .bday-title { font: 700 21px var(--head); margin: 0 0 4px; overflow-wrap: break-word } .bday-icon { color: var(--warn); flex: none } .bday-soon { display: flex; align-items: center; gap: 6px; margin: 0 }
+@media (max-width: 600px) { .bday { flex-wrap: wrap } .bday-icon { display: none } }

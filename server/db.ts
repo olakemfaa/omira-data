@@ -74,7 +74,7 @@ export function database() {
   if (db) return db
   const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;')
   d.exec('BEGIN IMMEDIATE'); try {
-    d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city', 'emergency_name', 'emergency_phone', 'emergency_relation', 'address', 'state', 'lat', 'lon']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
+    d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city', 'emergency_name', 'emergency_phone', 'emergency_relation', 'address', 'state', 'lat', 'lon', 'birthday', 'whatsapp', 'telegram', 'emergency2_name', 'emergency2_phone', 'emergency2_relation']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
     try { d.exec("UPDATE staff SET kind='Omira office staff' WHERE kind='Office staff'"); d.exec("UPDATE tokens SET kind_of='Omira office staff' WHERE kind_of='Office staff'") } catch { /* a table not made yet */ }
     for (const [t, l] of Object.entries(LATER)) { const have = new Set(d.prepare(`PRAGMA table_info(${t})`).all().map((c: any) => c.name)); for (const c of l) if (!have.has(c.split(' ')[0]!)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`) }
     d.exec('CREATE INDEX IF NOT EXISTS clock_user ON clock(user_id, started_at)')
