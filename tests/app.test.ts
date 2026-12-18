@@ -16,6 +16,13 @@ const integration = process.env.OMIRA_WORKSHOP_CHECK === '1' && process.permissi
 const zoomCalls: string[] = []; const zoom = createServer((q, r) => { zoomCalls.push(`${q.method} ${q.url}`); const send = (o: any, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)) }; if (q.url!.startsWith('/oauth/token')) return q.headers.authorization === 'Basic ' + Buffer.from('client-1:secret-1').toString('base64') ? send({ access_token: 'tok', expires_in: 3600 }) : send({ reason: 'Invalid client_id or client_secret' }, 400); if (q.headers.authorization !== 'Bearer tok' && q.headers.authorization !== 'Bearer hooktok') return send({ message: 'Invalid access token' }, 401); if (q.url!.startsWith('/v2/phone/recordings')) return send({ recordings: [{ id: 'r9', call_id: 'zc-9', caller_number: '+12015550000', callee_number: '+12015550142', direction: 'outbound', duration: 61, date_time: new Date().toISOString(), download_url: `${base}/dl/9.mp3`, owner: { id: 'zu1' } }] }); if (q.url!.startsWith('/v2/accounts/me/recordings')) return send({ meetings: [] }); if (q.url!.startsWith('/dl/')) { r.writeHead(200); return r.end(Buffer.from('not really sound')) } send({}, 404) })
 await new Promise<void>((ok) => zoom.listen(0, '127.0.0.1', ok)); const base = `http://127.0.0.1:${(zoom.address() as any).port}`; process.env.ZOOM_API = base + '/v2'; process.env.ZOOM_AUTH = base + '/oauth/token'
 
+// A stand-in for RingCentral: sign-in with a JWT, the company call log, users, and one recording.
+const rcSeen: string[] = []; const rcAudio = Buffer.alloc(32000, 9); const rc = createServer((q, r) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => { rcSeen.push(`${q.method} ${q.url}`); const send = (o: any, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)) }, u = new URL(q.url!, 'http://x'); if (u.pathname === '/restapi/oauth/token') return /assertion=good-jwt/.test(b) && q.headers.authorization === 'Basic ' + Buffer.from('rc-client:rc-secret').toString('base64') ? send({ access_token: 'rc-tok', expires_in: 3600 }) : send({ error_description: 'Invalid JWT' }, 400); if (q.headers.authorization !== 'Bearer rc-tok') return send({ message: 'Unauthorized' }, 401)
+  if (u.pathname.endsWith('/call-log')) return send({ records: [{ id: 'L1', telephonySessionId: 's-1', startTime: new Date(Date.now() - 600e3).toISOString(), duration: 95, direction: 'Outbound', result: 'Call connected', from: { phoneNumber: '+12015550142' }, to: { phoneNumber: '+12015559999' }, extension: { id: '101' }, recording: { id: 'R1', type: 'Automatic', contentUri: `${rcBase}/restapi/v1.0/account/1/recording/R1/content` } }, { id: 'L2', startTime: new Date().toISOString(), duration: 4, direction: 'Outbound', from: {}, to: {} }], navigation: {} })
+  if (u.pathname.endsWith('/extension')) return send({ records: [{ id: '101', contact: { email: 'sam@example.test', firstName: 'Sam', lastName: 'Setter' } }], navigation: {} })
+  if (u.pathname.endsWith('/R1/content')) { r.writeHead(200, { 'content-type': 'audio/mpeg' }); return r.end(rcAudio) } send({ message: 'Not found' }, 404) }) })
+await new Promise<void>((ok) => rc.listen(0, '127.0.0.1', ok)); const rcBase = `http://127.0.0.1:${(rc.address() as any).port}`; process.env.RINGCENTRAL_SERVER = rcBase
+
 const { build } = await import('../server/main.ts'), { all, one, run, closeDb, insert, uuid, now, saveSetting } = await import('../server/db.ts'), sales = await import('../server/sales.ts'), { weigh, findQuote } = await import('../server/callai.ts'), { readVtt } = await import('../server/engines.ts'), geo = await import('../server/geo.ts'), rules = await import('../server/rules.ts'), backup = await import('../server/backup.ts'), { createBackup, restoreBackup } = backup, shop = await import('../server/workshop.ts'), mind = await import('../server/mind.ts'), engines = await import('../server/engines.ts'), { settle } = await import('../server/jobs.ts'), time = await import('../server/time.ts'), auth = await import('../server/auth.ts')
 const { GRANTS } = await import('../shared/schema.ts')
 const app = await build(), PW = 'a quiet river at noon 42'
@@ -30,7 +37,7 @@ async function person(name: string, email: string, role: string, bare = false): 
 /** New accounts start with nothing, so most made-up people are given the usual set of their role. "bare" leaves them as they start. */
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]), clockIn = (me: Me, fields: Record<string, string> = {}, name = 'me.jpg', data: Buffer | string = JPG) => req(me, 'POST', '/api/team-clock/in', undefined, form(fields, [{ field: 'file', name, data }]))
 before(async () => { const r = await req(null, 'POST', '/api/setup', { name: 'Test Owner', email: 'owner@example.test', password: PW }); ok(r); boss = { cookie: cookieOf(r.r), csrf: r.j.csrf, id: one("SELECT id FROM users WHERE role='owner'")!.id }; setter = await person('Sam Setter', 'sam@example.test', 'setter'); va = await person('Vera Assist', 'vera@example.test', 'va'); manager = await person('Mo Manager', 'mo@example.test', 'sales_manager'); ok(await clockIn(setter)) })
-after(async () => { const { stopFinds } = await import('../server/finder.ts'); stopFinds(); engines.stopEngines(); await app.close(); closeDb(); zoom.close(); rmSync(dir, { recursive: true, force: true }) })
+after(async () => { const { stopFinds } = await import('../server/finder.ts'); stopFinds(); engines.stopEngines(); await app.close(); closeDb(); zoom.close(); rc.close(); rmSync(dir, { recursive: true, force: true }) })
 
 test('accounts: one owner, requests, invitations, limits and two-step', async () => {
   assert.equal((await req(null, 'POST', '/api/setup', { name: 'Second Owner', email: 'x@example.test', password: PW })).s, 409); assert.equal((await req(null, 'GET', '/api/dashboard')).s, 401); assert.equal((await req({ ...boss, csrf: 'nope' }, 'POST', '/api/r/clients', { name: 'X' })).s, 403); assert.equal((await req(boss, 'POST', '/api/r/clients', { name: 'X' }, { headers: { origin: 'https://evil.example' } })).s, 403); assert.equal((await app.inject({ url: '/api/session', headers: { host: 'evil.example' } })).statusCode, 421)
@@ -673,4 +680,52 @@ test('access choices: see just their own cannot change anything, see and edit th
   assert.ok(ok(await req(p, 'GET', '/api/r/tasks')).rows.some((r: any) => r.id === mine.id)); assert.equal((await req(p, 'PATCH', `/api/r/tasks/${mine.id}`, { title: 'Changed' })).s, 403)
   ok(await req(boss, 'PATCH', u, { grants: { tasks: 1 } })); ok(await req(p, 'POST', '/api/r/tasks', { title: 'Mine to change' }))
   ok(await req(boss, 'PATCH', u, { grants: { tasks: 3 } })); const me = ok(await req(p, 'GET', '/api/session')).user; assert.equal(me.grants.tasks, 3)
+})
+
+// Mass assignment: a normal user sends privileged fields to every create and change endpoint. None of them may stick.
+test('security: no endpoint saves privileged fields from the request body', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs'), { RESOURCES } = await import('../shared/schema.ts')
+  const EVIL = { role: 'owner', plan: 'enterprise', userId: boss.id, user_id: boss.id, id: 'evil-id', created_by: boss.id, owner_id: boss.id, updated_by: boss.id, grants: { team: 4, watch: 4, connections: 4, money: 4, staff: 4 }, brain_off: [], status: 'active', password_hash: 'evil', mfa_on: 0, mfa_secret: 'evil', is_admin: true, admin: true, owner: true, tier: 'Lead', staffId: 'evil-staff', zoom_email: 'boss@evil.test', deleted_at: null, created_at: '2000-01-01T00:00:00.000Z' }
+  const snap = (id: string) => one('SELECT role, grants, status, password_hash, mfa_on, mfa_secret, email, name FROM users WHERE id=?', id)
+  const before = { setter: snap(setter.id), va: snap(va.id), boss: snap(boss.id), owners: all("SELECT id FROM users WHERE role IN ('owner','admin') ORDER BY id").map((u) => u.id) }
+  // Every POST, PUT and PATCH the server defines, read from the source so a new endpoint is checked without editing this test.
+  const SKIP = /^\/api\/(logout|login|setup|me\/password|me\/two-step|me\/sessions)|^\/hooks\//, paths = new Set<string>()
+  for (const f of readdirSync(new URL('../server/', import.meta.url)).filter((f) => f.endsWith('.ts'))) for (const m of readFileSync(new URL(`../server/${f}`, import.meta.url), 'utf8').matchAll(/route\('(POST|PUT|PATCH)', (?:'([^']+)'|`([^`]+)`)/g)) {
+    const p = (m[2] ?? m[3]!).replace('${R}', '/api/r/:resource'); if (p.includes('${') || SKIP.test(p)) continue
+    if (p.includes(':resource')) for (const r of RESOURCES) paths.add(`${m[1]} ${p.replace(':resource', r.key)}`); else paths.add(`${m[1]} ${p}`) }
+  assert.ok(paths.size > 100, `found only ${paths.size} endpoints`); const crashed: string[] = [], tally: Record<number, number> = {}
+  for (const who of [setter, va]) for (const line of paths) {
+    const [method, path] = line.split(' ') as [string, string], url = path.replace(/:id\b/, who.id).replace(/:[a-zA-Z]+/g, 'x'), { s } = await req(who, method, url, EVIL)
+    if (s >= 500) crashed.push(`${line} ${s}`); if (process.env.SHOW_SWEEP) tally[s] = (tally[s] ?? 0) + 1 }
+  if (process.env.SHOW_SWEEP) console.log('sweep', paths.size, JSON.stringify(tally))
+  // Valid requests with privileged extras, where something really is saved.
+  ok(await req(setter, 'PATCH', '/api/me', { name: 'Sam Setter', ...EVIL })); const { status: _s, ...noStatus } = EVIL, t = ok(await req(setter, 'POST', '/api/r/tasks', { title: 'Evil task', ...noStatus, assignee_id: setter.id })).row
+  assert.notEqual(t.id, 'evil-id'); assert.equal(t.created_by, setter.id); assert.notEqual(t.created_at, EVIL.created_at)
+  ok(await req(null, 'POST', '/api/request-account', { name: 'Eve Evil', email: 'eve@example.test', username: 'eve.evil', password: PW, emergency_name: 'Ada Kin', emergency_phone: '08030009999', emergency_relation: 'Parent', ...HOME, ...EVIL }))
+  const ask = one("SELECT id FROM account_requests WHERE email='eve@example.test'")!; ok(await req(boss, 'POST', `/api/requests/${ask.id}`, { approve: true })); const eve = one("SELECT role, grants FROM users WHERE email='eve@example.test'")!
+  assert.ok(!['owner', 'admin'].includes(eve.role), `a requested account became ${eve.role}`); assert.equal(eve.grants, null)
+  const inv = ok(await req(boss, 'POST', '/api/invites', { email: 'ivan@example.test', role: 'va' })); ok(await req(null, 'POST', `/api/invite/${inv.link.split('/').pop()}`, { name: 'Ivan Invite', password: PW, ...EVIL })); assert.equal(one("SELECT role FROM users WHERE email='ivan@example.test'")!.role, 'va')
+  // Afterwards both are still normal users with the access they had, and nobody new is an owner or admin.
+  assert.deepEqual(snap(setter.id), before.setter); assert.deepEqual(snap(va.id), before.va); assert.deepEqual(snap(boss.id), before.boss)
+  assert.deepEqual(all("SELECT id FROM users WHERE role IN ('owner','admin') ORDER BY id").map((u) => u.id), before.owners)
+  for (const { name } of all("SELECT name FROM sqlite_master WHERE type='table'")) { const cols = all(`PRAGMA table_info(${name})`).map((c) => c.name); if (cols.includes('id')) assert.equal(one(`SELECT COUNT(*) n FROM ${name} WHERE id='evil-id'`)!.n, 0, `${name} took an id from the request`) }
+  assert.deepEqual(crashed, [], 'endpoints that crashed on extra fields')
+})
+
+test('ringcentral: connects with a JWT, brings in recorded calls, plays them only to the right people', async () => {
+  process.env.STORAGE_PAUSED = '1'; try {
+  assert.equal((await req(setter, 'PUT', '/api/ringcentral', { client: 'rc-client', secret: 'rc-secret', jwt: 'good-jwt' })).s, 403)
+  assert.equal((await req(boss, 'PUT', '/api/ringcentral', { client: 'rc-client', secret: 'rc-secret', jwt: 'bad-jwt' })).s, 422); assert.equal(ok(await req(boss, 'GET', '/api/ringcentral')).connected, false)
+  ok(await req(boss, 'PUT', '/api/ringcentral', { client: 'rc-client', secret: 'rc-secret', jwt: 'good-jwt' })); assert.ok(!JSON.stringify(one("SELECT value FROM settings WHERE key='ringcentral'")).includes('good-jwt'), 'the JWT is stored sealed')
+  ok(await req(boss, 'POST', '/api/ringcentral/sync', { days: 1 })); ok(await req(boss, 'POST', '/api/ringcentral/sync', { days: 1 }))
+  const calls = all("SELECT * FROM calls WHERE provider='ringcentral' AND deleted_at IS NULL"); assert.equal(calls.length, 1, 'one call, no repeats, none without a recording'); const c = calls[0]!
+  assert.equal(c.user_id, setter.id); assert.equal(c.seconds, 95); assert.equal(c.file_id, null, 'storage paused keeps the recording at RingCentral'); assert.ok(c.media_url.startsWith(rcBase))
+  const shown = ok(await req(setter, 'GET', `/api/calls/${c.id}`)).call; assert.equal(shown.recording, `/api/calls/${c.id}/recording`); assert.equal(shown.media_url, undefined)
+  const play = await app.inject({ method: 'GET', url: `/api/calls/${c.id}/recording`, headers: { host: '127.0.0.1:4780', cookie: setter.cookie, range: 'bytes=0-99' } }); assert.equal(play.statusCode, 206); assert.equal(play.headers['content-range'], 'bytes 0-99/32000')
+  const dl = await app.inject({ method: 'GET', url: `/api/calls/${c.id}/recording?download=1`, headers: { host: '127.0.0.1:4780', cookie: setter.cookie } }); assert.equal(dl.statusCode, 200); assert.match(String(dl.headers['content-disposition']), /attachment/)
+  assert.equal((await app.inject({ method: 'GET', url: `/api/calls/${c.id}/recording`, headers: { host: '127.0.0.1:4780', cookie: va.cookie } })).statusCode >= 400, true, 'someone without access to calls cannot hear it')
+  const hook = await app.inject({ method: 'POST', url: '/hooks/ringcentral', headers: { host: '127.0.0.1:4780', 'validation-token': 'v-123', 'content-type': 'application/json' }, payload: '{}' }); assert.equal(hook.statusCode, 200); assert.equal(hook.headers['validation-token'], 'v-123')
+  assert.equal((await app.inject({ method: 'POST', url: '/hooks/ringcentral', headers: { host: '127.0.0.1:4780', 'content-type': 'application/json' }, payload: '{"body":{}}' })).statusCode, 401)
+  ok(await req(boss, 'DELETE', '/api/ringcentral')); assert.equal(ok(await req(boss, 'GET', '/api/ringcentral')).connected, false)
+  } finally { delete process.env.STORAGE_PAUSED }
 })
