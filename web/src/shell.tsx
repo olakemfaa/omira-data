@@ -73,9 +73,22 @@ const roleOf = (u: any) => (u.role === 'owner' ? 'Main admin' : u.badge ?? ROLES
 const linkOf = (to: string) => NAV.flatMap((g) => g.links).find((l) => l.to === to)!
 const CLOCK: Link = { key: '/team/clock', to: '/team/clock', text: 'Clock in', icon: Clock }
 function PhoneBar() {
-  const path = usePath(), chat = useApp((s) => s.session?.chat ?? 0), sales = groups().find((g) => g.key === 'sales')?.links ?? []
-  const T = [...['/', clocks() ? '/team/clock' : '/r/tasks'].map((to) => (to === '/team/clock' ? CLOCK : seen(linkOf(to)))), sales.length ? { ...sales[0]!, text: 'Sales', icon: ChartLine, on: sales } : seen(linkOf('/brain')), seen(linkOf('/chat'))].filter((l): l is Link & { on?: Link[] } => !!l)
-  return <nav className="phonebar" aria-label="Quick pages">{T.map((l) => <A key={l.to} to={l.to} aria-current={(l.on ? l.on.some((x) => onLink(x, path)) : onLink(l, path)) ? 'page' : undefined}><i><l.icon size={21} /></i>{l.text}{l.to === '/chat' && chat > 0 && <span className="dot">{chat}</span>}</A>)}<button onClick={() => set({ menu: true })}><i><MenuIcon size={21} /></i>More</button></nav>
+  const path = usePath(), chat = useApp((s) => s.session?.chat ?? 0), [more, setMore] = useState(false), G = groups(), sales = G.find((g) => g.key === 'sales')?.links ?? []
+  const T = [...['/', clocks() ? '/team/clock' : '/r/tasks'].map((to) => (to === '/team/clock' ? CLOCK : seen(linkOf(to)))), sales.length ? { ...sales[0]!, text: 'Sales', icon: ChartLine } : seen(linkOf('/brain')), seen(linkOf('/chat'))].filter((l): l is Link => !!l)
+  // "More" holds every page that is not already on the bar.
+  const onBar = new Set(T.map((l) => l.key ?? l.to)), rest = G.map((g) => ({ ...g, links: g.links.filter((l) => !onBar.has(l.key ?? l.to)) })).filter((g) => g.links.length)
+  const here = (l: Link) => onLink(l, path), inMore = rest.some((g) => g.links.some(here))
+  useEffect(() => setMore(false), [path])
+  return <>{more && <MoreSheet rest={rest} close={() => setMore(false)} />}<nav className="phonebar" aria-label="Quick pages">{T.map((l) => <A key={l.to} to={l.to} aria-label={l.text} title={l.text} aria-current={!more && here(l) ? 'page' : undefined}><l.icon size={21} />{l.to === '/chat' && chat > 0 && <span className="dot">{chat}</span>}</A>)}<button aria-label="More pages" title="More" aria-expanded={more} aria-current={more || inMore ? 'page' : undefined} onClick={() => setMore(!more)}>{more ? <X size={21} /> : <MenuIcon size={21} />}</button></nav></>
+}
+/** The pages that are not on the phone bar, by section, with the profile, colours and sign-out. */
+function MoreSheet({ rest, close }: { rest: { key: string; title: string; links: Link[] }[]; close: () => void }) {
+  const path = usePath(), u = useUser(), theme = useApp((s) => s.theme)
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }; addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [])
+  return <><div className="more-veil" onClick={close} /><div className="more-sheet" role="dialog" aria-label="More pages"><span className="more-grip" aria-hidden />
+    <A to="/me" className="more-me" onClick={close}><Avatar name={u.name} src={u.avatar} /><span className="grow"><b>{u.name}</b><small>{roleOf(u)}</small></span><ChevronRight size={18} /></A>
+    {rest.map((g) => <section key={g.key}><h3>{g.title || 'Workspace'}</h3><div className="more-grid">{g.links.map((l) => { const n = l.n?.() ?? 0; return <A key={l.key} to={l.to} className="more-tile" aria-current={onLink(l, path) ? 'page' : undefined} onClick={close}><i><l.icon size={20} /></i><span>{l.text}</span>{n > 0 && <span className="dot">{n}</span>}</A> })}</div></section>)}
+    <div className="more-foot"><button onClick={() => setLook(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}{theme === 'dark' ? 'Light colors' : 'Dark colors'}</button><button onClick={() => signOut()}><LogOut size={18} />Sign out</button></div></div></>
 }
 
 /** Ctrl K. Finds pages, records and things to add. */
