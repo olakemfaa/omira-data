@@ -55,5 +55,11 @@ export function sheetsFor(kinds: Kind[], states: string[]) {
   for (const s of all('SELECT s.id, s.name, s.state, s.created_at at, COUNT(l.id) total FROM sheets s JOIN leads l ON l.sheet_id=s.id AND l.deleted_at IS NULL WHERE s.deleted_at IS NULL GROUP BY s.id ORDER BY total DESC')) { const n = readName(s.name), own = stateCode(s.state), where = n.states.length ? n.states : own ? [own] : [], types = n.type.split(/\s*,\s*/); for (const k of kinds) for (const st of states) if (where.includes(st) && types.some((t) => sameType(t, k))) out.push({ id: s.id, name: s.name, total: Number(s.total), at: s.at, kind: k.own ? `own:${k.label}` : k.key, state: st }) }
   return out
 }
+/** What the lead scraper searches to update a sheet: its one type of business in its one state. Null when the sheet is not like that. */
+export function scraperFor(s: { name: string; state?: string | null }): { kind: string; state: string } | null {
+  const n = readName(s.name), st = n.states.length === 1 ? n.states[0]! : n.states.length ? null : stateCode(s.state); if (!st || n.type.includes(',')) return null
+  const k = KINDS.find((x) => flat(typeName(x.label)) === flat(n.type)) ?? (/^adult /i.test(n.type) ? undefined : readAsk(n.type).kinds.find((x) => !x.own && KINDS.some((y) => y.key === x.key)))
+  return k ? { kind: k.key, state: st } : null
+}
 /** What a search's sheet will be called. */
 export const searchSheet = (kinds: { key: string; label: string }[], states: string[], town?: string | null) => `${kinds.map((k) => typeName(KINDS.find((x) => x.key === k.key)?.label ?? k.label)).join(', ')}${town ? `, ${town}` : ''} (${states.join(', ')})`
