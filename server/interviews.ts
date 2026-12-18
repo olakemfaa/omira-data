@@ -11,7 +11,7 @@ import { level, type Actor } from './auth.ts'
 import { findQuote, transcriptText } from './callai.ts'
 import { after, before, getRow, keepHistory, shape } from './crud.ts'
 import { aiName, askJson, engineState, readAudio, type Seg } from './engines.ts'
-import { dropFile, pathOf, storeFrom } from './files.ts'
+import { dropFile, kept, local, storeFrom } from './files.ts'
 import type { Route } from './http.ts'
 import { enqueue, handle, jobFor, type Job } from './jobs.ts'
 import { notify } from './notify.ts'
@@ -75,8 +75,8 @@ async function work(j: Job, say: (m: string) => void) {
   let iv = one('SELECT * FROM interviews WHERE id=? AND deleted_at IS NULL', j.ref); if (!iv) return 'The interview was removed'; const file = iv.file_id ? one('SELECT * FROM files WHERE id=? AND deleted_at IS NULL', iv.file_id) : null, still = () => { const x = one('SELECT file_id, deleted_at FROM interviews WHERE id=?', iv!.id); return x && !x.deleted_at && x.file_id === iv!.file_id }
   update('interviews', iv.id, { ai_state: 'working', ai_note: null }); let segs = json<Seg[]>(iv.segments, []), person = one('SELECT name FROM users WHERE id=?', iv.interviewer_id ?? '-')?.name as string | undefined; if (person && person === iv.name) person = undefined
   if (!segs.length || iv.heard !== iv.file_id) {
-    if (!file || !existsSync(pathOf(file.sha))) throw new AppError(409, 'recording', 'This interview has no recording yet.'); say('Turning the recording into words')
-    const r = await readAudio(pathOf(file.sha), { say, fast: true, about: `A job interview at Omira Staffing with ${iv.name}${person ? `, led by ${person}` : ''}. Virtual assistant, cold calling, CRM, inverter, Lagos, Nigeria.` }); if (!still()) return 'The recording was changed'
+    if (!file || !kept(file.sha)) throw new AppError(409, 'recording', 'This interview has no recording yet.'); say('Turning the recording into words')
+    const r = await readAudio(await local(file.sha), { say, fast: true, about: `A job interview at Omira Staffing with ${iv.name}${person ? `, led by ${person}` : ''}. Virtual assistant, cold calling, CRM, inverter, Lagos, Nigeria.` }); if (!still()) return 'The recording was changed'
     segs = r.segments; const asks = whoAsks(segs), names = [...new Set(segs.map((s) => s.speaker))]; if (names.length === 2 && asks) segs = segs.map((s) => ({ ...s, speaker: s.speaker === asks ? person ?? 'Interviewer' : iv!.name }))
     update('interviews', iv.id, { segments: segs, transcript: transcriptText(segs), heard: iv.file_id, minutes: Math.max(1, Math.round(r.seconds / 60)), updated_at: now() }); iv = one('SELECT * FROM interviews WHERE id=?', iv.id)!
   }
@@ -91,7 +91,7 @@ export function interviewRoutes(route: Route) {
   const I = '/api/interviews/:id'
   route('GET', I, {}, (a, q) => {
     const iv = getRow(a, R, q.params.id!), f = iv.file_id ? one('SELECT id, name, type, size, sha, created_at FROM files WHERE id=? AND deleted_at IS NULL', iv.file_id) : null, j = jobFor(iv.id), p = one('SELECT id, name, position, stage, interview, phone, email, deleted_at FROM applicants WHERE id=?', iv.applicant_id)
-    return { row: shape(a, R, [iv])[0], person: p ?? null, file: f && existsSync(pathOf(f.sha)) ? { id: f.id, name: f.name, type: f.type, size: f.size, at: f.created_at } : null, lost: !!iv.file_id && !(f && existsSync(pathOf(f.sha))), segments: json(iv.segments, []), ai: json(iv.ai, null), state: iv.ai_state, note: iv.ai_note, job: j && ['waiting', 'working'].includes(j.state) ? j : null, scoredAt: iv.scored_at, scoredBy: iv.scored_by ? one('SELECT name FROM users WHERE id=?', iv.scored_by)?.name ?? null : null,
+    return { row: shape(a, R, [iv])[0], person: p ?? null, file: f && kept(f.sha) ? { id: f.id, name: f.name, type: f.type, size: f.size, at: f.created_at } : null, lost: !!iv.file_id && !(f && kept(f.sha)), segments: json(iv.segments, []), ai: json(iv.ai, null), state: iv.ai_state, note: iv.ai_note, job: j && ['waiting', 'working'].includes(j.state) ? j : null, scoredAt: iv.scored_at, scoredBy: iv.scored_by ? one('SELECT name FROM users WHERE id=?', iv.scored_by)?.name ?? null : null,
       others: all('SELECT id, held_at, total, result, state FROM interviews WHERE applicant_id=? AND id<>? AND deleted_at IS NULL ORDER BY held_at DESC', iv.applicant_id, iv.id), canEdit: level(a, R.module) !== 2, canDelete: level(a, R.module) >= 4 || (level(a, R.module) !== 2 && iv.created_by === a.userId), history: level(a, R.module) >= 2 ? all("SELECT who, at, kind, changes FROM history WHERE resource='interviews' AND record_id=? ORDER BY id DESC LIMIT 60", iv.id).map((h) => ({ ...h, changes: json(h.changes, {}) })) : [] }
   })
   route('POST', `${I}/upload`, { body: z.object({ name: z.string().trim().min(3).max(200), size: z.number().int().min(1) }), quiet: true }, (a, q) => {

@@ -77,3 +77,10 @@ Push the change to the branch Coolify follows, then press **Redeploy**. Because 
 ## Checks
 - `/api/session` is the health check. Coolify shows the container as healthy once it answers.
 - Logs: Coolify, the app, **Logs**. Model download progress is in `/data/logs/models.log`.
+
+## Files in Cloudflare R2
+With the four `R2_` variables set in Coolify, every stored file and backup is kept in the R2 bucket, and the server only keeps a cache.
+- `R2_ACCOUNT_ID`: the Cloudflare account ID. `R2_BUCKET`: `omira-data`.
+- `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`: from Cloudflare, R2, Manage API tokens, an Object Read & Write token for that bucket only.
+- After a redeploy, the files already on the server are copied within a few minutes. Check in the app's Terminal with `node server/r2.ts status` (`waiting: 0` means all are in R2), and `node server/r2.ts verify` asks R2 for each one.
+- The server copies stay until someone runs `node server/r2.ts prune --yes`, which removes only the ones R2 holds.

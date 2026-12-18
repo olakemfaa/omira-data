@@ -36,6 +36,7 @@ import { statsRoutes } from './stats.ts'
 import { toolRoutes } from './tools.ts'
 import { issue, workshopRoutes } from './workshop.ts'
 import { sync, zoomRoutes } from './zoom.ts'
+import { sweep } from './r2.ts'
 
 const ZOOM = 'https://applications.zoom.us', MAP = 'https://tiles.openfreemap.org'
 const CSP = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: ${MAP}; font-src 'self' data:; connect-src 'self' ${MAP}; media-src 'self' blob:; worker-src 'self' blob:; frame-src ${ZOOM} https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
@@ -56,6 +57,6 @@ if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].to
   let stopping = false; const stop = async () => { if (stopping) return; stopping = true; timers.forEach(clearInterval); closeDoor(); stopJobs(); stopFinds(); stopEngines(); await app.close().catch(() => undefined); closeDb(); process.exit((globalThis as any).omiraExit ?? 0) }; for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(s, stop)
   try { await app.listen({ host: config.host, port: config.port }) } catch (e: any) { log('error', e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. OMIRA DATA may already be running.` : String(e)); process.exit(1) }
   const getReady = setTimeout(warm, 20_000); getReady.unref()
-  every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(15, () => sync(2), 'zoom check'); every(10, wakeUp, 'Omira Brain'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
+  every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(10, sweep, 'copy to R2'); every(15, () => sync(2), 'zoom check'); every(10, wakeUp, 'Omira Brain'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
   log('info', 'OMIRA DATA is running', { url: config.publicUrl || `http://127.0.0.1:${config.port}`, owner: hasOwner() })
 }

@@ -146,3 +146,12 @@ Accounts and invites is now part of Nigerian team (`/r/staff`): tabs Team, Reque
 - Permissions: accounts other than admins start with nothing, plus `teamclock: 1` when linked to a staff record (`startsWith` in `server/auth.ts`). `GRANTS` is now only the "usual set" a button turns on. `PATCH /api/team/:id` with `grants` replaces the whole set, so always send all of it.
 - Tabs that shared a permission now have their own: setterhub, daylog, sheets, finder, schedule, interviews, payroll, payarchive, stats, connections. `KEPT` lists what people may read about themselves but never write, which is how monthly check-ins stay with HR.
 - Not proven: a real phone camera (the browser used for testing blocks cameras, so a stand-in video was used), and a real push notification for a clock-in.
+
+## Files in Cloudflare R2 (December 18, 2026)
+`server/r2.ts`. With `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` set, R2 holds every stored file under `files/<2>/<sha256>` and every backup under `backups/`. The server's `storage/files` folder is only a cache. Without them nothing changes, so the laptop still works as before.
+- `store()`/`storeFrom()` send each new file to R2 at once. `sweep()` runs at start and every 10 minutes and sends anything not yet there: the files from before R2, failed uploads and backups. `r2_objects` remembers what R2 holds, so nothing is sent twice.
+- Reading goes through `local(h)` (fetches from R2 into the cache and checks the fingerprint before using it) or the now async `stream()`. `kept(h)` replaces `existsSync(pathOf(h))`. Use these for any new code that opens a stored file.
+- Nothing is ever deleted from R2: `dropFile` only removes the server copy, so older backups can always find their files.
+- With R2 on, a backup holds only the database (files are already in R2 for good). Backups are encrypted with `secret.key` or `BACKUP_PASSPHRASE`: keep a copy of `secret.key` away from the server, or the R2 backups cannot be opened.
+- In the container: `node server/r2.ts status`, `node server/r2.ts copy`, `node server/r2.ts verify` (asks R2 for every file), `node server/r2.ts prune --yes` (removes server copies R2 holds, after checking each).
+- Checked: `tests/r2.test.ts` against a stand-in, and against a local S3 server (moto). Not yet run against the real R2 bucket.

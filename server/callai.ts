@@ -6,7 +6,7 @@ import { AppError, config } from './config.ts'
 import { all, json, now, one, run, setting, tx, update } from './db.ts'
 import { asActor } from './auth.ts'
 import { aiName, askJson, readAudio, type Seg } from './engines.ts'
-import { pathOf } from './files.ts'
+import { local } from './files.ts'
 import { zoneOf } from './geo.ts'
 import { handle, type Job } from './jobs.ts'
 import { notify } from './notify.ts'
@@ -59,7 +59,7 @@ did_well: one thing to keep doing. improve: the single most useful change. bette
 }
 async function work(j: Job, say: (m: string) => void) {
   let c = one('SELECT * FROM calls WHERE id=? AND deleted_at IS NULL', j.ref); if (!c) return 'The call was removed'; update('calls', c.id, { ai_state: 'working' }); let segs = json<Seg[]>(c.segments, [])
-  if (!segs.length || (c.file_id && c.transcript_source !== 'zoom' && c.transcript_source !== c.file_id)) { const f = c.file_id ? one('SELECT * FROM files WHERE id=?', c.file_id) : null; if (!f) throw new AppError(409, 'recording', 'This call has no recording yet.'); say('Turning the recording into words'); const r = await readAudio(pathOf(f.sha)); segs = r.segments; update('calls', c.id, { segments: segs, transcript: transcriptText(segs), transcript_source: f.id, seconds: c.seconds || r.seconds, updated_at: now() }) } else if (!c.transcript) update('calls', c.id, { transcript: transcriptText(segs) })
+  if (!segs.length || (c.file_id && c.transcript_source !== 'zoom' && c.transcript_source !== c.file_id)) { const f = c.file_id ? one('SELECT * FROM files WHERE id=?', c.file_id) : null; if (!f) throw new AppError(409, 'recording', 'This call has no recording yet.'); say('Turning the recording into words'); const r = await readAudio(await local(f.sha)); segs = r.segments; update('calls', c.id, { segments: segs, transcript: transcriptText(segs), transcript_source: f.id, seconds: c.seconds || r.seconds, updated_at: now() }) } else if (!c.transcript) update('calls', c.id, { transcript: transcriptText(segs) })
   c = one('SELECT * FROM calls WHERE id=?', c.id); if (segs.reduce((n, s) => n + s.text.split(' ').length, 0) < 6) { const u = c.user_id ? one('SELECT * FROM users WHERE id=?', c.user_id) : null, alone = !!u && !c.confirmed_at && c.direction === 'Outbound' && !one('SELECT 1 x FROM dial_sessions WHERE call_id=? AND ended_at IS NULL', c.id); if (alone) finishCall(asActor(u), c.id, { outcome: 'No answer' }); update('calls', c.id, { ai_state: 'done', ai_note: alone ? 'Filed by the AI. Almost nothing was said' : 'Almost nothing was said on this recording, so there is nothing to review.', proposal: { outcome: 'No answer', confidence: 'low', ask: alone ? [] : ['Almost nothing was said. Choose the result yourself.'], summary: '', notes: '', pain: [], objections: [], by: aiName(), at: now() } }); return 'Nothing to review' }
   say('Reading the call'); const p = await readCall(c.transcript, segs, c), names = [...new Set(segs.map((s) => s.speaker))], me = one('SELECT name FROM users WHERE id=?', c.user_id)?.name; if (names.length === 2 && names.every((n) => /^Speaker \d$/.test(n))) { const mine = names.find((n) => p.caller.includes(n)); if (mine) { segs = segs.map((s) => ({ ...s, speaker: s.speaker === mine ? me ?? 'Our caller' : 'Customer' })); update('calls', c.id, { segments: segs, transcript: transcriptText(segs) }) } }
   update('calls', c.id, { proposal: p, summary: p.summary, updated_at: now() })
