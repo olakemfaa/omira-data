@@ -664,3 +664,13 @@ test('everybody sees a team member\'s state; only executives and admins see the 
   r = await seen(other.p); assert.deepEqual([r.state, r.city], ['Lagos', 'Ikeja'])
   for (const x of [ag, ex, other]) run('UPDATE staff SET deleted_at=? WHERE id=?', new Date().toISOString(), x.s.id)
 })
+
+test('access choices: see just their own cannot change anything, see and edit their own can', async () => {
+  const p = await person('Vic Viewer', 'vic@view.test', 'member'), u = `/api/team/${p.id}`
+  ok(await req(boss, 'PATCH', u, { grants: { tasks: 1, 'view:tasks': 1 } }))
+  assert.equal((await req(p, 'POST', '/api/r/tasks', { title: 'Mine but view only' })).s, 403)
+  const mine = ok(await req(boss, 'POST', '/api/r/tasks', { title: 'Given to Vic', assignee_id: p.id })).row
+  assert.ok(ok(await req(p, 'GET', '/api/r/tasks')).rows.some((r: any) => r.id === mine.id)); assert.equal((await req(p, 'PATCH', `/api/r/tasks/${mine.id}`, { title: 'Changed' })).s, 403)
+  ok(await req(boss, 'PATCH', u, { grants: { tasks: 1 } })); ok(await req(p, 'POST', '/api/r/tasks', { title: 'Mine to change' }))
+  ok(await req(boss, 'PATCH', u, { grants: { tasks: 3 } })); const me = ok(await req(p, 'GET', '/api/session')).user; assert.equal(me.grants.tasks, 3)
+})

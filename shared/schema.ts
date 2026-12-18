@@ -20,8 +20,10 @@ export const MODULES = {
 } as const
 export type ModuleKey = keyof typeof MODULES
 export type Level = 0 | 1 | 2 | 3 | 4
-/** 0 nothing, 1 only their own, 2 see everything, 3 see and change everything, 4 also delete and export. */
-export const LEVELS = ['No access', 'Their own only', 'See everything', 'See and change', 'Full control'] as const
+/** 0 nothing, 1 their own (a view: key makes it see-only), 2 see everything, 3 see and edit everything, 4 the same plus deleting anybody's records and downloading whole lists (admins, and people who had it before the four choices). */
+export const LEVELS = ['No access', 'See and edit their own', 'See everything', 'See and edit everything', 'See and edit everything'] as const
+/** The four choices for a tab, the way an admin picks them. v1 is their own, seen but not changed. */
+export const ACCESS: [string, string][] = [['v1', 'See just their own'], ['1', 'See and edit their own'], ['2', 'See everything'], ['3', 'See and edit everything']]
 
 /** The company-wide setter requirement is separate from a campaign's planning target. */
 export const SETTER_DIALS = 160
@@ -37,7 +39,7 @@ export const WHOLE: string[] = ['dialer', 'leads', 'sheets', 'finder', 'playbook
 /** Records a manager writes about somebody. With "their own only" the person reads them and never changes them. */
 export const KEPT: string[] = ['staff', 'checkins', 'misconduct', 'staff_payments', 'placements', 'quality']
 /** What the four levels mean where the usual words would not say enough. */
-export const WORDS: Record<string, [string, string, string, string]> = { teamclock: ['Clock in and see the team', 'Also see statistics', 'Also set hours and correct times', 'Full control'], checkins: ['Read their own only', 'Read everyone\'s', 'Fill them in', 'Full control'], stats: ['See the tab', 'See the tab', 'See the tab', 'See the tab'] }
+export const WORDS: Record<string, [string, string, string, string]> = { teamclock: ['Clock in and see the team', 'Also see statistics', 'Also set hours and correct times', 'See and edit everything'], checkins: ['Read their own only', 'Read everyone\'s', 'Fill them in', 'See and edit everything'], stats: ['See the tab', 'See the tab', 'See the tab', 'See the tab'] }
 /** People with a special role carry a badge everywhere their name shows. */
 /** The three levels of the Nigerian team, lowest first. They decide whose salary and home address a person can see. */
 export const TIERS = ['Agent', 'Commander', 'Executive']

@@ -20,6 +20,8 @@ export const startsWith = (u: { role: Role; id?: string }): Record<ModuleKey, Le
 export const staffOf = (userId: string) => one('SELECT id FROM staff WHERE user_id=? AND deleted_at IS NULL', userId)?.id ?? null
 export function asActor(u: any, ip = ''): Actor { return { userId: u.id, role: u.role, name: u.name, email: u.email, grants: grantsFor(u), brainOff: json(u.brain_off, []), staffId: staffOf(u.id), sessionId: '', csrf: '', ip, timezone: u.timezone ?? '' } }
 export const level = (a: Actor, m: ModuleKey): Level => a.grants[m] ?? 0
+/** Their own records, to look at but not change. */
+export const viewOnly = (a: Actor, m: string) => (a.grants as any)[`view:${m}`] === 1 && a.grants[m as ModuleKey] === 1
 export function need(a: Actor, m: ModuleKey, l: Level) { if (level(a, m) < l) throw denied(`Your account cannot do that in ${MODULES[m]}. Ask an admin.`) }
 export const isAdmin = (a: Actor) => a.role === 'owner' || a.role === 'admin'
 

@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { AppError, denied, notFound, seal, unseal } from './config.ts'
 import { all, count, insert, json, now, one, run, tx, update, uuid } from './db.ts'
-import { isAdmin, level, need, type Actor } from './auth.ts'
+import { isAdmin, level, need, type Actor, viewOnly } from './auth.ts'
 import { csv, sendFile, type Route } from './http.ts'
 import { fileRow, store, stream } from './files.ts'
 import { homeProblem, locate, ngState, townsIn } from './geo.ts'
@@ -21,7 +21,7 @@ export const canField = (a: Actor, f: Field, write = false) => !f.need || level(
 /** What somebody may do with the records of a section. Data sheets and leads are two tabs over one table, so either one opens a business. */
 export const rank = (a: Actor, r: Resource): Level => (r.key === 'leads' ? (Math.max(level(a, 'leads'), level(a, 'sheets')) as Level) : level(a, r.module))
 /** With their own records only, people add and change them, except the ones a manager writes about them. */
-const ownHand = (a: Actor, r: Resource) => rank(a, r) === 1 && !KEPT.includes(r.key)
+const ownHand = (a: Actor, r: Resource) => rank(a, r) === 1 && !KEPT.includes(r.key) && !viewOnly(a, r.key === 'leads' && level(a, 'sheets') > level(a, 'leads') ? 'sheets' : r.module)
 const must = (a: Actor, r: Resource, l: Level) => { if (rank(a, r) < l) need(a, r.module, l) }
 /** The part of a search that keeps people with "their own only" to their own records. */
 export function scope(a: Actor, r: Resource, al = 't', l: number = rank(a, r)): { sql: string; p: any[] } {
@@ -109,7 +109,7 @@ export function list(a: Actor, r: Resource, q: Record<string, string>, max = 200
   const counts = r.status && q.counts !== '0' ? Object.fromEntries(all(`SELECT t.${r.status} k, COUNT(*) n FROM ${r.key} t WHERE ${s.sql} AND t.deleted_at IS NULL GROUP BY t.${r.status}`, ...s.p).map((x) => [x.k ?? '', x.n])) : undefined
   const sums: Record<string, number> = {}; for (const f of r.fields) if (['usd', 'ngn'].includes(f.t) && f.list && canField(a, f)) sums[f.k] = count(`SELECT COALESCE(SUM(t.${f.k}),0) n ${from}`, ...p); return { rows: shape(a, r, rows), total, page, size, counts, sums }
 }
-export function remove(a: Actor, r: Resource, id: string) { const row = getRow(a, r, id, true), l = rank(a, r); if (l < 4 && !(l !== 2 && row.created_by === a.userId)) throw denied(`Only someone with full control can delete a ${r.one}.`); update(r.key, id, { deleted_at: now(), updated_at: now() }); keepHistory(a, r.key, id, 'deleted', {}); return row }
+export function remove(a: Actor, r: Resource, id: string) { const row = getRow(a, r, id, true), l = rank(a, r); if (l < 4 && !(l !== 2 && row.created_by === a.userId && (l !== 1 || ownHand(a, r)))) throw denied(`Only someone with full control can delete a ${r.one}.`); update(r.key, id, { deleted_at: now(), updated_at: now() }); keepHistory(a, r.key, id, 'deleted', {}); return row }
 
 export function crudRoutes(route: Route) {
   const R = '/api/r/:resource', body = z.record(z.string(), z.any())
@@ -121,7 +121,7 @@ export function crudRoutes(route: Route) {
   route('PATCH', `${R}/:id`, { body, about: 'Changed a record' }, (a, q) => { const r = resOf(q.params.resource!), row = save(a, r, q.body, q.params.id); q.note({ action: `Changed a ${r.one}`, target: String(row[r.title] ?? '') }); return { row: shape(a, r, [row])[0] } })
   route('POST', `${R}/bulk`, { body: z.object({ ids: z.array(z.string()).min(1).max(5000), set: body.optional(), remove: z.boolean().optional() }), about: 'Changed several records' }, (a, q) => { const r = resOf(q.params.resource!); must(a, r, q.body.remove ? 4 : 3); tx(() => { for (const id of q.body.ids) if (q.body.remove) remove(a, r, id); else save(a, r, q.body.set ?? {}, id) }); q.note({ action: `${q.body.remove ? 'Deleted' : 'Changed'} ${q.body.ids.length} ${r.many}`, detail: q.body.set ?? null }); return { done: q.body.ids.length } })
   route('DELETE', `${R}/:id`, { about: 'Deleted a record' }, (a, q) => { const r = resOf(q.params.resource!), row = remove(a, r, q.params.id!); q.note({ action: `Deleted a ${r.one}`, target: String(row[r.title] ?? '') }) })
-  route('POST', `${R}/:id/restore`, { about: 'Restored a record' }, (a, q) => { const r = resOf(q.params.resource!), row = getRow(a, r, q.params.id!); if (rank(a, r) < 4 && row.created_by !== a.userId) throw denied(); update(r.key, row.id, { deleted_at: null, updated_at: now() }); keepHistory(a, r.key, row.id, 'restored', {}); q.note({ action: `Restored a ${r.one}` }) })
+  route('POST', `${R}/:id/restore`, { about: 'Restored a record' }, (a, q) => { const r = resOf(q.params.resource!), row = getRow(a, r, q.params.id!); if (rank(a, r) < 4 && (row.created_by !== a.userId || (rank(a, r) === 1 && !ownHand(a, r)))) throw denied(); update(r.key, row.id, { deleted_at: null, updated_at: now() }); keepHistory(a, r.key, row.id, 'restored', {}); q.note({ action: `Restored a ${r.one}` }) })
   route('POST', `${R}/:id/comments`, { body: z.object({ body: z.string().trim().min(1).max(5000) }), about: 'Commented' }, (a, q) => { const r = resOf(q.params.resource!), row = getRow(a, r, q.params.id!), id = uuid(); insert('comments', { id, resource: r.key, record_id: row.id, user_id: a.userId, body: q.body.body, at: now() }); notify([...(r.ownUser ?? []).map((f) => row[f]), ...(r.ownStaff ?? []).map((f) => (f === 'id' ? null : one('SELECT user_id FROM staff WHERE id=?', row[f])?.user_id)), row.created_by, ...all('SELECT DISTINCT user_id FROM comments WHERE resource=? AND record_id=?', r.key, row.id).map((c) => c.user_id)], { title: `${a.name} commented`, body: `${row[r.title] ?? r.one}: ${q.body.body}`, link: `/r/${r.key}/${row.id}`, kind: 'task', except: a.userId }); return { id } })
   route('POST', `${R}/:id/files`, { about: 'Attached a file' }, async (a, q) => { const r = resOf(q.params.resource!), row = getRow(a, r, q.params.id!, true), { files } = await q.files(); return { files: files.map((f) => store(f, { resource: r.key, recordId: row.id, by: a.userId })) } })
   route('POST', `${R}/:id/pin`, { body: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }), about: 'Moved a map pin' }, (a, q) => { const r = resOf(q.params.resource!); if (!['clients', 'staff'].includes(r.key)) throw notFound(); need(a, r.module, 3); getRow(a, r, q.params.id!); update(r.key, q.params.id!, { ...q.body, pinned: 1 }) })
