@@ -318,3 +318,23 @@ h1, h2, h3 { letter-spacing: -.005em } h1 { font-size: 34px; line-height: 1.15 }
 /* sign-in: the quote of the day fills the black panel */
 .side-quote { margin: 0; max-width: 18ch } .side-quote blockquote { margin: 0; font: 700 clamp(32px, 3.6vw, 60px)/1.16 var(--head); color: #fff; text-wrap: balance } .side-quote blockquote::before { content: '\201C' } .side-quote blockquote::after { content: '\201D' } .side-quote figcaption { margin-top: 20px; color: #bdbdbd; font-size: 16px } .side-quote figcaption::before { content: '— ' }
 .gate .brandside .side-quote { max-width: min(640px, 100%) }
+
+/* ---------- dashboard cards: full rows, equal heights, one calm style ---------- */
+.s10 { grid-column: span 10 !important }
+.dash-cards { align-items: stretch; gap: 18px } .dash-cards > div { display: flex; flex-direction: column; min-width: 0 } .dash-cards > div > * { flex: 1 } .dash-cards > div > .card, .dash-cards > div > section { display: flex; flex-direction: column }
+.dash-cards .card { padding: 24px 26px 26px; transition: box-shadow .15s } .dash-cards .card:hover { box-shadow: 0 0 0 1px var(--line-strong) }
+.dash-cards .card > header { margin-bottom: 16px; align-items: center } .dash-cards .card > header h2 { font-size: 21px }
+.dash-cards .card > header .link, .card > header > a.link { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px } .card > header > a.link::after { content: '→'; font-weight: 500; transition: translate .15s } .card > header > a.link:hover { text-decoration: none } .card > header > a.link:hover::after { translate: 3px 0 }
+.dash-cards .card > header .soft { font-size: 13.5px }
+/* "nothing yet" lines become a quiet box instead of floating text */
+.dash-cards .card > header + p.soft, .dash-cards .card > p.soft:only-of-type { flex: 1; display: grid; place-items: center; min-height: 92px; padding: 18px; border: 1px dashed var(--line-strong); border-radius: 14px; text-align: center; color: var(--faint); font-size: 14px }
+.dash-cards .list > li, .dash-cards .list > a { padding: 12px 0 } .dash-cards .list > a { border-radius: 10px } .dash-cards .list > a:hover { background: var(--hover); box-shadow: -12px 0 0 var(--hover), 12px 0 0 var(--hover) }
+.dash-cards .list small { font-size: 13px; color: var(--faint) }
+.dash-cards .card form.row { margin-top: auto; padding-top: 16px } .dash-cards .card .in.small { min-height: 42px; background: var(--fill); border-color: transparent }
+.dash-cards .bar { background: var(--sunk) }
+@media (max-width: 1180px) { .s10 { grid-column: span 12 !important } }
+@media (max-width: 900px) { .dash-cards { gap: 12px } .dash-cards .card { padding: 18px } }
+/* tags and notes in Omira colours: no stray blue */
+:root[data-theme='dark'] { --info: #f2f2f3; --info-bg: #1c1c1f } :root { --info: #2a2c31; --info-bg: #eceef1 }
+.stack > .card { padding: 24px 26px }
+.dash-cards .card > header + p.soft, .dash-cards .card > p.soft:only-of-type { display: block; flex: 0 0 auto; min-height: 0; padding: 30px 18px; margin-top: auto; margin-bottom: auto }
