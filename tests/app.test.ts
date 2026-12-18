@@ -646,3 +646,10 @@ test('team members give a birthday and Telegram, may add a second emergency cont
   const someone = await person('Ade Viewer', 'ade@viewer.test', 'member'), b = ok(await req(someone, 'GET', '/api/birthdays')); assert.ok(b.today.some((p: any) => p.id === s.id && p.first === 'Bimpe' && !p.me))
   run('UPDATE staff SET deleted_at=? WHERE id=?', new Date().toISOString(), s.id)
 })
+
+test('somebody who joins as an appointment setter is in the setter hub once accepted', async () => {
+  run('DELETE FROM usage_limits'); ok(await req(null, 'POST', '/api/request-account', { name: 'Sola Setter', email: 'sola@setter.test', username: 'solasetter', password: 'Omira-Test-Pass-77', job_title: 'Appointment setter', emergency_name: 'Femi Setter', emergency_phone: '08036660000', emergency_relation: 'Friend', ...HOME }))
+  const r = one("SELECT id FROM account_requests WHERE email='sola@setter.test'"); ok(await req(boss, 'POST', `/api/requests/${r.id}`, { approve: true, role: 'member' }))
+  const u = one("SELECT id, role FROM users WHERE email='sola@setter.test'"); assert.equal(u.role, 'setter')
+  const log = ok(await req(boss, 'GET', '/api/hub/log')); assert.ok(log.setters.some((x: any) => x.id === u.id))
+})

@@ -42,6 +42,9 @@ export const WORDS: Record<string, [string, string, string, string]> = { teamclo
 /** The three levels of the Nigerian team, lowest first. They decide whose salary and home address a person can see. */
 export const TIERS = ['Agent', 'Commander', 'Executive']
 /** The three kinds of job on the Nigerian team. */
+/** A job title that means calling businesses and booking meetings: these people belong in the appointment setter hub. */
+export const isSetterJob = (t?: string | null) => /appointment\s*sett|\bsetter\b/i.test(String(t ?? ''))
+export const JOIN_JOBS = ['Appointment setter', 'Virtual assistant', 'Omira office staff', 'Omira management']
 export const STAFF_KINDS = ['Virtual assistant', 'Omira office staff', 'Omira management']
 export const BADGES = ['HR', 'Lead appointment setter', 'Sales assistant', 'Operations lead', 'Team lead']
 /** Who an emergency contact is to the staff member. */
