@@ -82,6 +82,9 @@ export const QUOTES: Quote[] = ([
 /** The admin's own lines: one on each line, with the name after the last " - ". */
 export const ownQuotes = (): Quote[] => String(setting('quotes', '')).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => { const m = /^(.+?)\s+[-–—]\s+([^-–—]{2,80})$/.exec(l), clean = (s: string) => s.trim().replace(/^["“]+|["”]+$/g, ''); return m ? { text: clean(m[1]!), by: m[2]!.trim() } : { text: clean(l), by: '' } })
 
+/** Any quote at all, for the sign-in page. A new one each time the page opens. */
+export const anyQuote = (): Quote => { const pool = [...ownQuotes(), ...QUOTES]; return pool[randomInt(pool.length)]! }
+
 /** The same quote stays for the whole sign-in. Somebody who stays signed in gets a new one each day. */
 export function quoteFor(a: Actor): Quote | null {
   if (!a.sessionId) return null

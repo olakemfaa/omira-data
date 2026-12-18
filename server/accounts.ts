@@ -10,6 +10,7 @@ import { admins, notify, pushKey, subscribe, testPush } from './notify.ts'
 import { store } from './files.ts'
 import { device, nameVisitor } from './watch.ts'
 import { homeProblem, placeOf, townsIn } from './geo.ts'
+import { anyQuote } from './quotes.ts'
 import { today } from './time.ts'
 import { save } from './crud.ts'
 import { BADGES, byKey, DEPARTMENTS, GRANTS, RELATIONS, MODULES, ROLES, TIMEZONES, type Role } from '../shared/schema.ts'
@@ -40,6 +41,7 @@ const guard = (a: Actor, u: any) => { if (u.role === 'owner' && a.role !== 'owne
 export const publicUser = (u: any) => ({ id: u.id, name: u.name, email: u.email, username: u.username, role: u.role, status: u.status, phone: u.phone, avatar: u.avatar, mfa: !!u.mfa_on, created_at: u.created_at, last_login_at: u.last_login_at, zoom_email: u.zoom_email, grants: grantsFor(u), brainOff: json(u.brain_off, []), badge: one('SELECT badge FROM staff WHERE user_id=? AND deleted_at IS NULL', u.id)?.badge ?? (u.role === 'hr' ? 'HR' : null), staff: one('SELECT id, name FROM staff WHERE user_id=? AND deleted_at IS NULL', u.id) ?? null })
 
 export function accountRoutes(route: Route) {
+  route('GET', '/api/login-quote', { open: true }, () => anyQuote())
   route('GET', '/api/session', { open: true }, (a) => {
     const site = { company: setting('company', 'Omira Staffing'), setup: !hasOwner(), needsCode: config.hosted, requests: setting('allow_requests', true) }; if (!a) return { user: null, site }
     const u = who(a.userId); return { site, csrf: a.csrf, pushKey: pushKey(), user: { ...publicUser(u), staffId: a.staffId, timezone: u.timezone, prefs: json(u.prefs, {}), todo: leftToDo(u) }, unread: count('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL', a.userId), requests: isAdmin(a) ? count("SELECT COUNT(*) n FROM account_requests WHERE status='pending'") : 0, chat: count('SELECT COUNT(*) n FROM chat_messages m JOIN chat_members b ON b.room_id=m.room_id AND b.user_id=? WHERE m.at>COALESCE(b.read_at,\'\') AND m.user_id<>? AND m.deleted_at IS NULL', a.userId, a.userId) }

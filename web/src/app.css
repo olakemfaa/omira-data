@@ -194,3 +194,10 @@ dialog { border: 0; padding: 0; background: var(--raised); color: var(--ink); bo
 .perms { display: grid; gap: 8px } .perms details { border: 1px solid var(--line); border-radius: 8px; padding: 0 14px } .perms summary { display: flex; align-items: center; gap: 10px; padding: 12px 0; cursor: pointer; list-style: none } .perms summary::-webkit-details-marker { display: none } .perms details[open] { padding-bottom: 12px } .perm { display: flex; align-items: center; gap: 12px; min-height: 46px; border-top: 1px solid var(--line) } .perm .switch { flex: 1; min-width: 0 } .perm-pick { width: 232px; flex: none } .perms details > .link { margin-top: 10px }
 .hours { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line) }
 @media (max-width: 760px) { .perm-pick { width: 148px } }
+
+/* Sign-in page: OMIRA DATA logo, password eye, quote */
+.wordmark { display: flex; align-items: center; gap: 14px } .gate .brandside .wordmark img, .wordmark img { width: 64px; height: 64px; flex: none } .wordmark b { font: 800 34px/1 var(--head); letter-spacing: .01em } .wordmark b span { color: var(--mark); margin-left: .28em } .gate .brandside .wordmark b { color: #fff }
+.gate .wordmark.mini { display: none } .gate .wordmark.mini img { width: 44px; height: 44px } .gate .wordmark.mini b { font-size: 24px }
+.pw { position: relative } .pw .in { width: 100%; padding-right: 46px } .pw .icon { position: absolute; right: 4px; top: 50%; transform: translateY(-50%) }
+.signin-quote { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line) } .signin-quote blockquote { font-size: 16px; font-weight: 600 }
+@media (max-width: 900px) { .gate .wordmark.mini { display: flex } }
