@@ -11,15 +11,16 @@ const TONE: Record<string, any> = { Executive: 'good', Commander: 'info', Agent:
 const wa = (p: string) => `https://wa.me/${String(p).replace(/\D/g, '').replace(/^0/, '234')}`
 const Level = ({ v }: { v?: string | null }) => (v ? <Tag tone={TONE[v]}>{v}</Tag> : null)
 
-/** One person's salary, paid monthly, and their level. Admins change both; the naira figure uses the rate the payroll uses. */
+/** One person's monthly salary in naira, with the dollars it comes to at the current rate, and their level. */
 export function PayLevel({ row, reload }: { row: any; reload: () => void }) {
   const admin = isAdmin(), setPay = can('staff_payments', 3), fx = useGet<any>('/api/rate', 600), R = fx.data?.rate as number | undefined, [edit, setEdit] = useState(false), [rate, setRate] = useState(false)
-  const sees = row.pay_usd !== undefined; if (!admin && !sees) return null
-  return <Card title="Salary and level" text="Everybody is paid monthly." acts={(admin || setPay) && <Button size="small" onClick={() => setEdit(true)}>{row.pay_usd ? 'Change' : 'Set salary'}</Button>}>
+  const N = row.pay_ngn ?? (row.pay_usd && R ? Math.round(row.pay_usd * R) : null), D = row.pay_ngn && R ? Math.round((row.pay_ngn / R) * 100) / 100 : row.pay_usd ?? null
+  const sees = row.pay_ngn !== undefined || row.pay_usd !== undefined; if (!admin && !sees) return null
+  return <Card title="Salary and level" text="Everybody is paid monthly." acts={(admin || setPay) && <Button size="small" onClick={() => setEdit(true)}>{N ? 'Change' : 'Set salary'}</Button>}>
     <div className="row wrap" style={{ gap: 28, alignItems: 'flex-end' }}>
       <span><span className="soft" style={{ display: 'block' }}>Level</span>{row.tier ? <Level v={row.tier} /> : <span className="faint">Not set</span>}</span>
-      {sees && <span><span className="soft" style={{ display: 'block' }}>Monthly salary</span><b className="money" style={{ font: '700 24px var(--head)' }}>{row.pay_usd ? usd(row.pay_usd) : 'Not set'}</b></span>}
-      {sees && row.pay_usd > 0 && R && <span><span className="soft" style={{ display: 'block' }}>In naira, at {num(R)}{fx.data?.manual ? ' (your rate)' : ' (live rate)'}</span><b className="money" style={{ font: '700 24px var(--head)' }}>{ngn(row.pay_usd * R)}</b></span>}
+      {sees && <span><span className="soft" style={{ display: 'block' }}>Monthly salary</span><b className="money" style={{ font: '700 24px var(--head)' }}>{N ? ngn(N) : 'Not set'}</b></span>}
+      {sees && D && R && <span><span className="soft" style={{ display: 'block' }}>In dollars, at {num(R)}{fx.data?.manual ? ' (your rate)' : ' (live rate)'}</span><b className="money" style={{ font: '600 18px var(--head)' }}>{usd(D)}</b></span>}
       {can('payroll', 3) && <Button size="small" kind="plain" onClick={() => setRate(true)}>Change the rate</Button>}
     </div>
     {edit && <EditPay row={row} rate={R} onClose={() => setEdit(false)} done={() => { setEdit(false); reload(); stale('/api/r/staff', '/api/team-directory', '/api/payroll') }} />}
@@ -27,14 +28,14 @@ export function PayLevel({ row, reload }: { row: any; reload: () => void }) {
   </Card>
 }
 
-/** Type the salary in naira or in dollars: the other one follows at today's rate. It is kept in dollars, like payroll. */
+/** Type the salary in naira, or in dollars to have the naira worked out. It is kept in naira, so it does not move when the rate does. */
 function EditPay({ row, rate, onClose, done }: { row: any; rate?: number; onClose: () => void; done: () => void }) {
-  const admin = isAdmin(), setPay = can('staff_payments', 3), [d, setD] = useState(row.pay_usd ? String(row.pay_usd) : ''), [n, setN] = useState(row.pay_usd && rate ? String(Math.round(row.pay_usd * rate)) : ''), [tier, setTier] = useState<string>(row.tier ?? ''), [busy, act] = useAct()
+  const admin = isAdmin(), setPay = can('staff_payments', 3), N0 = row.pay_ngn ?? (row.pay_usd && rate ? Math.round(row.pay_usd * rate) : null), [n, setN] = useState(N0 ? String(N0) : ''), [d, setD] = useState(N0 && rate ? String(Math.round((N0 / rate) * 100) / 100) : ''), [tier, setTier] = useState<string>(row.tier ?? ''), [busy, act] = useAct()
   const typeD = (v: string) => { setD(v); setN(rate && Number(v) ? String(Math.round(Number(v) * rate)) : '') }, typeN = (v: string) => { setN(v); setD(rate && Number(v) ? String(Math.round((Number(v) / rate) * 100) / 100) : '') }
-  const save = () => act(async () => { const b: any = {}; if (setPay) b.pay_usd = d === '' ? null : Number(d); if (admin) b.tier = tier || null; await api('PATCH', `/api/r/staff/${row.id}`, b); done() }, 'Saved')
-  return <Dialog title={`${row.name}: salary and level`} text="Paid monthly. Type it in naira or in dollars and the other fills in at the current rate." onClose={onClose} foot={<Button kind="main" busy={busy} disabled={d !== '' && !(Number(d) >= 0)} onClick={() => void save()}>Save</Button>}>
+  const save = () => act(async () => { const b: any = {}; if (setPay) b.pay_ngn = n === '' ? null : Math.round(Number(n)); if (admin) b.tier = tier || null; await api('PATCH', `/api/r/staff/${row.id}`, b); done() }, 'Saved')
+  return <Dialog title={`${row.name}: salary and level`} text="Paid monthly, in naira. You can also type dollars and the naira fills in at the current rate." onClose={onClose} foot={<Button kind="main" busy={busy} disabled={n !== '' && !(Number(n) >= 0)} onClick={() => void save()}>Save</Button>}>
     <div className="stack">
-      {setPay && <div className="grid2"><Text label="Monthly salary in naira" type="number" inputMode="decimal" value={n} onChange={typeN} disabled={!rate} help={rate ? `At ${num(rate)} naira for a dollar.` : 'The rate is not known yet.'} /><Text label="Monthly salary in dollars" type="number" inputMode="decimal" value={d} onChange={typeD} /></div>}
+      {setPay && <div className="grid2"><Text label="Monthly salary in naira" type="number" inputMode="decimal" value={n} onChange={typeN} help="This is what is saved." /><Text label="Monthly salary in dollars" type="number" inputMode="decimal" value={d} onChange={typeD} disabled={!rate} help={rate ? `At ${num(rate)} naira for a dollar.` : 'The rate is not known yet.'} /></div>}
       {admin && <Field label="Level" help="Executives see everybody's salary and home address. Commanders see the salaries of agents. Agents see their own.">{(id) => <Pick id={id} any="Not set" value={tier} options={TIERS} onChange={setTier} />}</Field>}
     </div>
   </Dialog>
@@ -59,10 +60,10 @@ export function Everyone() {
   const d = useGet<any>('/api/team-directory', 60), [find, setFind] = useState(''), [open, setOpen] = useState<string | null>(null)
   return <Load of={d}>{(x) => {
     const f = find.trim().toLowerCase(), rows: any[] = x.rows.filter((p: any) => !f || [p.name, p.job_title, p.city, p.state, p.tier, p.badge, p.department].some((v) => String(v ?? '').toLowerCase().includes(f))), sel = x.rows.find((p: any) => p.id === open)
-    const by = (k: string, none: string) => Object.entries(x.rows.reduce((m: Record<string, number>, p: any) => { const v = p[k] || none; m[v] = (m[v] ?? 0) + 1; return m }, {})).map(([k, n]) => ({ k, n: n as number })).sort((a, b) => b.n - a.n), paid = x.rows.filter((p: any) => p.pay_usd > 0)
+    const by = (k: string, none: string) => Object.entries(x.rows.reduce((m: Record<string, number>, p: any) => { const v = p[k] || none; m[v] = (m[v] ?? 0) + 1; return m }, {})).map(([k, n]) => ({ k, n: n as number })).sort((a, b) => b.n - a.n), paid = x.rows.filter((p: any) => p.pay_ngn > 0)
     if (!x.rows.length) return <Empty title="Nobody on the team yet" text="People show here once their account is accepted." />
     return <div className="stack">
-      <Figures items={[{ label: 'On the team', value: num(x.rows.length) }, ...TIERS.map((t) => ({ label: t + 's', value: num(x.rows.filter((p: any) => p.tier === t).length) })), { label: 'No level yet', value: num(x.rows.filter((p: any) => !p.tier).length) }, ...(paid.length ? [{ label: 'Salaries you can see, a month', value: <span className="money">{usd(paid.reduce((n: number, p: any) => n + Number(p.pay_usd), 0))}</span>, note: x.rate ? ngn(paid.reduce((n: number, p: any) => n + Number(p.pay_usd), 0) * x.rate) : undefined }] : [])]} />
+      <Figures items={[{ label: 'On the team', value: num(x.rows.length) }, ...TIERS.map((t) => ({ label: t + 's', value: num(x.rows.filter((p: any) => p.tier === t).length) })), { label: 'No level yet', value: num(x.rows.filter((p: any) => !p.tier).length) }, ...(paid.length ? [{ label: 'Salaries you can see, a month', value: <span className="money">{ngn(paid.reduce((n: number, p: any) => n + Number(p.pay_ngn), 0))}</span>, note: `${usd(Math.round(paid.reduce((n: number, p: any) => n + Number(p.pay_usd ?? 0), 0)))} in dollars` }] : [])]} />
       <details><summary className="link" style={{ cursor: 'pointer' }}>Charts of the team</summary><div className="cols mt"><Card className="s4" title="By level"><Ring size={130} rows={by('tier', 'No level yet')} /></Card><Card className="s4" title="By state"><Ring size={130} rows={by('state', 'Not given')} /></Card><Card className="s4" title="By job"><Ring size={130} rows={by('job_title', 'Not given')} /></Card></div></details>
       <div style={{ maxWidth: 360 }}><Text label="Find someone" type="search" value={find} onChange={setFind} placeholder="Name, job, town or level" /></div>
       <div className="people-grid">{rows.map((p) => <button key={p.id} className="person-card" onClick={() => setOpen(p.id)}><Avatar size="big" name={p.name} src={p.photo} /><b>{p.name}</b><span className="row wrap" style={{ gap: 6, justifyContent: 'center' }}><Level v={p.tier} /><Badge v={p.badge} /></span><small className="soft">{[p.job_title, p.city].filter(Boolean).join(', ')}</small></button>)}</div>
@@ -80,8 +81,8 @@ function Profile({ p, rate, admin, onClose, reload }: { p: any; rate?: number; a
       <div className="row wrap" style={{ gap: 8 }}>{p.phone && <a className="btn small" href={`tel:${p.phone}`}><Phone size={15} aria-hidden />Call</a>}{(p.whatsapp || p.phone) && <a className="btn small" href={wa(p.whatsapp || p.phone)} target="_blank" rel="noreferrer"><MessageCircle size={15} aria-hidden />WhatsApp</a>}{p.email && <a className="btn small" href={`mailto:${p.email}`}><Mail size={15} aria-hidden />Email</a>}</div>
       <div className="grid2">{line('Phone', p.phone)}{line('WhatsApp', p.whatsapp && p.whatsapp !== p.phone ? p.whatsapp : null)}{line('Email', p.email)}{line('Town', [p.city, p.state].filter(Boolean).join(', '))}{line('Birthday', p.birthday ? new Date(`2000-${p.birthday}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }) : null)}{line('With Omira since', p.start_date ? day(p.start_date) : null)}</div>
       {p.address !== undefined && <Card title="Home address">{p.address ? <p>{p.address}{p.city ? `, ${p.city}` : ''}{p.state ? `, ${p.state}` : ''}</p> : <p className="soft">Not given yet.</p>}</Card>}
-      {p.pay_usd !== undefined && <Card title="Monthly salary" acts={admin && <Button size="small" onClick={() => setEdit(true)}>Change</Button>}>{p.pay_usd ? <p><b className="money" style={{ font: '700 22px var(--head)' }}>{usd(p.pay_usd)}</b>{rate ? <span className="soft">, {ngn(p.pay_usd * rate)} at {num(rate)}</span> : null}</p> : <p className="soft">Not set.</p>}</Card>}
-      {admin && p.pay_usd === undefined && <Button onClick={() => setEdit(true)}>Set salary and level</Button>}
+      {p.pay_usd !== undefined && <Card title="Monthly salary" acts={admin && <Button size="small" onClick={() => setEdit(true)}>Change</Button>}>{p.pay_ngn ? <p><b className="money" style={{ font: '700 22px var(--head)' }}>{ngn(p.pay_ngn)}</b>{p.pay_usd ? <span className="soft">, {usd(p.pay_usd)} at {num(rate ?? 0)}</span> : null}</p> : <p className="soft">Not set.</p>}</Card>}
+      {admin && p.pay_ngn === undefined && <Button onClick={() => setEdit(true)}>Set salary and level</Button>}
       {admin && <div><Button size="small" kind="plain" onClick={() => go(`/r/staff/${p.id}`)}>Open the full staff record</Button></div>}
     </div>
     {edit && <EditPay row={p} rate={rate} onClose={() => setEdit(false)} done={() => { setEdit(false); reload(); stale('/api/r/staff', '/api/payroll') }} />}

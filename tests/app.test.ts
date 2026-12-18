@@ -626,3 +626,12 @@ test('job types and job titles: three types, and a role added once is in the lis
   assert.equal((await req(va, 'POST', '/api/job-titles', { name: 'Boss of all' })).s, 403)
   const inv = ok(await req(boss, 'POST', '/api/invites/staff', { role: 'member', kind: 'Omira management', job_title: 'Night Dispatcher' })); assert.ok(inv.link)
 })
+
+test('salaries are kept in naira: dollars follow the rate, payroll shows both', async () => {
+  ok(await req(boss, 'PUT', '/api/rate', { rate: 1600 })); const p = await person('Nora Naira', 'nora@naira.test', 'member'), s = ok(await req(boss, 'POST', '/api/r/staff', { name: 'Nora Naira', user_id: p.id, pay_ngn: 480000 })).row
+  assert.deepEqual([s.pay_ngn, s.pay_usd], [480000, 300])
+  let row = ok(await req(boss, 'GET', '/api/payroll')).rows.find((r: any) => r.id === s.id); assert.deepEqual([row.naira, row.monthly], [480000, 300])
+  ok(await req(boss, 'PUT', '/api/rate', { rate: 2000 })); row = ok(await req(boss, 'GET', '/api/payroll')).rows.find((r: any) => r.id === s.id); assert.deepEqual([row.naira, row.monthly], [480000, 240])
+  const d = ok(await req(p, 'GET', '/api/team-directory')).rows.find((r: any) => r.id === s.id); assert.deepEqual([d.pay_ngn, d.pay_usd], [480000, 240])
+  ok(await req(boss, 'PUT', '/api/rate', { rate: null })); run('UPDATE staff SET deleted_at=? WHERE id=?', new Date().toISOString(), s.id)
+})

@@ -10,6 +10,7 @@ import { notify } from './notify.ts'
 import { DateTime, month, today, zone } from './time.ts'
 import { nameOf } from './watch.ts'
 import { sees, tierOf } from './levels.ts'
+import { rate } from './rules.ts'
 import { KEPT, REF_TABLES, RESOURCES, byKey, type Level, type Field, type Resource } from '../shared/schema.ts'
 
 export const phoneNorm = (v: any) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d }
@@ -35,7 +36,7 @@ export function shape(a: Actor, r: Resource, rows: any[]) {
   const refs: Record<string, Record<string, string>> = {}, get = (kind: string, ids: string[]) => { const t = kind === 'user' ? { table: 'users', title: 'name' } : REF_TABLES[kind]!; const m = (refs[kind] ??= {}), miss = [...new Set(ids.filter((x) => x && !(x in m)))]; for (let i = 0; i < miss.length; i += 400) { const c = miss.slice(i, i + 400); for (const x of all(`SELECT id, ${t.title} n FROM ${t.table} WHERE id IN (${c.map(() => '?').join(',')})`, ...c)) m[x.id] = x.n } }
   for (const f of r.fields) if (f.t === 'ref' || f.t === 'user') get(f.t === 'user' ? 'user' : f.ref!, rows.map((x) => x[f.k]))
   const mine = r.key === 'staff' ? tierOf(a) : 0
-  return rows.map((x) => { const o: any = { id: x.id, created_at: x.created_at, updated_at: x.updated_at, created_by: x.created_by, deleted_at: x.deleted_at ?? undefined, lat: x.lat ?? undefined, lon: x.lon ?? undefined, pinned: x.pinned ?? undefined }; if (x.birthday) o.age = ageOf(x.birthday); for (const f of r.fields) { if (!canField(a, f)) continue; const v = x[f.k]; o[f.k] = f.t === 'multi' ? json(v, []) : f.t === 'bool' ? (r.key === 'applicants' && v === null ? null : !!v) : f.t === 'private' ? (v ? '••••' + unseal(v).slice(-4) : null) : v ?? null; if ((f.t === 'ref' || f.t === 'user') && v) o[f.k + '__name'] = refs[f.t === 'user' ? 'user' : f.ref!]?.[v] ?? 'Removed' } if (r.key === 'applicants') { o.answers = json(x.answers, []); if (isAdmin(a)) { o.ip = x.ip; o.place = x.place; o.device = x.device } o.ai_note = x.ai_note } if (r.key === 'interviews') { o.ai_state = x.ai_state; o.recorded = !!x.file_id } if (r.key === 'staff') { o.photo = x.photo ?? null; o.agreement_at = x.agreement_id ? x.agreement_at : null; const see = sees(a, x, mine); if (!see.pay) delete o.pay_usd; if (!see.home) { delete o.address; o.lat = undefined; o.lon = undefined; o.pinned = undefined } } return o })
+  return rows.map((x) => { const o: any = { id: x.id, created_at: x.created_at, updated_at: x.updated_at, created_by: x.created_by, deleted_at: x.deleted_at ?? undefined, lat: x.lat ?? undefined, lon: x.lon ?? undefined, pinned: x.pinned ?? undefined }; if (x.birthday) o.age = ageOf(x.birthday); for (const f of r.fields) { if (!canField(a, f)) continue; const v = x[f.k]; o[f.k] = f.t === 'multi' ? json(v, []) : f.t === 'bool' ? (r.key === 'applicants' && v === null ? null : !!v) : f.t === 'private' ? (v ? '••••' + unseal(v).slice(-4) : null) : v ?? null; if ((f.t === 'ref' || f.t === 'user') && v) o[f.k + '__name'] = refs[f.t === 'user' ? 'user' : f.ref!]?.[v] ?? 'Removed' } if (r.key === 'applicants') { o.answers = json(x.answers, []); if (isAdmin(a)) { o.ip = x.ip; o.place = x.place; o.device = x.device } o.ai_note = x.ai_note } if (r.key === 'interviews') { o.ai_state = x.ai_state; o.recorded = !!x.file_id } if (r.key === 'staff') { o.photo = x.photo ?? null; o.agreement_at = x.agreement_id ? x.agreement_at : null; const see = sees(a, x, mine); if (!see.pay) { delete o.pay_usd; delete o.pay_ngn } if (!see.home) { delete o.address; o.lat = undefined; o.lon = undefined; o.pinned = undefined } } return o })
 }
 function clean(a: Actor, r: Resource, body: Record<string, any>, old: any | null) {
   const o: Record<string, any> = {}; for (const f of r.fields) {
@@ -55,7 +56,9 @@ function clean(a: Actor, r: Resource, body: Record<string, any>, old: any | null
     else if (f.t === 'private') { if (String(v).startsWith('••••')) continue; o[f.k] = seal(String(v).trim().slice(0, 60)) }
     else if (f.t === 'ref' || f.t === 'user') { const t = f.t === 'user' ? 'users' : REF_TABLES[f.ref!]!.table; if (!one(`SELECT 1 x FROM ${t} WHERE id=?`, String(v))) throw new AppError(422, 'link', `Choose "${f.label}" from the list.`); o[f.k] = String(v) }
     else o[f.k] = String(v).slice(0, f.t === 'long' ? 60_000 : 600)
-  } return o
+  }
+  if (r.key === 'staff') { const R = rate().rate; if (body.pay_ngn !== undefined && o.pay_ngn !== undefined) o.pay_usd = o.pay_ngn && R ? Math.round((Number(o.pay_ngn) / R) * 100) / 100 : o.pay_ngn ? old?.pay_usd ?? null : null; else if (body.pay_usd !== undefined && body.pay_usd !== '' && body.pay_ngn === undefined && byKey.staff!.fields.some((f) => f.k === 'pay_usd' && canField(a, f, true))) { const u = body.pay_usd === null ? null : Number(body.pay_usd); o.pay_usd = u !== null && Number.isFinite(u) ? u : null; o.pay_ngn = o.pay_usd && R ? Math.round(o.pay_usd * R) : null } if (body.pay_ngn !== undefined || body.pay_usd !== undefined) o.pay_period = 'Monthly' } // the salary is kept in naira
+  return o
 }
 export function keepHistory(a: Actor | null, resource: string, id: string, kind: string, changes: any) { insert('history', { resource, record_id: id, user_id: a?.userId ?? null, who: a?.name ?? 'OMIRA DATA', at: now(), kind, changes: JSON.stringify(changes ?? {}).slice(0, 8000) }) }
 type Hook = (a: Actor, row: any, old: any | null) => void
