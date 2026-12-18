@@ -315,3 +315,6 @@ h1, h2, h3 { letter-spacing: -.005em } h1 { font-size: 34px; line-height: 1.15 }
 .page, .crumb, .page-tabs { max-width: 1680px; margin-left: 0; margin-right: 0 } .page.slim { max-width: 900px }
 .hero::after { width: 50%; max-width: 560px; background-position: center; background-size: auto 112%; -webkit-mask-image: radial-gradient(ellipse 62% 75% at 60% 55%, #000 50%, transparent 100%); mask-image: radial-gradient(ellipse 62% 75% at 60% 55%, #000 50%, transparent 100%) }
 :root[data-theme='dark'] .gate .brandside { box-shadow: -1px 0 0 #1c1c1f }
+/* sign-in: the quote of the day fills the black panel */
+.side-quote { margin: 0; max-width: 18ch } .side-quote blockquote { margin: 0; font: 700 clamp(32px, 3.6vw, 60px)/1.16 var(--head); color: #fff; text-wrap: balance } .side-quote blockquote::before { content: '\201C' } .side-quote blockquote::after { content: '\201D' } .side-quote figcaption { margin-top: 20px; color: #bdbdbd; font-size: 16px } .side-quote figcaption::before { content: '— ' }
+.gate .brandside .side-quote { max-width: min(640px, 100%) }
