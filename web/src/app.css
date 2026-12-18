@@ -338,3 +338,27 @@ h1, h2, h3 { letter-spacing: -.005em } h1 { font-size: 34px; line-height: 1.15 }
 :root[data-theme='dark'] { --info: #f2f2f3; --info-bg: #1c1c1f } :root { --info: #2a2c31; --info-bg: #eceef1 }
 .stack > .card { padding: 24px 26px }
 .dash-cards .card > header + p.soft, .dash-cards .card > p.soft:only-of-type { display: block; flex: 0 0 auto; min-height: 0; padding: 30px 18px; margin-top: auto; margin-bottom: auto }
+
+/* ---------- phones: a tighter, smaller layout ---------- */
+@media (max-width: 900px) {
+  body { font-size: 14px } h1 { font-size: 24px } h2 { font-size: 16px }
+  .top { height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 12px 0; gap: 6px } .top-logo img { height: 30px }
+  .top .icon, .icon.box { width: 38px; height: 38px; border-radius: 10px } .top .icon svg { width: 17px; height: 17px } .top .btn.small { min-height: 38px; padding: 0 10px; border-radius: 10px } .top .icon .dot { top: 3px; right: 3px }
+  .crumb { padding: 12px 14px 0; font-size: 10.5px; letter-spacing: .12em } .page { padding: 10px 14px 24px } .crumb + .page { padding-top: 4px } .page-tabs { padding: 10px 14px 0 } .page-tabs .tabs a, .page-tabs .tabs button { padding: 7px 10px; font-size: 13.5px }
+  .ph { margin-bottom: 14px; gap: 10px } .ph p { font-size: 13.5px }
+  .stack { gap: 12px } .cols, .dash-cards { gap: 12px }
+  .btn { min-height: 38px; padding: 0 12px; font-size: 13.5px; border-radius: 10px } .btn.small { min-height: 32px; font-size: 13px } .btn.big { min-height: 48px; font-size: 15px } .btn svg { width: 15px; height: 15px }
+  .in { min-height: 42px; font-size: 16px; padding: 8px 11px }
+  .card, .dash-cards .card, .stack > .card { padding: 14px 15px; border-radius: 16px } .card > header, .dash-cards .card > header { margin-bottom: 10px; gap: 8px } .card > header h2, .dash-cards .card > header h2 { font-size: 16.5px; min-width: 0 } .card > header > a.link, .card .link { font-size: 13px } .card > header p { margin-top: -6px; font-size: 13px }
+  .list > li, .list > a, .dash-cards .list > li, .dash-cards .list > a { padding: 9px 0; gap: 10px } .list small, .dash-cards .list small { font-size: 12.5px } .list.pad > * { padding-left: 15px; padding-right: 15px } td:first-child, th:first-child { padding-left: 15px } td:last-child, th:last-child { padding-right: 15px } th, td { padding-top: 8px; padding-bottom: 8px; font-size: 13.5px }
+  .dash-cards .card > header + p.soft, .dash-cards .card > p.soft:only-of-type { padding: 18px 12px; font-size: 13px; border-radius: 12px }
+  .hero { padding: 18px 16px; border-radius: 16px; gap: 8px } .hero .when { font-size: 11px; gap: 7px } .hero .when svg { width: 14px; height: 14px } .hero h1 { font-size: 26px } .hero p { font-size: 13.5px } .hero .row { margin-top: 6px; gap: 8px }
+  .goal { padding: 16px; border-radius: 16px; gap: 2px } .goal h2 { font-size: 16px } .goal .tag { font-size: 11.5px } .goal b { font-size: 30px; margin-top: 6px } .goal .soft, .goal footer { font-size: 13px } .goal .bar { margin-top: 10px; height: 6px } .goal footer { margin-top: 6px }
+  .figures { gap: 10px } .fig { padding: 12px 13px; border-radius: 14px; column-gap: 8px; align-items: center } .fig > .chip-ico { width: 28px; height: 28px; border-radius: 8px } .fig > .chip-ico svg { width: 15px; height: 15px } .fig > span { font-size: 12.5px; line-height: 1.25 } .fig > b { font-size: 22px; margin-top: 8px } .fig > small { font-size: 12px; margin-top: 2px }
+  .insight p, .insight b { font-size: 13.5px } .quote blockquote { font-size: 15px }
+  .phonebar { padding: 4px 4px calc(4px + env(safe-area-inset-bottom)) } .phonebar a, .phonebar button { font-size: 11px; gap: 2px; padding: 2px } .phonebar i { width: 42px; height: 28px; border-radius: 9px } .phonebar svg { width: 18px; height: 18px }
+  .tag { font-size: 12px; padding: 1px 7px } .chip { min-height: 30px; font-size: 13px; padding: 0 10px }
+  .rail-link { min-height: 40px; font-size: 15px } .rail-group > button { padding: 10px 12px; font-size: 15px } .rail-top { padding: 18px 16px 8px } .rail-top .logo { width: 120px }
+  .gate .box > .logo { width: 110px; margin-bottom: 20px } .gate .box h1 { font-size: 24px } .gate .in { min-height: 50px } .gate form, .gate .box { gap: 14px } .gate .field > label { font-size: 14px } .gate .ask-line { font-size: 14.5px }
+}
+@media (max-width: 900px) { .top-logo img { height: 34px } .dash-top { gap: 12px } .empty { padding: 28px 16px; gap: 8px } .empty b { font-size: 15.5px } }
