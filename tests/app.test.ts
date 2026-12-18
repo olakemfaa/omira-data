@@ -653,3 +653,14 @@ test('somebody who joins as an appointment setter is in the setter hub once acce
   const u = one("SELECT id, role FROM users WHERE email='sola@setter.test'"); assert.equal(u.role, 'setter')
   const log = ok(await req(boss, 'GET', '/api/hub/log')); assert.ok(log.setters.some((x: any) => x.id === u.id))
 })
+
+test('everybody sees a team member\'s state; only executives and admins see the city or town', async () => {
+  const mk = async (name: string, tier: string) => { const p = await person(name, `${name.split(' ')[0].toLowerCase()}@town.test`, 'member'), s = ok(await req(boss, 'POST', '/api/r/staff', { name, user_id: p.id, tier })).row; run("UPDATE staff SET state='Lagos', city='Ikeja' WHERE id=?", s.id); return { p, s } }
+  const ag = await mk('Agnes Agent', 'Agent'), ex = await mk('Ezra Exec', 'Executive'), other = await mk('Olu Other', 'Agent')
+  const seen = async (who: any) => ok(await req(who, 'GET', '/api/team-directory')).rows.find((r: any) => r.id === other.s.id)
+  let r = await seen(ag.p); assert.equal(r.state, 'Lagos'); assert.equal(r.city, undefined)
+  r = await seen(ex.p); assert.deepEqual([r.state, r.city], ['Lagos', 'Ikeja'])
+  r = await seen(boss); assert.deepEqual([r.state, r.city], ['Lagos', 'Ikeja'])
+  r = await seen(other.p); assert.deepEqual([r.state, r.city], ['Lagos', 'Ikeja'])
+  for (const x of [ag, ex, other]) run('UPDATE staff SET deleted_at=? WHERE id=?', new Date().toISOString(), x.s.id)
+})
