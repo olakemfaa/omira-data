@@ -201,3 +201,8 @@ dialog { border: 0; padding: 0; background: var(--raised); color: var(--ink); bo
 .pw { position: relative } .pw .in { width: 100%; padding-right: 46px } .pw .icon { position: absolute; right: 4px; top: 50%; transform: translateY(-50%) }
 .signin-quote { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line) } .signin-quote blockquote { font-size: 16px; font-weight: 600 }
 @media (max-width: 900px) { .gate .wordmark.mini { display: flex } }
+
+/* The team directory: one card for each person. */
+.people-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) }
+.person-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 12px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); cursor: pointer; min-width: 0; overflow-wrap: anywhere }
+.person-card:hover { background: var(--hover) } .person-card:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px }
