@@ -14,10 +14,10 @@
   --r1: 8px; --r2: 12px; --r3: 20px; --r4: 26px; --ease: cubic-bezier(.2, .8, .2, 1); color-scheme: light
 }
 :root[data-theme='dark'] {
-  --bg: #121316; --surface: #1c1d21; --raised: #24252a; --sunk: #25262b; --fill: #2a2b30; --ink: #f3f4f6; --soft: #aeb2ba; --faint: #8d929b; --line: #2b2d32; --line-strong: #41444b; --hover: #26272c; --picked: #3a1517; --brand-text: #ff7070; --rail: #000;
-  --good: #6fd196; --good-bg: #12301e; --warn: #f0c063; --warn-bg: #33270d; --bad: #ff9088; --bad-bg: #3a1513; --info: #8fbcf5; --info-bg: #13263f; --idle: #c3c5ca; --idle-bg: #2c2d32;
-  --c1: #e23b3b; --c2: #3987e5; --c3: #c98500; --c4: #199e70; --c5: #9085e9; --c6: #d55181; --c0: #6b6d72; --grid: #2a2b30; --axis: #474950; --seq: 226, 59, 59;
-  --shadow: 0 0 0 1px rgb(255 255 255 / .02); --pop: 0 16px 48px rgb(0 0 0 / .6), 0 0 0 1px #2d2e33; --veil: rgb(0 0 0 / .62); color-scheme: dark
+  --brand: #e10606; --bg: #000; --surface: #0c0c0d; --raised: #151517; --sunk: #141416; --fill: #141416; --ink: #fff; --soft: #a9a9ad; --faint: #85858a; --line: #1e1e21; --line-strong: #333337; --hover: #18181b; --picked: #2b0606; --brand-text: #ff3434; --rail: #000;
+  --good: #4fd18a; --good-bg: #0b2416; --warn: #f0c063; --warn-bg: #2a1f08; --bad: #ff5a52; --bad-bg: #2e0b0a; --info: #8fbcf5; --info-bg: #0f1d31; --idle: #c3c3c6; --idle-bg: #1c1c1f;
+  --c1: #e10606; --c2: #3987e5; --c3: #c98500; --c4: #199e70; --c5: #9085e9; --c6: #d55181; --c0: #5a5a5e; --grid: #1c1c1f; --axis: #3a3a3e; --seq: 225, 6, 6;
+  --shadow: 0 0 0 1px #1c1c1f; --pop: 0 16px 48px rgb(0 0 0 / .8), 0 0 0 1px #26262a; --veil: rgb(0 0 0 / .72); color-scheme: dark
 }
 /* Everything about the team in Nigeria is green. */
 :root[data-team='ng'] { --brand: #00734a; --mark: #14b877; --picked: #e0f3ea; --brand-text: #006341; --c1: #00804d; --c4: #d21414; --seq: 0, 128, 77; --flag: #008751 }
@@ -296,3 +296,22 @@ h1, h2, h3 { letter-spacing: -.005em } h1 { font-size: 34px; line-height: 1.15 }
 @media (max-width: 1400px) { .hero .quote { display: none } }
 @media (max-width: 900px) { .hero::after { width: 55% } }
 .rail-me > .icon { flex: none; padding: 0 } .rail-me .grow { flex: 1 1 auto }
+
+/* Black is the default look: pure black canvas, near-black panels, Omira red and white. */
+:root[data-theme='dark'] .rail { background: #0a0a0b; box-shadow: 0 0 0 1px #1c1c1f }
+:root[data-theme='dark'] .rail-group > button { background: #121214 } :root[data-theme='dark'] .rail-group > button:hover { background: #18181b; box-shadow: inset 0 0 0 1px #26262a }
+:root[data-theme='dark'] .card, :root[data-theme='dark'] .fig { background: #0c0c0d; border-color: #1c1c1f; box-shadow: 0 0 0 1px #1c1c1f }
+:root[data-theme='dark'] .fig > .chip-ico { background: #2b0606; color: #ff3434 }
+:root[data-theme='dark'] .find, :root[data-theme='dark'] .top .icon, :root[data-theme='dark'] .me-pill, :root[data-theme='dark'] .top .btn:not(.main) { background: #0c0c0d; box-shadow: 0 0 0 1px #1e1e21 }
+:root[data-theme='dark'] .page-tabs .tabs { background: #0c0c0d; box-shadow: 0 0 0 1px #1e1e21 }
+:root[data-theme='dark'] .hero { background: #050505; box-shadow: 0 0 0 1px #1c1c1f } :root[data-theme='dark'] .goal { background: #0c0c0d; box-shadow: 0 0 0 1px #1c1c1f }
+:root[data-theme='dark'] .gate, :root[data-theme='dark'] .gate .formside { background: #000 }
+:root[data-theme='dark'] .phonebar, :root[data-theme='dark'] .top { border-color: #1c1c1f }
+/* the banner's sphere sits whole at the right, not cropped behind the words */
+.hero::after { width: 46%; max-width: 520px; background: url('/art/hero.webp') right center / auto 100% no-repeat; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 35%); mask-image: linear-gradient(90deg, transparent 0, #000 35%) }
+.goal .bar { background: #262629 } .goal header .tag { background: #1e1e21 }
+@media (max-width: 900px) { :root[data-theme='dark'] .top { background: #000 } .hero::after { width: 60%; opacity: .5 } }
+/* pages line up with the top bar on wide screens */
+.page, .crumb, .page-tabs { max-width: 1680px; margin-left: 0; margin-right: 0 } .page.slim { max-width: 900px }
+.hero::after { width: 50%; max-width: 560px; background-position: center; background-size: auto 112%; -webkit-mask-image: radial-gradient(ellipse 62% 75% at 60% 55%, #000 50%, transparent 100%); mask-image: radial-gradient(ellipse 62% 75% at 60% 55%, #000 50%, transparent 100%) }
+:root[data-theme='dark'] .gate .brandside { box-shadow: -1px 0 0 #1c1c1f }

@@ -70,7 +70,7 @@ export function useParams(): [Record<string, string>, (o: Record<string, string 
 export function usePage(title: string, ctx: { resource?: string; id?: string } = {}) { useEffect(() => { document.title = `${title} | OMIRA DATA`; set({ ctx: { ...ctx, page: title, title } }) }, [title, ctx.resource, ctx.id]) }
 
 // ---------- look ----------
-export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'auto', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#1c1d21' : '#ffffff'); if (look.color) d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
+export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color) d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
 export const setLook = (v: 'auto' | 'light' | 'dark') => { localStorage.setItem('look', v); paint() }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint)
 
