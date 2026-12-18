@@ -39,7 +39,7 @@ test('a new file goes up, and comes back whole when the server copy is gone', as
   const b = Buffer.from('%PDF signed agreement ' + uuid()), row = files.store({ name: 'agreement.pdf', data: b }, { resource: 'staff', recordId: 'x' })
   await until(() => r2.known(r2.fileKey(sha(b))))
   rmSync(files.pathOf(sha(b))); assert.equal(files.kept(sha(b)), true)
-  const s = await files.stream(files.fileRow(row.id), 'bytes=0-3'); assert.equal(s.status, 206); assert.equal(s.headers['content-range'], `bytes 0-3/${b.length}`)
+  const s = await files.stream(files.fileRow(row.id), 'bytes=0-3'); assert.equal(s.status, 206); assert.equal(s.headers['content-range'], `bytes 0-3/${b.length}`); for await (const _ of s.body) void _
   assert.deepEqual(readFileSync(files.pathOf(sha(b))), b)
 })
 
@@ -60,4 +60,31 @@ test('backups hold only the database and go to R2', async () => {
   const k = createBackup(); assert.equal(k.files, 0); assert.equal(verifyBackup(k.file).files, 0)
   await r2.sweep(); assert.deepEqual(kept.get(`backups/${k.file.split(/[\\/]/).pop()}`), readFileSync(k.file))
   assert.equal(one("SELECT COUNT(*) n FROM r2_objects WHERE key LIKE 'backups/%'").n, 1)
+})
+
+test('while storage is paused, nothing is added and nothing is sent', async () => {
+  process.env.STORAGE_PAUSED = '1'
+  try {
+    assert.throws(() => files.store({ name: 'late.pdf', data: Buffer.from('late ' + uuid()) }, { resource: 'staff', recordId: 'x' }), (e: any) => e.status === 503 && e.code === 'storage_paused')
+    const tmp = join(dir, 'piece.part'); writeFileSync(tmp, 'piece'); await assert.rejects(files.storeFrom(tmp, 'talk.mp3', { resource: 'interviews', recordId: 'x' }), (e: any) => e.code === 'storage_paused'); assert.equal(existsSync(tmp), false)
+    // A file that arrived on the server some other way stays put and is not sent.
+    const b = Buffer.from('only here ' + uuid()), p = files.pathOf(sha(b)); mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, b)
+    const puts = seen.filter((s) => s.startsWith('PUT')).length; await r2.tend(); assert.equal(seen.filter((s) => s.startsWith('PUT')).length, puts)
+    // Stored files still open from R2.
+    const old = one("SELECT sha FROM files WHERE name='old.pdf' ORDER BY size LIMIT 1").sha; rmSync(files.pathOf(old), { force: true }); await files.local(old); assert.equal(existsSync(files.pathOf(old)), true)
+    // The backup keeps the file R2 does not have.
+    const k = createBackup(); assert.equal(k.files, 1)
+    rmSync(p)
+  } finally { delete process.env.STORAGE_PAUSED }
+})
+
+test('server copies go once R2 confirms it holds them, and never before', async () => {
+  const b = Buffer.from('young ' + uuid()), y = files.store({ name: 'y.pdf', data: b }, { resource: 'staff', recordId: 'x' }); await until(() => r2.known(r2.fileKey(sha(b))))
+  const lost = Buffer.from('lost in R2 ' + uuid()); files.store({ name: 'l.pdf', data: lost }, { resource: 'staff', recordId: 'x' }); await until(() => r2.known(r2.fileKey(sha(lost)))); kept.delete(r2.fileKey(sha(lost)))
+  await r2.evict(0)
+  assert.equal(existsSync(files.pathOf(sha(lost))), true, 'kept: R2 no longer has it')
+  assert.equal(r2.known(r2.fileKey(sha(lost))), false)
+  assert.equal(existsSync(files.pathOf(sha(b))), false, 'removed: R2 has it')
+  const s = await files.stream(files.fileRow(y.id), undefined); assert.equal(s.status, 200); for await (const _ of s.body) void _
+  await r2.evict(); assert.equal(existsSync(files.pathOf(sha(b))), true, 'a file just opened stays for the hour')
 })

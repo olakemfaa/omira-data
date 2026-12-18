@@ -1,6 +1,7 @@
 // Cloudflare R2: where stored files and backups are kept once it is set up (R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY).
 // The server's own disk is then only a cache: a file that is not there is fetched back from R2 the moment somebody needs it.
 // Nothing is ever deleted from R2, so every backup can always find its files. Without the settings, nothing here runs.
+// STORAGE_PAUSED=1 stops every new file: nothing can be added to the app and nothing is sent to R2, while stored files still open from R2.
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -13,6 +14,8 @@ import { all, database, now, one, run, uuid } from './db.ts'
 const env = process.env
 const S = { bucket: env.R2_BUCKET ?? '', id: env.R2_ACCESS_KEY_ID ?? '', secret: env.R2_SECRET_ACCESS_KEY ?? '', endpoint: (env.R2_ENDPOINT || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '')).replace(/\/$/, '') }
 export const r2On = () => !!(S.endpoint && S.bucket && S.id && S.secret)
+export const storagePaused = () => env.STORAGE_PAUSED === '1'
+export const pausedError = () => new AppError(503, 'storage_paused', 'Adding files is turned off for now. Stored files can still be opened, but new ones cannot be added until an admin turns storage back on.')
 let client: AwsClient | null = null
 const aws = () => (client ??= new AwsClient({ accessKeyId: S.id, secretAccessKey: S.secret, service: 's3', region: 'auto' }))
 const url = (key: string) => `${S.endpoint}/${S.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`
@@ -46,7 +49,7 @@ async function putObject(key: string, body: Buffer, type = 'application/octet-st
 
 /** Puts one stored file in R2, unless it is there already. The file is checked against its own name first, so a damaged copy is never sent. */
 export async function pushFile(h: string) {
-  if (!r2On() || !HASH.test(h) || known(fileKey(h))) return false
+  if (!r2On() || storagePaused() || !HASH.test(h) || known(fileKey(h))) return false
   const p = localPath(h); if (!existsSync(p)) return false
   const data = readFileSync(p); if (createHash('sha256').update(data).digest('hex') !== h) { log('warn', 'r2: a stored file does not match its name, so it was not sent', { file: h }); return false }
   await putObject(fileKey(h), data); return true
@@ -73,7 +76,7 @@ export function pullFile(h: string) {
   return p
 }
 
-export async function pushBackup(file: string) { const key = `backups/${basename(file)}`; if (!r2On() || known(key) || !existsSync(file)) return false; await putObject(key, readFileSync(file)); return true }
+export async function pushBackup(file: string) { const key = `backups/${basename(file)}`; if (!r2On() || storagePaused() || known(key) || !existsSync(file)) return false; await putObject(key, readFileSync(file)); return true }
 
 const stored = () => { const d = config.filesDir; return existsSync(d) ? readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => readdirSync(join(d, e.name)).filter((n) => HASH.test(n))) : [] }
 const backups = () => (existsSync(config.backupsDir) ? readdirSync(config.backupsDir).filter((f) => f.endsWith('.omirabackup')).map((f) => join(config.backupsDir, f)) : [])
@@ -81,7 +84,7 @@ const backups = () => (existsSync(config.backupsDir) ? readdirSync(config.backup
 /** Sends everything that is on this server and not yet in R2: the files that were here before R2, any upload that failed, and the backups. */
 let sweeping = false
 export async function sweep() {
-  if (!r2On() || sweeping) return; sweeping = true
+  if (!r2On() || storagePaused() || sweeping) return; sweeping = true
   try {
     const waiting = stored().filter((h) => !known(fileKey(h))), extra = backups().filter((f) => !known(`backups/${basename(f)}`)); if (!waiting.length && !extra.length) return
     log('info', 'r2: copying to R2', { files: waiting.length, backups: extra.length }); let sent = 0, failed = 0
@@ -91,8 +94,24 @@ export async function sweep() {
   } finally { sweeping = false }
 }
 
+/** Removes this server's copy of files R2 holds, once they have sat unused for an hour. R2 is asked first, each time. */
+let evicting = false
+export async function evict(age = 3_600_000) {
+  if (!r2On() || evicting) return; evicting = true
+  try {
+    let removed = 0
+    for (const h of stored()) {
+      const p = localPath(h); if (!known(fileKey(h)) || Date.now() - statSync(p).mtimeMs < age) continue
+      const r = await send('HEAD', fileKey(h)); if (r.ok && Number(r.headers.get('content-length')) === statSync(p).size) { rmSync(p, { force: true }); removed++ } else if (r.status === 404) run('DELETE FROM r2_objects WHERE key=?', fileKey(h))
+    }
+    if (removed) log('info', 'r2: server copies removed', { removed })
+  } finally { evicting = false }
+}
+/** Every 10 minutes: send what is waiting, then clear the server copies R2 holds. */
+export async function tend() { await sweep(); await evict() }
+
 /** Counts for the status command and the settings page. */
-export function r2State() { if (!r2On()) return { on: false }; ready(); const local = stored(), inside = new Set(all<{ key: string }>("SELECT key FROM r2_objects WHERE key LIKE 'files/%'").map((r) => r.key.slice(-64))); return { on: true, bucket: S.bucket, files: inside.size, waiting: local.filter((h) => !inside.has(h)).length, cached: local.length, backups: Number(one("SELECT COUNT(*) n FROM r2_objects WHERE key LIKE 'backups/%'")?.n ?? 0) } }
+export function r2State() { if (!r2On()) return { on: false }; ready(); const local = stored(), inside = new Set(all<{ key: string }>("SELECT key FROM r2_objects WHERE key LIKE 'files/%'").map((r) => r.key.slice(-64))); return { on: true, paused: storagePaused(), bucket: S.bucket, files: inside.size, waiting: local.filter((h) => !inside.has(h)).length, cached: local.length, backups: Number(one("SELECT COUNT(*) n FROM r2_objects WHERE key LIKE 'backups/%'")?.n ?? 0) } }
 
 /** Asks R2 for every file it should hold, and only then may a cached copy on this server be removed. */
 async function check(prune: boolean) {
