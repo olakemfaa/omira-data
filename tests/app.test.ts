@@ -23,7 +23,7 @@ const rcSeen: string[] = []; const rcAudio = Buffer.alloc(32000, 9); const rc = 
   if (u.pathname.endsWith('/R1/content')) { r.writeHead(200, { 'content-type': 'audio/mpeg' }); return r.end(rcAudio) } send({ message: 'Not found' }, 404) }) })
 await new Promise<void>((ok) => rc.listen(0, '127.0.0.1', ok)); const rcBase = `http://127.0.0.1:${(rc.address() as any).port}`; process.env.RINGCENTRAL_SERVER = rcBase
 
-const { build } = await import('../server/main.ts'), { all, one, run, closeDb, insert, uuid, now, saveSetting } = await import('../server/db.ts'), sales = await import('../server/sales.ts'), { weigh, findQuote } = await import('../server/callai.ts'), { readVtt } = await import('../server/engines.ts'), geo = await import('../server/geo.ts'), rules = await import('../server/rules.ts'), backup = await import('../server/backup.ts'), { createBackup, restoreBackup } = backup, shop = await import('../server/workshop.ts'), mind = await import('../server/mind.ts'), engines = await import('../server/engines.ts'), { settle } = await import('../server/jobs.ts'), time = await import('../server/time.ts'), auth = await import('../server/auth.ts')
+const { build } = await import('../server/main.ts'), { all, one, run, count, closeDb, insert, uuid, now, saveSetting } = await import('../server/db.ts'), sales = await import('../server/sales.ts'), { weigh, findQuote } = await import('../server/callai.ts'), { readVtt } = await import('../server/engines.ts'), geo = await import('../server/geo.ts'), rules = await import('../server/rules.ts'), backup = await import('../server/backup.ts'), { createBackup, restoreBackup } = backup, shop = await import('../server/workshop.ts'), mind = await import('../server/mind.ts'), engines = await import('../server/engines.ts'), { settle } = await import('../server/jobs.ts'), time = await import('../server/time.ts'), auth = await import('../server/auth.ts')
 const { GRANTS } = await import('../shared/schema.ts')
 const app = await build(), PW = 'a quiet river at noon 42'
 type Me = { cookie: string; csrf: string; id: string }
@@ -728,4 +728,14 @@ test('ringcentral: connects with a JWT, brings in recorded calls, plays them onl
   assert.equal((await app.inject({ method: 'POST', url: '/hooks/ringcentral', headers: { host: '127.0.0.1:4780', 'content-type': 'application/json' }, payload: '{"body":{}}' })).statusCode, 401)
   ok(await req(boss, 'DELETE', '/api/ringcentral')); assert.equal(ok(await req(boss, 'GET', '/api/ringcentral')).connected, false)
   } finally { delete process.env.STORAGE_PAUSED }
+})
+
+test('alerts: admins hear about a problem once, and again when it is fixed', async () => {
+  const { checkAlerts, taskFailed, taskOk } = await import('../server/alerts.ts'), mine = () => count(`SELECT COUNT(*) n FROM notifications WHERE user_id=? AND kind='system'`, boss.id)
+  run("UPDATE jobs SET state='done' WHERE state='failed'"); saveSetting('rc_sync', null); saveSetting('zoom_sync', null); saveSetting('alerts', {}); const start = mine(); assert.deepEqual(checkAlerts().map((x) => x.key), []); assert.equal(mine(), start)
+  for (let i = 0; i < 3; i++) taskFailed('RingCentral check', 'RingCentral answered: 503')
+  const p = checkAlerts(); assert.ok(p.some((x) => x.key === 'task:RingCentral check')); assert.equal(mine(), start + 1); assert.equal(one(`SELECT title FROM notifications WHERE user_id=? ORDER BY at DESC, rowid DESC LIMIT 1`, boss.id)!.title, 'The RingCentral check keeps failing')
+  checkAlerts(); assert.equal(mine(), start + 1, 'the same problem is not sent again right away'); assert.equal(count(`SELECT COUNT(*) n FROM notifications WHERE user_id=? AND kind='system'`, setter.id), 0, 'only admins are told')
+  taskOk('RingCentral check'); checkAlerts(); assert.equal(mine(), start + 2); assert.equal(one(`SELECT title FROM notifications WHERE user_id=? ORDER BY at DESC, rowid DESC LIMIT 1`, boss.id)!.title, 'Back to normal')
+  for (let i = 0; i < 4; i++) insert('jobs', { id: uuid(), kind: 'call', ref: 'x', state: 'failed', created_at: now(), finished_at: now(), attempts: 3 }); assert.ok(checkAlerts().some((x) => x.key === 'jobs')); run("DELETE FROM jobs WHERE ref='x'"); checkAlerts()
 })

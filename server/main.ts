@@ -37,6 +37,7 @@ import { toolRoutes } from './tools.ts'
 import { issue, workshopRoutes } from './workshop.ts'
 import { sync, zoomRoutes } from './zoom.ts'
 import { rcSync, ringcentralRoutes } from './ringcentral.ts'
+import { checkAlerts, heartbeat, noticeDowntime, stopped, taskFailed, taskOk } from './alerts.ts'
 import { tend } from './r2.ts'
 
 const ZOOM = 'https://applications.zoom.us', MAP = 'https://tiles.openfreemap.org'
@@ -54,10 +55,10 @@ export async function build(): Promise<FastifyInstance> {
   const web = join(config.root, 'web/dist'); if (existsSync(join(web, 'index.html'))) { const html = readFileSync(join(web, 'index.html')); await app.register(statics, { root: web, index: false, wildcard: false, setHeaders: (r: any, p: string) => { r.header('cache-control', /[\\/]assets[\\/]/.test(p) ? 'public, max-age=31536000, immutable' : 'no-cache') } }); app.setNotFoundHandler((req, reply) => { if (req.method !== 'GET' || /^\/(api|hooks)\//.test(req.url) || /\.\w{2,5}$/.test(req.url.split('?')[0]!)) return reply.status(404).send({ error: { code: 'not_found', message: 'That address does not exist.' } }); return reply.type('text/html').header('cache-control', 'no-cache').send(html) }) } return app
 }
 if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].toLowerCase()) {
-  const app = await build(), stopJobs = startJobs(), timers: NodeJS.Timeout[] = [], every = (min: number, f: () => unknown, what: string) => { const go = async () => { try { await f() } catch (e) { log('error', `${what} failed`, { error: redact(String((e as Error).stack ?? e)).slice(0, 800) }) } }; void go(); timers.push(setInterval(go, min * 60_000)) }
-  let stopping = false; const stop = async () => { if (stopping) return; stopping = true; timers.forEach(clearInterval); closeDoor(); stopJobs(); stopFinds(); stopEngines(); await app.close().catch(() => undefined); closeDb(); process.exit((globalThis as any).omiraExit ?? 0) }; for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(s, stop)
+  const app = await build(), stopJobs = startJobs(), timers: NodeJS.Timeout[] = [], every = (min: number, f: () => unknown, what: string) => { const go = async () => { try { await f(); taskOk(what) } catch (e) { taskFailed(what, (e as Error).message ?? String(e)); log('error', `${what} failed`, { error: redact(String((e as Error).stack ?? e)).slice(0, 800) }) } }; void go(); timers.push(setInterval(go, min * 60_000)) }
+  let stopping = false; const stop = async () => { if (stopping) return; stopping = true; timers.forEach(clearInterval); try { stopped() } catch { /* the database may already be closed */ } closeDoor(); stopJobs(); stopFinds(); stopEngines(); await app.close().catch(() => undefined); closeDb(); process.exit((globalThis as any).omiraExit ?? 0) }; for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(s, stop)
   try { await app.listen({ host: config.host, port: config.port }) } catch (e: any) { log('error', e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. OMIRA DATA may already be running.` : String(e)); process.exit(1) }
   const getReady = setTimeout(warm, 20_000); getReady.unref()
-  every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(10, tend, 'R2 storage'); every(15, () => sync(2), 'zoom check'); every(5, () => rcSync(6), 'RingCentral check'); every(10, wakeUp, 'Omira Brain'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
+  noticeDowntime(); every(1, heartbeat, 'heartbeat'); every(5, checkAlerts, 'alert check'); every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(10, tend, 'R2 storage'); every(15, () => sync(2), 'zoom check'); every(5, () => rcSync(6), 'RingCentral check'); every(10, wakeUp, 'Omira Brain'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
   log('info', 'OMIRA DATA is running', { url: config.publicUrl || `http://127.0.0.1:${config.port}`, owner: hasOwner() })
 }
