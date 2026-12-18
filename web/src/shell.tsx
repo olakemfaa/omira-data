@@ -79,7 +79,7 @@ function PhoneBar() {
   const onBar = new Set(T.map((l) => l.key ?? l.to)), rest = G.map((g) => ({ ...g, links: g.links.filter((l) => !onBar.has(l.key ?? l.to)) })).filter((g) => g.links.length)
   const here = (l: Link) => onLink(l, path), inMore = rest.some((g) => g.links.some(here))
   useEffect(() => setMore(false), [path])
-  return <>{more && <MoreSheet rest={rest} close={() => setMore(false)} />}<nav className="phonebar" aria-label="Quick pages">{T.map((l) => <A key={l.to} to={l.to} aria-label={l.text} title={l.text} aria-current={!more && here(l) ? 'page' : undefined}><l.icon size={21} />{l.to === '/chat' && chat > 0 && <span className="dot">{chat}</span>}</A>)}<button aria-label="More pages" title="More" aria-expanded={more} aria-current={more || inMore ? 'page' : undefined} onClick={() => setMore(!more)}>{more ? <X size={21} /> : <MenuIcon size={21} />}</button></nav></>
+  return <>{more && <MoreSheet rest={rest} close={() => setMore(false)} />}<nav className="phonebar" aria-label="Quick pages">{T.map((l) => <A key={l.to} to={l.to} aria-label={l.text} title={l.text} aria-current={!more && here(l) ? 'page' : undefined}><l.icon size={21} /><span>{l.text === 'Dashboard' ? 'Home' : l.text}</span>{l.to === '/chat' && chat > 0 && <span className="dot">{chat}</span>}</A>)}<button aria-label="More pages" title="More" aria-expanded={more} aria-current={more || inMore ? 'page' : undefined} onClick={() => setMore(!more)}>{more ? <X size={21} /> : <MenuIcon size={21} />}<span>{more ? 'Close' : 'More'}</span></button></nav></>
 }
 /** The pages that are not on the phone bar, by section, with the profile, colours and sign-out. */
 function MoreSheet({ rest, close }: { rest: { key: string; title: string; links: Link[] }[]; close: () => void }) {
