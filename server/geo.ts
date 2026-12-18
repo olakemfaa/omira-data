@@ -28,6 +28,8 @@ export function homeProblem(h: { address?: any; city?: any; state?: any; lat?: a
   const lat = Number(h.lat), lon = Number(h.lon); if (h.lat === null || h.lat === undefined || h.lon === null || h.lon === undefined || !Number.isFinite(lat) || !Number.isFinite(lon)) return 'Put the pin on the map where the home is.'
   const near = ngTowns().map((t) => ({ s: t.state, d: km(t, { lat, lon }) })).sort((x, y) => x.d - y.d).slice(0, 8); if (km(town, { lat, lon }) > 60 || !near.some((n) => n.s === state)) return `The pin is too far from ${town.name}. Move it to where the home is, or change the town.`; return null
 }
+/** The nearest listed town to a spot in Nigeria, so a person who shares their place does not have to pick the state and town too. */
+export function nearTown(lat: number, lon: number): { state: string; city: string } | null { let best: Town | null = null, d = Infinity; for (const t of ngTowns()) { const k = km(t, { lat, lon }); if (k < d) { d = k; best = t } } return best && d < 60 ? { state: best.state, city: best.name } : null }
 /** Pins in the same town are spread a little, the same way every time, so they do not hide each other. */
 const spread = (s: Spot, seed: string, r: number): Spot => { let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619); const a = ((h >>> 0) % 3600) / 1800 * Math.PI, d = Math.sqrt(((h >>> 12) % 1000) / 1000) * r; return { lat: +(s.lat + d * Math.sin(a)).toFixed(5), lon: +(s.lon + d * Math.cos(a) / Math.cos(s.lat * Math.PI / 180)).toFixed(5) } }
 export function locate(r: { zip?: any; city?: any; state?: any; country?: any }, seed: string): Spot | null {

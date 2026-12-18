@@ -618,8 +618,11 @@ test('team levels: executives see every salary and address, commanders see agent
 
 test('asking for an account needs the real home address with the pin on the map', async () => {
   const b = { name: 'Hana Home', email: 'hana@home.test', username: 'hanahome', phone: '08030000001', birthday: '1998-07-01', telegram: '@hana', password: PW, emergency_name: 'Mama Home', emergency_phone: '08030000002', emergency_relation: 'Parent' }
-  assert.equal((await req(null, 'POST', '/api/request-account', b)).s, 422)
-  assert.equal((await req(null, 'POST', '/api/request-account', { ...b, state: 'Lagos', city: 'Ikeja', address: '12 Allen Avenue, Ikeja', pin: { lat: null, lon: null } })).s, 422)
+  { const x = await req(null, 'POST', '/api/request-account', b); assert.equal(x.s, 422); assert.equal(x.j.error.code, 'home') }
+  { const x = await req(null, 'POST', '/api/request-account', { ...b, state: 'Lagos', city: 'Ikeja', address: '12 Allen Avenue, Ikeja', pin: { lat: null, lon: null } }); assert.equal(x.s, 422); assert.equal(x.j.error.code, 'home') }
+  // Each problem is named by the step it belongs to, so the form can show it under the right box.
+  { const x = await req(null, 'POST', '/api/request-account', { ...b, telegram: '' }); assert.equal(x.j.error.code, 'about'); assert.match(x.j.error.message, /Telegram/) }
+  run('DELETE FROM usage_limits'); assert.deepEqual(ok(await req(null, 'GET', '/api/places/ng/near?lat=6.6018&lon=3.3515')).place, { state: 'Lagos', city: 'Ikeja' }); assert.equal(ok(await req(null, 'GET', '/api/places/ng/near?lat=40.7&lon=-74')).place, null)
   run('DELETE FROM usage_limits'); const t = ok(await req(null, 'GET', '/api/places/ng?state=Lagos')).rows.find((x: any) => x.name === 'Ikeja'); ok(await req(null, 'POST', '/api/request-account', { ...b, state: 'Lagos', city: 'Ikeja', address: '12 Allen Avenue, Ikeja', pin: { lat: t.lat, lon: t.lon } }))
   const r = one("SELECT id, address, lat FROM account_requests WHERE email='hana@home.test'")!; assert.equal(r.address, '12 Allen Avenue, Ikeja'); ok(await req(boss, 'POST', `/api/requests/${r.id}`, { approve: true, role: 'member' }))
   const s = one("SELECT s.address, s.state, s.lat, s.pinned FROM staff s JOIN users u ON u.id=s.user_id WHERE u.email='hana@home.test'")!; assert.deepEqual([s.address, s.state, s.pinned], ['12 Allen Avenue, Ikeja', 'Lagos', 1]); assert.ok(Math.abs(Number(s.lat) - t.lat) < 0.01)
@@ -738,4 +741,9 @@ test('alerts: admins hear about a problem once, and again when it is fixed', asy
   checkAlerts(); assert.equal(mine(), start + 1, 'the same problem is not sent again right away'); assert.equal(count(`SELECT COUNT(*) n FROM notifications WHERE user_id=? AND kind='system'`, setter.id), 0, 'only admins are told')
   taskOk('RingCentral check'); checkAlerts(); assert.equal(mine(), start + 2); assert.equal(one(`SELECT title FROM notifications WHERE user_id=? ORDER BY at DESC, rowid DESC LIMIT 1`, boss.id)!.title, 'Back to normal')
   for (let i = 0; i < 4; i++) insert('jobs', { id: uuid(), kind: 'call', ref: 'x', state: 'failed', created_at: now(), finished_at: now(), attempts: 3 }); assert.ok(checkAlerts().some((x) => x.key === 'jobs')); run("DELETE FROM jobs WHERE ref='x'"); checkAlerts()
+})
+
+test('passwords: six characters is the least, and the same rule runs in the forms and on the server', async () => {
+  const { passwordProblem, PASSWORD_MIN } = await import('../shared/password.ts'); assert.equal(PASSWORD_MIN, 6)
+  assert.equal(passwordProblem('kx7pq2'), null); assert.match(passwordProblem('kx7pq')!, /at least 6 characters/); assert.ok(passwordProblem('aaaaaa'))
 })

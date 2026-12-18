@@ -8,7 +8,7 @@ import { GRANTS, MODULES, type Level, type ModuleKey, type Role } from '../share
 const derive = promisify(scrypt) as (p: string, s: Buffer, n: number, o: object) => Promise<Buffer>, COST = { N: 32768, r: 8, p: 1, maxmem: 80 * 1024 * 1024 }
 export async function hashPassword(p: string) { const salt = randomBytes(16), h = await derive(p.normalize('NFKC'), salt, 32, COST); return `s1$${salt.toString('base64url')}$${h.toString('base64url')}` }
 export async function checkPassword(p: string, stored: string) { const [v, s, h] = stored.split('$'); if (v !== 's1') return false; const want = Buffer.from(h!, 'base64url'), got = await derive(p.normalize('NFKC'), Buffer.from(s!, 'base64url'), 32, COST); return timingSafeEqual(want, got) }
-export function passwordProblem(p: string, email = ''): string | null { if (p.length < 12) return 'Use at least 12 characters. A short sentence works well.'; if (p.length > 200) return 'That password is too long.'; if (new Set(p.toLowerCase()).size < 5) return 'Use a wider mix of characters.'; if (/^(password|123456|qwerty|letmein|welcome)/i.test(p)) return 'That password is too easy to guess.'; const l = email.split('@')[0]!.toLowerCase(); if (l.length > 3 && p.toLowerCase().includes(l)) return 'Do not use your email address in the password.'; return null }
+export { passwordProblem } from '../shared/password.ts'
 export const sha = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex')
 export const randomToken = () => randomBytes(32).toString('base64url')
 

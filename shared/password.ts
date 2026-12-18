@@ -1,0 +1,3 @@
+// One set of password rules, used by the server and shown live in the forms.
+export const PASSWORD_MIN = 6
+export function passwordProblem(p: string, email = ''): string | null { if (p.length < PASSWORD_MIN) return `Your password needs at least ${PASSWORD_MIN} characters. A short sentence works well.`; if (p.length > 200) return 'Your password is too long.'; if (new Set(p.toLowerCase()).size < 5) return 'Your password needs a wider mix of letters and numbers.'; if (/^(password|123456|qwerty|letmein|welcome)/i.test(p)) return 'That password is too easy to guess.'; const l = email.split('@')[0]!.toLowerCase(); if (l.length > 3 && p.toLowerCase().includes(l)) return 'Do not use your email address in your password.'; return null }
