@@ -10,6 +10,7 @@ import { Shell } from './shell.tsx'
 import { InterviewsHead } from './interviews.tsx'
 import { Records } from './records.tsx'
 import Dashboard from './dashboard.tsx'
+import { watchInstall } from './install.ts'
 
 // Larger pages are fetched when they are first opened.
 const from = <T extends Record<string, any>>(load: () => Promise<T>, name: keyof T) => lazy(async () => ({ default: (await load())[name] as React.ComponentType<any> }))
@@ -70,5 +71,5 @@ function App() {
   else body = <Shell brain={<Conversation />}><Safe at={path}><Suspense fallback={<div className="page"><Wait n={3} /></div>}><Page path={path} /></Suspense></Safe></Shell>
   return <><Visit path={path} /><Safe at={path}><Suspense fallback={<div className="page"><Wait n={3} /></div>}>{body}</Suspense></Safe><Toasts /></>
 }
-paint(); void refresh(); createRoot(document.getElementById('root')!).render(<App />)
+watchInstall(); paint(); void refresh(); createRoot(document.getElementById('root')!).render(<App />)
 if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) go(e.data.go) }) }
