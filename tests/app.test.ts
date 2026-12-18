@@ -588,3 +588,11 @@ test('team clock-in: a picture every time, late is marked and HR is told, everyb
   // Monthly check-ins are written by HR. The person can read their own when the tab is on for them, and never write one.
   const body = { staff_id: lee.staff, checkin_date: now().slice(0, 10), month: now().slice(0, 7) }; ok(await req(boss, 'PATCH', '/api/team/' + lee.id, { grants: { teamclock: 1, checkins: 1 } })); assert.equal((await req(lee, 'POST', '/api/r/checkins', body)).s, 403); const c = await req(rita, 'POST', '/api/r/checkins', body); ok(c); assert.equal((await req(lee, 'PATCH', '/api/r/checkins/' + c.j.row.id, { notes: 'x' })).s, 403); assert.equal(ok(await req(lee, 'GET', '/api/r/checkins')).total, 1)
 })
+
+test('lead scraper: a website gives its email and owner in more ways', async () => {
+  const { readPage, flat } = await import('../server/finder-worker.ts'), p = (h: string) => readPage(h, /cleaning/i)
+  assert.deepEqual(p('<p>Write to office [at] sparkleclean [dot] com</p>').emails, ['office@sparkleclean.com'])
+  const ld = p('<script type="application/ld+json">{"@type":"LocalBusiness","email":"hello@sparkleclean.com","founder":{"@type":"Person","name":"Maria Lopez"}}</script><p>We clean offices.</p>'); assert.deepEqual([ld.emails, ld.person, ld.title], [['hello@sparkleclean.com'], 'Maria Lopez', 'Founder'])
+  const gm = p('<p>Jordan Blake, General Manager</p>'); assert.deepEqual([gm.person, gm.title], ['Jordan Blake', 'General manager'])
+  assert.equal(flat('ATM JANITORIAL SERVICES Limited Liability Company'), flat('ATM Janitorial Services'))
+})
