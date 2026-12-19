@@ -2,6 +2,7 @@
 // Inside the icL profile these read icL's own clients and proposals; in Omira, Omira's.
 import { all, one } from './db.ts'
 import type { Route } from './http.ts'
+import { level } from './auth.ts'
 import { SERVICES } from '../shared/schema.ts'
 
 const which = (s?: string) => (s && (SERVICES as readonly string[]).includes(s) ? s : null)
@@ -19,7 +20,15 @@ export function bookRoutes(route: Route) {
       services: s ? [] : by(`SELECT service k, COUNT(*) n, COALESCE(SUM(total_paid),0) total FROM clients WHERE deleted_at IS NULL GROUP BY service ORDER BY n DESC`),
     }
   })
-  route('GET', '/api/book/proposals', { needs: ['proposals', 2] }, (_a, q) => {
+  // The newest PDF on each proposal, for the PDF column. Setters with "their own" access see only their own proposals.
+  route('GET', '/api/book/proposal-pdfs', { needs: ['proposals', 1], quiet: true }, (a) => {
+    const mine = level(a, 'proposals') < 2
+    const rows = all<{ record_id: string; id: string; name: string }>(`SELECT f.record_id, f.id, f.name FROM files f JOIN proposals p ON p.id=f.record_id WHERE f.resource='proposals' AND f.deleted_at IS NULL AND p.deleted_at IS NULL AND LOWER(f.name) LIKE '%.pdf'${mine ? ' AND p.owner_id=?' : ''} ORDER BY f.created_at`, ...(mine ? [a.userId] : []))
+    const out: Record<string, { id: string; name: string; count: number }> = {}
+    for (const r of rows) out[r.record_id] = { id: r.id, name: r.name, count: (out[r.record_id]?.count ?? 0) + 1 }
+    return out
+  })
+  route('GET', '/api/book/proposals',{ needs: ['proposals', 2] }, (_a, q) => {
     const s = which(q.query.service), w = `deleted_at IS NULL${s ? ' AND service=?' : ''}`, p = s ? [s] : []
     const x = one(`SELECT COUNT(*) n, SUM(status='Waiting on decision') waiting, SUM(status IN ('Sent','Waiting on decision')) open, SUM(status='Won') won, SUM(status='Lost') lost, COALESCE(SUM(CASE WHEN status IN ('Sent','Waiting on decision') THEN monthly END),0) open_monthly, COALESCE(SUM(CASE WHEN status IN ('Sent','Waiting on decision') THEN one_time END),0) open_once, COALESCE(SUM(CASE WHEN status='Won' THEN monthly END),0) won_monthly, COALESCE(SUM(CASE WHEN status='Won' THEN one_time END),0) won_once, SUM(status IN ('Sent','Waiting on decision') AND decision_by IS NOT NULL AND decision_by<DATE('now')) late FROM proposals WHERE ${w}`, ...p)!
     const won = Number(x.won ?? 0), lost = Number(x.lost ?? 0)

@@ -1,10 +1,11 @@
-// A little holiday touch on the dashboard and the sign-in page: falling snow at Christmas, confetti for the New Year and so on.
-// Big holidays show for the week leading up to the day; smaller ones only on the day. Nothing else in the app changes.
-import { useMemo, useState } from 'react'
+// Holiday themes: the whole app takes the holiday's colors, and the dashboard and sign-in page add falling snow, confetti and a greeting.
+// Major holidays show for the week leading up to the day; smaller ones only on the day. Each person can turn them off on their profile.
+import { useEffect, useMemo, useState } from 'react'
 import { X } from 'lucide-react'
+import { Seg, Switch } from './ui.tsx'
 
-type Look = 'snow' | 'confetti' | 'hearts' | 'shamrocks' | 'eggs' | 'leaves' | 'stars' | 'bats' | 'green' | 'moons'
-type Holiday = { key: string; name: string; greeting: string; look: Look; from: Date; to: Date }
+type Look = 'snow' | 'confetti' | 'hearts' | 'shamrocks' | 'eggs' | 'leaves' | 'stars' | 'flag' | 'bats' | 'green' | 'moons'
+type Holiday = { key: string; name: string; greeting: string; look: Look; major: boolean; day: Date; from: Date; to: Date }
 
 const day = (y: number, m: number, d: number) => new Date(y, m - 1, d)
 const add = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
@@ -18,37 +19,55 @@ const FITR: Record<number, [number, number]> = { 2026: [3, 20], 2027: [3, 10], 2
 const ADHA: Record<number, [number, number]> = { 2026: [5, 27], 2027: [5, 16], 2028: [5, 5], 2029: [4, 24], 2030: [4, 13], 2031: [4, 2], 2032: [3, 22] }
 const MAULUD: Record<number, [number, number]> = { 2026: [8, 26], 2027: [8, 15], 2028: [8, 3], 2029: [7, 24], 2030: [7, 13], 2031: [7, 2], 2032: [6, 21] }
 
-/** Every holiday of a year with the days it shows. A week before means the seven days leading up to it, and the day itself. */
+/** Every holiday of a year with the days it shows. Major holidays (worldwide ones and Nigeria's public holidays) take over the whole app for the
+ *  week leading up to the day and the day itself. Smaller ones only on the day. Earlier entries win when two overlap. */
 export function holidays(y: number): Holiday[] {
-  const week = (d: Date) => ({ from: add(d, -7), to: d }), one = (d: Date) => ({ from: d, to: d })
+  const week = (d: Date, after = 0) => ({ major: true, day: d, from: add(d, -7), to: add(d, after) }), one = (d: Date) => ({ major: false, day: d, from: d, to: d })
+  const moon = (t: Record<number, [number, number]>) => day(y, ...t[y]!)
   return [
-    { key: 'newyear', name: 'New Year', greeting: `Happy New Year! Here's to a big ${y}.`, look: 'confetti', from: day(y, 1, 1), to: day(y, 1, 3) },
+    // New Year starts once Christmas is over, so the two never fight over the same days.
+    { key: 'newyear', name: 'New Year', greeting: `Happy New Year! Here's to a big ${y}.`, look: 'confetti', major: true, day: day(y, 1, 1), from: day(y - 1, 12, 27), to: day(y, 1, 2) },
+    { key: 'boxingday', name: 'Boxing Day', greeting: 'Happy Boxing Day. Enjoy the rest of the holiday.', look: 'snow', ...one(day(y, 12, 26)) },
+    { key: 'christmas', name: 'Christmas', greeting: 'Merry Christmas from all of us.', look: 'snow', ...week(day(y, 12, 25)) },
     { key: 'valentine', name: "Valentine's Day", greeting: "Happy Valentine's Day.", look: 'hearts', ...one(day(y, 2, 14)) },
     { key: 'stpatrick', name: "St. Patrick's Day", greeting: "Happy St. Patrick's Day. May the luck be with every call today.", look: 'shamrocks', ...one(day(y, 3, 17)) },
-    ...(FITR[y] ? [{ key: 'eidfitr', name: 'Eid al-Fitr', greeting: 'Eid Mubarak! Happy Eid al-Fitr to everyone celebrating.', look: 'moons' as Look, from: day(y, ...FITR[y]!), to: add(day(y, ...FITR[y]!), 1) }] : []),
-    ...(ADHA[y] ? [{ key: 'eidadha', name: 'Eid al-Adha', greeting: 'Eid Mubarak! Happy Eid al-Adha to everyone celebrating.', look: 'moons' as Look, from: day(y, ...ADHA[y]!), to: add(day(y, ...ADHA[y]!), 1) }] : []),
-    ...(MAULUD[y] ? [{ key: 'maulud', name: 'Id el Maulud', greeting: 'Happy Id el Maulud to everyone celebrating.', look: 'moons' as Look, ...one(day(y, ...MAULUD[y]!)) }] : []),
-    { key: 'easter', name: 'Easter', greeting: 'Happy Easter from all of us.', look: 'eggs', from: add(easter(y), -7), to: add(easter(y), 1) },
     { key: 'childrensday', name: "Children's Day", greeting: "Happy Children's Day.", look: 'stars', ...one(day(y, 5, 27)) },
-    { key: 'july4', name: 'Independence Day', greeting: 'Happy Fourth of July.', look: 'stars', ...one(day(y, 7, 4)) },
-    { key: 'nigeria', name: 'Nigerian Independence Day', greeting: 'Happy Independence Day, Nigeria! Green and white all the way.', look: 'green', ...week(day(y, 10, 1)) },
-    { key: 'workersday', name: "Workers' Day", greeting: "Happy Workers' Day. Thank you for the work you put in.", look: 'green', ...one(day(y, 5, 1)) },
-    { key: 'democracy', name: 'Democracy Day', greeting: 'Happy Democracy Day to our team in Nigeria.', look: 'green', ...one(day(y, 6, 12)) },
+    { key: 'july4', name: 'Independence Day (US)', greeting: 'Happy Fourth of July.', look: 'flag', ...one(day(y, 7, 4)) },
     { key: 'halloween', name: 'Halloween', greeting: 'Happy Halloween.', look: 'bats', ...one(day(y, 10, 31)) },
+    ...(FITR[y] ? [{ key: 'eidfitr', name: 'Eid al-Fitr', greeting: 'Eid Mubarak! Happy Eid al-Fitr to everyone celebrating.', look: 'moons' as Look, ...week(moon(FITR), 1) }] : []),
+    ...(ADHA[y] ? [{ key: 'eidadha', name: 'Eid al-Adha', greeting: 'Eid Mubarak! Happy Eid al-Adha to everyone celebrating.', look: 'moons' as Look, ...week(moon(ADHA), 1) }] : []),
+    ...(MAULUD[y] ? [{ key: 'maulud', name: 'Id el Maulud', greeting: 'Happy Id el Maulud to everyone celebrating.', look: 'moons' as Look, ...week(moon(MAULUD)) }] : []),
+    { key: 'easter', name: 'Easter', greeting: 'Happy Easter from all of us.', look: 'eggs', ...week(easter(y), 1) },
+    { key: 'workersday', name: "Workers' Day", greeting: "Happy Workers' Day. Thank you for the work you put in.", look: 'green', ...week(day(y, 5, 1)) },
+    { key: 'democracy', name: 'Democracy Day', greeting: 'Happy Democracy Day to our team in Nigeria.', look: 'green', ...week(day(y, 6, 12)) },
+    { key: 'nigeria', name: 'Nigerian Independence Day', greeting: 'Happy Independence Day, Nigeria! Green and white all the way.', look: 'green', ...week(day(y, 10, 1)) },
     { key: 'thanksgiving', name: 'Thanksgiving', greeting: 'Happy Thanksgiving. Thank you for everything you do.', look: 'leaves', ...week(thanksgiving(y)) },
-    { key: 'christmas', name: 'Christmas', greeting: 'Merry Christmas from all of us.', look: 'snow', from: day(y, 12, 18), to: day(y, 12, 25) },
-    { key: 'boxingday', name: 'Boxing Day', greeting: 'Happy Boxing Day. Enjoy the rest of the holiday.', look: 'snow', ...one(day(y, 12, 26)) },
   ]
 }
-/** The holiday showing today, if any. `?holiday=easter` previews one. */
-export function holidayNow(now = new Date()): Holiday | null {
-  const pick = new URLSearchParams(location.search).get('holiday'), list = holidays(now.getFullYear())
-  if (pick) return list.find((h) => h.key === pick) ?? null
-  const t = day(now.getFullYear(), now.getMonth() + 1, now.getDate())
-  return list.find((h) => t >= h.from && t <= h.to) ?? null
-}
 
-const SHAPE: Record<Look, { n: number; fall: boolean }> = { snow: { n: 46, fall: true }, confetti: { n: 54, fall: true }, hearts: { n: 22, fall: false }, shamrocks: { n: 24, fall: true }, eggs: { n: 18, fall: false }, leaves: { n: 26, fall: true }, stars: { n: 30, fall: false }, bats: { n: 14, fall: false }, green: { n: 40, fall: true }, moons: { n: 26, fall: false } }
+/** What each person chose on their profile: holiday themes on or off, and any single holiday they turned off. Kept on this device. */
+type Prefs = { off: boolean; skip: string[] }
+const PREFS = 'omira.holidays'
+export function holidayPrefs(): Prefs { try { const p = JSON.parse(localStorage.getItem(PREFS) ?? '{}'); return { off: !!p.off, skip: Array.isArray(p.skip) ? p.skip : [] } } catch { return { off: false, skip: [] } } }
+export function saveHolidayPrefs(p: Prefs) { try { localStorage.setItem(PREFS, JSON.stringify(p)) } catch { /* private browsing */ } applyHoliday(); window.dispatchEvent(new Event('omira-holiday')) }
+
+/** The holiday showing today, if any. `?holiday=easter` previews one, even when holiday themes are off. */
+export function holidayNow(now = new Date()): Holiday | null {
+  const pick = new URLSearchParams(location.search).get('holiday'), y = now.getFullYear(), list = [...holidays(y), ...holidays(y + 1)]
+  if (pick) return list.find((h) => h.key === pick) ?? null
+  const p = holidayPrefs(); if (p.off) return null
+  const t = day(y, now.getMonth() + 1, now.getDate())
+  return list.find((h) => t >= h.from && t <= h.to && !p.skip.includes(h.key)) ?? null
+}
+/** The next date each holiday shows from, soonest first, for the settings list. */
+export function holidayCalendar(now = new Date()) {
+  const y = now.getFullYear(), t = day(y, now.getMonth() + 1, now.getDate()), seen = new Set<string>()
+  return [...holidays(y), ...holidays(y + 1)].filter((h) => h.to >= t).sort((a, b) => +a.from - +b.from).filter((h) => !seen.has(h.key) && !!seen.add(h.key))
+}
+/** Recolor the whole app for today's holiday. Called whenever the app paints its colors. */
+export function applyHoliday() { const h = holidayNow(), d = document.documentElement; if (h) d.dataset.holiday = h.look; else delete d.dataset.holiday }
+
+const SHAPE: Record<Look, { n: number; fall: boolean }> = { snow: { n: 46, fall: true }, confetti: { n: 54, fall: true }, hearts: { n: 22, fall: false }, shamrocks: { n: 24, fall: true }, eggs: { n: 18, fall: false }, leaves: { n: 26, fall: true }, stars: { n: 30, fall: false }, flag: { n: 30, fall: false }, bats: { n: 14, fall: false }, green: { n: 40, fall: true }, moons: { n: 26, fall: false } }
 const rnd = (seed: number) => { const x = Math.sin(seed * 9301 + 49297) * 233280; return x - Math.floor(x) }
 function Piece({ look, i }: { look: Look; i: number }) {
   switch (look) {
@@ -56,7 +75,7 @@ function Piece({ look, i }: { look: Look; i: number }) {
     case 'shamrocks': return <svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.2" /><circle cx="7.2" cy="12.4" r="4.2" /><circle cx="16.8" cy="12.4" r="4.2" /><path d="M11.4 12h1.2l1.4 10h-2z" /></svg>
     case 'eggs': return <svg viewBox="0 0 24 30"><ellipse cx="12" cy="16" rx="10" ry="13" /><path d="M3 15q4.5-3 9 0t9 0" fill="none" stroke="rgba(255,255,255,.75)" strokeWidth="2" /></svg>
     case 'leaves': return <svg viewBox="0 0 24 24"><path d="M12 2c4 3 8 7 8 12a8 8 0 0 1-16 0c0-5 4-9 8-12z" /><path d="M12 6v16" stroke="rgba(0,0,0,.25)" strokeWidth="1.2" /></svg>
-    case 'stars': return <svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z" /></svg>
+    case 'stars': case 'flag': return <svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z" /></svg>
     case 'bats': return <svg viewBox="0 0 40 20"><path d="M20 6c1-2 2-3 2-3l1 3c4-3 9-4 15-2-3 1-4 4-4 6-2-1-4-1-6 1-2-1-3-1-4 1h-8c-1-2-2-2-4-1-2-2-4-2-6-1 0-2-1-5-4-6 6-2 11-1 15 2l1-3s1 1 2 3z" /></svg>
     case 'moons': return i % 3 ? <svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z" /></svg> : <svg viewBox="0 0 24 24"><path d="M15 2a10 10 0 1 0 7 17.1A8 8 0 0 1 15 2z" /></svg>
     case 'confetti': return <i className={`bit c${i % 5}`} />
@@ -67,7 +86,8 @@ function Piece({ look, i }: { look: Look; i: number }) {
 
 /** The decorations. `place` is the dashboard or the sign-in page. */
 export function Festive({ place }: { place: 'home' | 'login' }) {
-  const h = useMemo(() => holidayNow(), []), key = h ? `omira.holiday.${h.key}.${new Date().getFullYear()}` : '', [hidden, setHidden] = useState(() => { try { return !!key && localStorage.getItem(key) === 'hidden' } catch { return false } })
+  const [tick, setTick] = useState(0); useEffect(() => { const f = () => setTick((n) => n + 1); window.addEventListener('omira-holiday', f); return () => window.removeEventListener('omira-holiday', f) }, [])
+  const h = useMemo(() => holidayNow(), [tick]), key = h ? `omira.holiday.${h.key}.${new Date().getFullYear()}` : '', [hidden, setHidden] = useState(() => { try { return !!key && localStorage.getItem(key) === 'hidden' } catch { return false } })
   if (!h || hidden) return null
   const s = SHAPE[h.look], hide = () => { try { localStorage.setItem(key, 'hidden') } catch { /* private browsing */ } setHidden(true) }
   return <>
@@ -75,4 +95,19 @@ export function Festive({ place }: { place: 'home' | 'login' }) {
     {place === 'home' && <div className={`festive-note ${h.look}`} role="status"><b>{h.greeting}</b><button type="button" className="festive-x" aria-label={`Hide the ${h.name} decorations`} onClick={hide}><X size={15} /></button></div>}
     {place === 'login' && <span className={`festive-note login ${h.look}`}>{h.greeting}</span>}
   </>
+}
+
+const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+/** Holiday themes on the profile: on or off, every holiday with the days it shows, and a switch for each one. */
+export function HolidaySettings() {
+  const [p, setP] = useState(holidayPrefs), now = holidayNow(), list = useMemo(() => holidayCalendar(), [])
+  const save = (n: Prefs) => { setP(n); saveHolidayPrefs(n) }
+  return <div className="stack holiday-settings">
+    <Seg label="Holiday themes" value={p.off ? 'off' : 'on'} options={[['on', 'On, change automatically'], ['off', 'Off']]} onChange={(v) => save({ ...p, off: v === 'off' })} />
+    <p className="soft">{p.off ? 'The app keeps its usual colors on every holiday.' : now ? `Showing now: ${now.name}.` : 'No holiday is showing today.'} Major holidays change the whole app for the week before the day. Smaller ones change it on the day only. This is saved on this device.</p>
+    {!p.off && <details><summary><b>Every holiday and when it shows</b></summary><div className="stack" style={{ marginTop: 8 }}>{list.map((h) => <div key={h.key} className="row wrap" style={{ gap: 8 }}>
+      <Switch label={<><b>{h.name}</b><small>{h.major ? `Major: ${fmt(h.from)} to ${fmt(h.to)}` : `Day only: ${fmt(h.day)}`}</small></>} value={!p.skip.includes(h.key)} onChange={(on) => save({ ...p, skip: on ? p.skip.filter((k) => k !== h.key) : [...p.skip, h.key] })} />
+      <a className="link" href={`?holiday=${h.key}`}>Preview</a>
+    </div>)}</div></details>}
+  </div>
 }

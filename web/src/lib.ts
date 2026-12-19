@@ -1,4 +1,5 @@
 // The parts every screen leans on: talking to the server, moving between pages, and who is signed in.
+import { applyHoliday } from './holidays.tsx'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { applyChanges, look } from '../../shared/custom.ts'
@@ -89,7 +90,7 @@ export function useParams(): [Record<string, string>, (o: Record<string, string 
 export function usePage(title: string, ctx: { resource?: string; id?: string } = {}) { useEffect(() => { document.title = `${title} | ${isIcl() ? 'icL Digital Services' : 'OMIRA DATA'}`; set({ ctx: { ...ctx, page: title, title } }) }, [title, ctx.resource, ctx.id]) }
 
 // ---------- look ----------
-export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; teamLook(teamOn); d.dataset.workspace = isIcl() ? 'icl' : 'omira'; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color && !isIcl() && palette() !== 'ng') d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
+export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; teamLook(teamOn); d.dataset.workspace = isIcl() ? 'icl' : 'omira'; applyHoliday(); document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color && !isIcl() && palette() !== 'ng' && !d.dataset.holiday) d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
 export const setLook = (v: 'auto' | 'light' | 'dark') => { localStorage.setItem('look', v); paint() }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint)
 
