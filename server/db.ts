@@ -67,9 +67,12 @@ CREATE TABLE IF NOT EXISTS insights (key TEXT PRIMARY KEY, tone TEXT, title TEXT
 CREATE TABLE IF NOT EXISTS insight_hidden (key TEXT, user_id TEXT, until TEXT, PRIMARY KEY(key, user_id));
 CREATE TABLE IF NOT EXISTS brain_memory (id TEXT PRIMARY KEY, user_id TEXT, body TEXT, by_id TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS reminders (key TEXT PRIMARY KEY, at TEXT);
+CREATE TABLE IF NOT EXISTS update_runs (id TEXT PRIMARY KEY, title TEXT, scope TEXT, created_by TEXT, created_at TEXT, done_at TEXT, totals TEXT);
+CREATE TABLE IF NOT EXISTS update_changes (run_id TEXT, find_id TEXT, sheet_id TEXT, lead_id TEXT, kind TEXT, business TEXT, fields TEXT, at TEXT);
+CREATE INDEX IF NOT EXISTS update_changes_run ON update_changes(run_id, kind);
 `
 /** Columns that came after the first version. */
-const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
+const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT', 'run_id TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
 const EXTRA: Record<string, string[]> = { interviews: ['file_id TEXT', 'segments TEXT', 'transcript TEXT', 'heard TEXT', 'ai_state TEXT', 'ai_note TEXT', 'ai TEXT', 'scored_at TEXT', 'scored_by TEXT'], proposals: ['lat REAL', 'lon REAL'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER', 'guess TEXT'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT', 'pay_period TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
   if (db) return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : db
