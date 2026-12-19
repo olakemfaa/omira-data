@@ -178,3 +178,9 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - `server/workspace-db.ts`: icL tables are `icl_*` in the same file; an icL connection shows them under the usual names through temporary views. `addColumns()` now rebuilds the shared contact view and reopens the icL connection when a new field is added, so new lead fields reach icL at once.
 - Checks: `tests/workspaces.test.ts` (3 tests, including a scraper move with duplicates, Other fields and Bounced from inside icL), `tests/workspaces.try.ts` (headless Edge: desktop, tab settings, 11 pages, mobile, switching back).
 - Not yet checked: real phone-provider matching of outside calls to icL, many people using both profiles at once.
+
+## icL client book and proposals by service · December 19, 2026
+
+- Clients and proposals have a **Service** field: Virtual assistant, Website, Ads, Other. Clients also have One-time price, Total paid so far, Last paid on, What we did for them, Website went live, Ad platforms, Monthly ad spend. Proposals also have Who we met, phone, email, Met on, Decision expected by, One-time price, Next step, and the status **Waiting on decision** (met, no answer yet).
+- In icL (`web/src/book.tsx`): Clients opens on Website clients, with tabs for Ads clients and All clients; Proposals opens on Waiting on decision, with tabs for Website, Ads, Virtual assistant and All. Each tab has its own figures and charts from `GET /api/book/clients` and `/api/book/proposals` (`server/book.ts`, `?service=`). Omira's Clients and Proposals pages look as before, with the new fields.
+- Checks: `tests/workspaces.test.ts` (client book and proposals, icL and Omira kept apart); a browser run of both pages; an older database gets the new fields in both profiles on start.
