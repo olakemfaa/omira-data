@@ -42,6 +42,11 @@ img, svg, video { display: block; max-width: 100% } [hidden] { display: none !im
 [data-team='ng'] .rail-top b span { color: #f50808 } [data-team='ng'] .rail .count { background: #dc0505 }
 .pinmap { height: 300px; border-radius: var(--r2); overflow: clip; border: 1px solid var(--line-strong) } .pinmap .maplibregl-canvas { cursor: crosshair }
 .pinsay { display: flex; gap: 8px; align-items: flex-start; color: var(--soft) } .pinsay svg { flex: none; margin-top: 2px } .pinsay.set { color: var(--good); font-weight: 600 }
+/* Proposal address search: the box, its suggestions and the dots on the map. */
+.place-search { position: relative; display: flex; align-items: center; gap: 8px } .place-search > svg { position: absolute; left: 12px; pointer-events: none } .place-search .in { padding-left: 38px; flex: 1 } .place-search > .soft, .place-search > .icon-btn { position: absolute; right: 10px }
+.place-list { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--r2); background: var(--card); max-height: 300px; overflow-y: auto } .place-list li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: var(--r1); cursor: pointer } .place-list li svg { flex: none; margin-top: 3px; color: var(--brand) } .place-list li span { display: grid; gap: 2px; min-width: 0 } .place-list li:hover, .place-list li.on { background: var(--picked) }
+.place-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; background: #6b7280; box-shadow: 0 1px 4px rgb(0 0 0 / .35); cursor: pointer; padding: 0 } .place-dot:hover, .place-dot:focus-visible { background: var(--brand); outline: 2px solid var(--brand); outline-offset: 2px }
+.placepick .pinmap .maplibregl-canvas { cursor: grab }
 .thumb { width: 40px; height: 40px; border-radius: var(--r1); border: 1px solid var(--line); background: var(--sunk); display: inline-grid; place-items: center; overflow: hidden; flex: none; color: var(--faint) } .thumb img { width: 100%; height: 100%; object-fit: cover } .receipt { width: 100%; border-radius: var(--r2); border: 1px solid var(--line) }
 
 /* frame */

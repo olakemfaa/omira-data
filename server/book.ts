@@ -3,7 +3,8 @@
 import { all, one } from './db.ts'
 import type { Route } from './http.ts'
 import { level } from './auth.ts'
-import { SERVICES } from '../shared/schema.ts'
+import { SERVICES, US_STATES } from '../shared/schema.ts'
+import { AppError } from './config.ts'
 
 const which = (s?: string) => (s && (SERVICES as readonly string[]).includes(s) ? s : null)
 const by = (sql: string, ...p: any[]) => all<{ k: string; n: number; total: number }>(sql, ...p).map((r) => ({ k: r.k ?? 'Not set', n: Number(r.n), total: Number(r.total ?? 0) }))
@@ -19,6 +20,21 @@ export function bookRoutes(route: Route) {
       top: all(`SELECT id, name, total_paid FROM clients WHERE ${w} AND total_paid>0 ORDER BY total_paid DESC LIMIT 8`, ...p),
       services: s ? [] : by(`SELECT service k, COUNT(*) n, COALESCE(SUM(total_paid),0) total FROM clients WHERE deleted_at IS NULL GROUP BY service ORDER BY n DESC`),
     }
+  })
+  // Address search for proposals: OpenStreetMap through Photon, free and open source. Only the words typed are sent, nothing about the client.
+  const ABBR = Object.fromEntries(Object.entries(US_STATES).map(([k, v]) => [v.toLowerCase(), k])), seen = new Map<string, { at: number; rows: any[] }>()
+  route('GET', '/api/places/search', { needs: ['proposals', 1], quiet: true }, async (_a, q) => {
+    const text = String(q.query.q ?? '').trim().slice(0, 160); if (text.length < 3) return { rows: [] }
+    const near = /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(q.query.near ?? '') ? q.query.near!.split(',') : null, key = `${text.toLowerCase()}|${near ?? ''}`, hit = seen.get(key); if (hit && Date.now() - hit.at < 3_600_000) return { rows: hit.rows }
+    const ask = async (words: string, at?: string[] | null, close?: boolean) => { const u = new URL('https://photon.komoot.io/api/'); u.searchParams.set('q', words); u.searchParams.set('limit', '10'); u.searchParams.set('lang', 'en'); u.searchParams.set('bbox', '-170,17,-64,72'); if (at) { u.searchParams.set('lat', at[0]!); u.searchParams.set('lon', at[1]!) } if (close) { u.searchParams.set('zoom', '12'); u.searchParams.set('location_bias_scale', '0.1') }
+      const r = await fetch(u, { headers: { 'user-agent': 'OMIRA DATA proposals (omiradata.com)' }, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(String(r.status)); return ((await r.json()).features ?? []).filter((f: any) => f.properties?.countrycode === 'US') }
+    let found: any[]; try { found = await ask(text, near)
+      // A business name and a town ("McDonald's Monmouth Junction"): the best match first, then the same business nearby.
+      const top = found[0]?.properties; if (top?.name && !['place', 'highway', 'boundary'].includes(top.osm_key) && found.length < 6) { const c = found[0].geometry.coordinates, more = await ask(top.name, [String(c[1]), String(c[0])], true).catch(() => []), has = new Set(found.map((f: any) => f.geometry.coordinates.join())); for (const f of more) if (!has.has(f.geometry.coordinates.join())) found.push(f) }
+    } catch { throw new AppError(503, 'places', 'The address search is not answering right now. Type the address by hand, or try again in a minute.') }
+    const rows = found.slice(0, 12).map((f: any) => { const p = f.properties, street = [p.housenumber, p.street].filter(Boolean).join(' '), town = p.city ?? p.town ?? p.village ?? p.district ?? p.county ?? '', state = ABBR[String(p.state ?? '').toLowerCase()] ?? '', name = p.name && p.name !== street ? p.name : ''
+      return { name, address: street, town, state, zip: p.postcode ?? '', lat: Number(Number(f.geometry.coordinates[1]).toFixed(6)), lon: Number(Number(f.geometry.coordinates[0]).toFixed(6)), kind: String(p.osm_value ?? '').replace(/_/g, ' ') } })
+    if (seen.size > 500) seen.clear(); seen.set(key, { at: Date.now(), rows }); return { rows }
   })
   // The newest PDF on each proposal, for the PDF column. Setters with "their own" access see only their own proposals.
   route('GET', '/api/book/proposal-pdfs', { needs: ['proposals', 1], quiet: true }, (a) => {
