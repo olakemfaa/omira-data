@@ -94,27 +94,46 @@ function usa() { if (places) return places; places = new Map(); for (const z of 
 export function boxOf(st: string): Box { const p = usa().get(st)!, e = (l: number[]): [number, number] => { const s = [...l].sort((a, b) => a - b); return [s[Math.floor(s.length * 0.003)]! - 0.5, s[Math.ceil(s.length * 0.997) - 1]! + 0.5] }, [a, b] = e(p.lon), [c, d] = e(p.lat); return [a, b, c, d] }
 export const zip3Of = (st: string) => [...usa().get(st)!.zip3].sort()
 
-export type Want = { kinds: Kind[]; states: string[]; town: string | null; spot: [number, number] | null; miles: number; big: boolean; need: string[]; unsure: string }
+export type Want = { kinds: Kind[]; states: string[]; town: string | null; townState?: string | null; region?: string; spot: [number, number] | null; miles: number; big: boolean; need: string[]; unsure: string }
 const FILL = /\b(please|can|could|would|will|you|i|we|me|us|my|our|want|need|like|to|go|and|then|find|get|give|pull|scrape|build|make|create|look|up|for|search|through|collect|gather|list|lists|show|all|every|each|single|entire|whole|any|the|a|an|of|in|at|on|from|with|within|that|which|who|are|is|there|have|has|data|sheet|sheets|database|leads?|business(es)?|compan(y|ies)|shops?|stores?|offices?|firms?|owners?|local|small|independent|independently|owned|state|states|city|area|based|located|across|throughout|around|near|possible|as|many|numbers?|phones?|emails?|names?|including|include|only|just|ones?|but|no|not|without|franchises?|chains?|big|corporate|corporations?|large|national|brands?|websites?|usa|united|america|type|types|also|plus|them|their|it|do|does|should|check|confirm|verify|new)\b/g
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** A type nobody wrote down yet: every word has to be in the business name or in its category. */
 export function madeUp(text: string): Kind | null { const stems = text.toLowerCase().replace(/[^a-z0-9 &-]/g, ' ').split(/[\s&-]+/).filter((w) => w.length > 2).slice(0, 4).map((w) => esc(/(ies|y)$/.test(w) && w.length > 5 ? w.replace(/(ies|y)$/, '') : w.replace(/(ers|ors|ing|ists|ist|er|es|s)$/, (m) => (w.length - m.length >= 4 ? '' : m)))); if (!stems.length) return null; const re = stems.map((s) => `\\b${s}\\w*`).join('.{0,16}'); return { key: 'own', label: text.trim().replace(/^./, (c) => c.toUpperCase()), industry: 'Other', say: '', name: re, cats: [], fsq: stems.join('.{0,16}'), own: true } }
+const R = (s: string) => s.split(' ')
+const ALL50 = R('AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY')
+/** Regions, each becoming chips that can be removed one by one. The Northeast is Ola's own rule for Omira: every East Coast state. The rest follow the U.S. Census Bureau or common use. */
+export const REGIONS: [RegExp, string[], string][] = [
+  [/\b(all (the )?50 states|all (the )?fifty states|every state|each state|all states|nationwide|nation ?wide|the whole (country|us|usa|united states)|across the (us|usa|country|united states))\b/i, ALL50, 'All 50 states'],
+  [/\b(north ?eastern|north ?east|the northeast)(?! ?(side|philly|philadelphia|dc|portland|ohio|houston))( states| us| region)?\b/i, R('ME NH VT MA RI CT NY NJ PA DE MD VA NC SC GA FL'), 'The Northeast (every East Coast state)'],
+  [/\bnew england( states)?\b/i, R('CT ME MA NH RI VT'), 'New England'],
+  [/\bmid[- ]?atlantic( states)?\b/i, R('NJ NY PA DE MD DC'), 'The Mid-Atlantic'],
+  [/\b(mid ?west(ern)?)( states)?\b/i, R('IL IN MI OH WI IA KS MN MO NE ND SD'), 'The Midwest'],
+  [/\b(south ?east(ern)?)( states)?\b/i, R('AL AR FL GA KY LA MS NC SC TN VA WV'), 'The Southeast'],
+  [/\b(south ?west(ern)?)( states)?\b/i, R('AZ NM OK TX'), 'The Southwest'],
+  [/\bwest coast\b/i, R('CA OR WA'), 'The West Coast'],
+  [/\b(east coast|eastern seaboard)\b/i, R('ME NH MA RI CT NY NJ DE MD VA NC SC GA FL'), 'The East Coast'],
+  [/\b(the south(?! ?(side|end|shore|bay|jersey|philly|bronx))|southern states)\b/i, R('DE FL GA MD NC SC VA WV AL KY MS TN AR LA OK TX'), 'The South'],
+  [/\b(the west(?! ?(side|end|village|loop|bank|chester))|western states)\b/i, R('AZ CO ID MT NV NM UT WY AK CA HI OR WA'), 'The West'],
+]
 export const kindOf = (key: string) => KINDS.find((k) => k.key === key)
 /** "Find every HVAC company in New Jersey, no franchises" becomes a type, a state and what to leave out. No AI is needed, so it answers at once. */
 export function readAsk(text: string): Want {
-  let t = ` ${text.replace(/\s+/g, ' ').trim()} `; const states: string[] = [], cut = (re: RegExp) => { t = t.replace(re, ' , ') }
+  let t = ` ${text.replace(/\s+/g, ' ').trim()} `; const states: string[] = [], cut = (re: RegExp) => { t = t.replace(re, ' , ') }, named: string[] = []
+  // Regions become their states, which show as chips you can remove. Washington D.C. is only added when it is named.
+  for (const [re, l, say] of REGIONS) if (re.test(t)) { for (const c of l) if (!states.includes(c)) states.push(c); named.push(say); t = t.replace(re, ' , ') }
+  const fromRegion = new Set(states)
   for (const [c, n] of Object.entries(STATES).sort((a, b) => b[1].length - a[1].length)) { if (c === 'WA' && /washington,? ?d\.?c/i.test(t)) { states.push('DC'); cut(/washington,? ?d\.?c\.?/i); continue } const re = new RegExp(`\\b${n}\\b`, 'i'); if (re.test(t)) { if (c === 'NY' && /new york city|new york,? (ny|new york)/i.test(t)) { states.push('NY'); t = t.replace(/new york city|new york,? (ny|new york)/i, ' NYCITY '); continue } states.push(c); cut(new RegExp(`\\b${n}\\b`, 'ig')) } }
   for (const c of Object.keys(STATES)) if (!states.includes(c)) { const re = new RegExp(`(\\b${c}\\b)|((?:\\bin|,|\\bof)\\s+${c.toLowerCase()}\\b(?=\\s*(?:[,.!?]|$|and\\b|with\\b|no\\b)))`); if (!/^(IN|OR|ME|OK|HI|OH|PA|MA|DE|LA|AL|ID|CO)$/.test(c) ? re.test(t) : new RegExp(`\\b${c}\\b`).test(t) && !/^[^a-z]+$/.test(text)) { states.push(c); cut(new RegExp(`\\b${c}\\b`, 'ig')) } }
-  const where = (c: string) => { const i = text.toLowerCase().indexOf(STATES[c]!.toLowerCase()), j = text.search(new RegExp(`\\b${c}\\b`, 'i')); return i >= 0 ? i : j >= 0 ? j : 999 }; states.sort((a, b) => where(a) - where(b))
-  let low = t.toLowerCase(), miles = 12, town: string | null = null, spot: [number, number] | null = null; const m = /(?:within )?(\d{1,3})\s*(?:miles?|mi)\b(?: (?:of|from|around))?/.exec(low); if (m) { miles = Math.min(150, Math.max(1, Number(m[1]))); low = low.replace(m[0], ' ') }
-  if (/nycity/.test(low)) { town = 'New York City'; spot = [40.73, -73.95]; if (!m) miles = 14; low = low.replace('nycity', ' ') }
+  const where = (c: string) => { if (fromRegion.has(c)) return -1; const i = text.toLowerCase().indexOf(STATES[c]!.toLowerCase()), j = text.search(new RegExp(`\\b${c}\\b`, 'i')); return i >= 0 ? i : j >= 0 ? j : 999 }; states.sort((a, b) => where(a) - where(b))
+  let low = t.toLowerCase(), miles = 12, town: string | null = null, townState: string | null = null, spot: [number, number] | null = null; const m = /(?:within )?(\d{1,3})\s*(?:miles?|mi)\b(?: (?:of|from|around))?/.exec(low); if (m) { miles = Math.min(150, Math.max(1, Number(m[1]))); low = low.replace(m[0], ' ') }
+  if (/nycity/.test(low)) { town = 'New York City'; townState = 'NY'; spot = [40.73, -73.95]; if (!m) miles = 14; low = low.replace('nycity', ' ') }
   const no = /\b(no|not|without|exclude|excluding|except|leave out|remove|skip|minus)\b[^.;,]{0,40}\b(franchises?|chains?|corporat\w*|big|large|national)\b/.test(low) || /\bindependent/.test(low), yes = !no && /\b(include|including|with|and|keep)\b[^.;]{0,20}\b(franchises?|chains?|corporat\w*)\b/.test(low), need: string[] = []
   if (/\b(without|no|missing|don'?t have|with no)\b[^.;]{0,12}\bweb ?sites?\b/.test(low)) { need.push('no_website'); low = low.replace(/\b(without|no|missing|don'?t have( a)?|with no)\b( a| any)? web ?sites?/, ' ') } else if (/\b(with|have|has)\b[^.;]{0,24}\bweb ?sites?\b/.test(low)) { need.push('website'); low = low.replace(/\bweb ?sites?\b/, ' ') } if (/\b(with|have|has|need|and)\b[^.;]{0,24}\be-?mails?\b/.test(low)) need.push('email')
   const hits: { k: Kind; at: number; n: number }[] = []; for (const k of KINDS) { const r = new RegExp(`(?<![a-z])(?:${k.say})(?![a-z])`, 'g'); let h; while ((h = r.exec(low))) { if (!h[0].trim()) { r.lastIndex++; continue } hits.push({ k, at: h.index, n: h[0].length }) } }
   hits.sort((a, b) => b.n - a.n || a.at - b.at); const used: [number, number][] = [], kinds: { k: Kind; at: number }[] = []; for (const h of hits) { if (used.some(([a, b]) => h.at < b && h.at + h.n > a)) continue; used.push([h.at, h.at + h.n]); if (!kinds.some((x) => x.k === h.k)) kinds.push(h) }
   let left = low; for (const [a, b] of used) left = left.slice(0, a) + ' '.repeat(b - a) + left.slice(b)
-  if (!town) for (const s of states) { const towns = usa().get(s)!.towns, w = left.replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim().split(' '); outer: for (let n = 4; n > 0; n--) for (let i = 0; i + n <= w.length; i++) { const c = w.slice(i, i + n).join(' '); if (c.length > 3 && towns.has(c) && !c.split(' ').every((x) => x.replace(FILL, '') === '')) { town = c.replace(/\b[a-z]/g, (x) => x.toUpperCase()); spot = towns.get(c)!; left = left.replace(c, ' '); break outer } } if (town) break }
+  if (!town) for (const s of states) { const towns = usa().get(s)!.towns, w = left.replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim().split(' '); outer: for (let n = 4; n > 0; n--) for (let i = 0; i + n <= w.length; i++) { const c = w.slice(i, i + n).join(' '); if (c.length > 3 && towns.has(c) && !c.split(' ').every((x) => x.replace(FILL, '') === '')) { town = c.replace(/\b[a-z]/g, (x) => x.toUpperCase()); townState = s; spot = towns.get(c)!; left = left.replace(c, ' '); break outer } } if (town) break }
   const rest = left.replace(FILL, ' ').replace(/[^a-z0-9& -]/g, ' ').replace(/\s+/g, ' ').trim(); let out = kinds.sort((a, b) => a.at - b.at).map((x) => x.k), unsure = ''; if (!out.length && rest) { const own = madeUp(rest); if (own) out = [own] } else if (rest.length > 3) unsure = rest
-  return { kinds: out.slice(0, 6), states: states.slice(0, 10), town, spot, miles, big: yes, need, unsure }
+  return { kinds: out.slice(0, 6), states, town, townState, spot, miles, big: yes, need, unsure, region: named.join(', ') }
 }
 export const titleFor = (w: { kinds: { label: string }[]; states: string[]; town?: string | null }) => `${w.kinds.map((k) => k.label).join(', ')}, ${w.town ? `${w.town}, ` : ''}${w.states.map((s) => STATES[s] ?? s).join(', ')}`

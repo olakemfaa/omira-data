@@ -38,7 +38,7 @@ async function connect(email: string, password: string, code: string) {
 
 // ---------- what is already there ----------
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ''), firstEmail = (v: string | null) => (v ?? '').toLowerCase().split(/[\s,;|]+/).map((x) => x.replace(/^mailto:/, '').replace(/^[<(]|[>).]$/g, '')).find((x) => x.length <= 254 && /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(x)) ?? ''
-const rowsOf = (sheetId: string) => all<Row>('SELECT business_name, phone, email, dm_name, dm_title, website, town, state, zip_code, address, industry, facebook, instagram, linkedin, notes, do_not_call FROM leads WHERE sheet_id=? AND deleted_at IS NULL ORDER BY row_no, created_at', sheetId)
+const rowsOf = (sheetId: string) => all<Row>("SELECT business_name, phone, CASE WHEN email_status IN ('Mailbox does not exist','Bounced') THEN NULL ELSE email END email, dm_name, dm_title, website, town, state, zip_code, address, industry, facebook, instagram, linkedin, notes, do_not_call FROM leads WHERE sheet_id=? AND deleted_at IS NULL ORDER BY row_no, created_at", sheetId)
 type Sheet = { id: string; name: string; n: number }
 const sheetsNow = () => all<Sheet>('SELECT s.id, s.name, COUNT(l.id) n FROM sheets s LEFT JOIN leads l ON l.sheet_id=s.id AND l.deleted_at IS NULL WHERE s.deleted_at IS NULL GROUP BY s.id ORDER BY s.name')
 /** Pairs each sheet with its list: the one it was sent to before, then the same name, then the same businesses under another name. One list stands for one sheet only. */
@@ -90,7 +90,18 @@ async function sync(j: Job, say: (m: string) => void) {
 }
 handle('mailstream', sync, (j, m) => update('mail_runs', json<any>(j.payload, {}).run, { state: 'failed', error: m, finished_at: now() }))
 
+/** Emails Mailstream found do not exist are marked Bounced here, so the scores learn from real sends. The do-not-contact list itself is never changed. */
+/** Emails Mailstream found do not exist are marked Bounced here, so the scores learn from real sends. Mailstream's do-not-contact list itself is never changed here.
+ * Mailstream sends its newest 200 entries. When it learns to page (an after cursor and a next value), every page is read from the last checkpoint on; until then, the app records that it saw only part of the list. */
+export async function pullBounces() {
+  const l = link(); if (!l || l.until <= now()) return 0; const was = setting<{ after?: string }>('mailstream_bounces', {}); let after = was.after ?? '', n = 0, got = 0, total = 0, pages = 0, paged = false
+  for (;;) { const b = await get(`/api/suppressions?${new URLSearchParams({ q: '', reason: 'hard_bounce', after, limit: '1000' })}`, l), items: any[] = b?.items ?? []; total = Number(b?.total ?? items.length); got += items.length; pages++
+    tx(() => { for (const x of items) if (x.reason === 'hard_bounce' && x.email_key) n += Number(run("UPDATE leads SET email_status='Bounced', email_score=3 WHERE lower(email)=? AND deleted_at IS NULL AND COALESCE(email_status,'')<>'Bounced'", String(x.email_key).toLowerCase())) })
+    if (!b?.next || !items.length || pages >= 200) break; paged = true; after = String(b.next) }
+  saveSetting('mailstream_bounces', { after: paged ? after : '', at: now(), got, total, partial: !paged && total > got, marked: n }); return n
+}
 export function mailstreamRoutes(route: Route) {
+  if (!config.test) setInterval(() => { void pullBounces().catch(() => null) }, 3 * 3600_000).unref()
   const going = () => one("SELECT * FROM jobs WHERE kind='mailstream' AND state IN ('waiting','working') LIMIT 1")
   route('GET', '/api/mailstream', { needs: ['sheets', 2] }, () => { const l = link(), j = going(); return { on: !!l && l.until > now(), before: !!l, email: l?.email ?? null, workspace: l?.workspace.name ?? null, site: new URL(site()).host, until: l?.until ?? null, going: j ? { message: j.message, waiting: j.state === 'waiting' && j.attempts > 0 } : null, runs: all('SELECT r.*, u.name person FROM mail_runs r LEFT JOIN users u ON u.id=r.by_id ORDER BY r.started_at DESC LIMIT 30'), sheets: all("SELECT s.id, s.name, COUNT(l.id) n, m.state, m.how, m.list_name, m.businesses, m.created, m.already, m.left_out, m.at FROM sheets s LEFT JOIN leads l ON l.sheet_id=s.id AND l.deleted_at IS NULL LEFT JOIN mail_sheets m ON m.sheet_id=s.id WHERE s.deleted_at IS NULL GROUP BY s.id ORDER BY s.name") } })
   route('PUT', '/api/mailstream', { needs: ['connections', 4], limit: 10, about: 'Connected Mailstream', kind: 'admin', body: z.object({ email: z.email('Enter the email you use for Mailstream.').max(200), password: z.string().min(1, 'Enter your Mailstream password.').max(300), code: z.string().trim().max(40).default('') }) }, async (_a, q) => { await connect(q.body.email.trim().toLowerCase(), q.body.password, q.body.code) })
