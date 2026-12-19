@@ -107,7 +107,7 @@ export async function round(o: { port?: number; hosts?: string[] } = {}) {
 export function makeGuesses() { let n = 0; for (const j of pick()) if (j.guesses.length) { save({ ...j, found: [], leads: [] }, {}); n += j.guesses.length } return n }
 async function tick() {
   if (busy || stopped) return; busy = true; let wait = 20_000
-  try { scoreLeads(4000); makeGuesses(); if (await allowed()) { const n = await round(); if (n) wait = 1000 } else wait = 10 * 60_000 } catch (e) { log('error', 'mailbox check', { error: String(e).slice(0, 300) }) } finally { busy = false; if (!stopped) timer = setTimeout(tick, wait).unref() }
+  try { scoreLeads(1500); makeGuesses(); if (await allowed()) { const n = await round(); if (n) wait = 5000 } else wait = 10 * 60_000 } catch (e) { log('error', 'mailbox check', { error: String(e).slice(0, 300) }) } finally { busy = false; if (!stopped) timer = setTimeout(tick, wait).unref() }
 }
 export const stopMailcheck = () => { stopped = true; if (timer) clearTimeout(timer) }
 

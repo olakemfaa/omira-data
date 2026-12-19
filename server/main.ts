@@ -63,5 +63,7 @@ if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].to
   try { await app.listen({ host: config.host, port: config.port }) } catch (e: any) { log('error', e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. OMIRA DATA may already be running.` : String(e)); process.exit(1) }
   const getReady = setTimeout(warm, 20_000); getReady.unref()
   noticeDowntime(); every(1, heartbeat, 'heartbeat'); every(5, checkAlerts, 'alert check'); every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(10, tend, 'R2 storage'); every(15, () => sync(2), 'zoom check'); every(5, () => rcSync(6), 'RingCentral check'); every(10, wakeUp, 'Omira Brain'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
+  // When the whole server is stuck for more than 2 seconds, say so in the log: that is when the site stops answering.
+  let beat = Date.now(); setInterval(() => { const lag = Date.now() - beat - 1000; beat = Date.now(); if (lag > 2000) log('warn', 'the server was blocked', { seconds: Number((lag / 1000).toFixed(1)) }) }, 1000).unref()
   log('info', 'OMIRA DATA is running', { url: config.publicUrl || `http://127.0.0.1:${config.port}`, owner: hasOwner(), startedIn: `${process.uptime().toFixed(1)}s` })
 }

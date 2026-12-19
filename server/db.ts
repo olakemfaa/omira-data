@@ -88,6 +88,13 @@ export function database() {
       for (const f of r.fields) if (f.t === 'ref' || f.t === 'user') d.exec(`CREATE INDEX IF NOT EXISTS ix_${r.key}_${f.k} ON ${r.key}(${f.k})`)
     }
     d.exec('CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
+    // Work lists for the background mailbox check and scoring. Without these, every round read the whole database and froze the site (2026-12-19).
+    // Each WHERE must stay word for word the same as the query in mailcheck.ts, or SQLite will not use the index.
+    d.exec(`CREATE INDEX IF NOT EXISTS found_mail_todo ON found(find_id, k) WHERE mail_todo=1;
+      CREATE INDEX IF NOT EXISTS found_guess_todo ON found(find_id, k) WHERE guess IS NULL AND person<>'' AND website<>'';
+      CREATE INDEX IF NOT EXISTS leads_mail_todo ON leads(id) WHERE deleted_at IS NULL AND email IS NOT NULL AND email<>'' AND (email_status IS NULL OR email_status='');
+      CREATE INDEX IF NOT EXISTS leads_guess_todo ON leads(id) WHERE deleted_at IS NULL AND guess IS NULL AND dm_name IS NOT NULL AND dm_name<>'' AND website IS NOT NULL AND website<>'';
+      CREATE INDEX IF NOT EXISTS leads_score_todo ON leads(id) WHERE deleted_at IS NULL AND ((email IS NOT NULL AND email<>'' AND email_score IS NULL) OR (dm_name IS NOT NULL AND dm_name<>'' AND dm_score IS NULL))`)
     // Data sheets and leads became two things on December 16, 2026. Once, everyone already spoken to is moved to leads.
     if (!d.prepare("SELECT 1 x FROM settings WHERE key='leads_split'").get()) { d.exec("UPDATE leads SET lead_at=COALESCE(last_called_at, updated_at, created_at) WHERE lead_at IS NULL AND (sheet_id IS NULL OR stage NOT IN ('New lead','Contacted') OR EXISTS (SELECT 1 FROM calls c WHERE c.lead_id=leads.id AND c.human=1 AND c.deleted_at IS NULL))"); d.exec("INSERT INTO settings (key, value) VALUES ('leads_split','true')") }
     prepareWorkspace(d)
@@ -104,9 +111,11 @@ type V = SQLInputValue | undefined | boolean | object
 const bind = (v: V): SQLInputValue => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v !== null && typeof v === 'object' && !(v instanceof Uint8Array) ? JSON.stringify(v) : (v as SQLInputValue))
 const cache = new Map<string, ReturnType<DatabaseSync['prepare']>>(); let cachedFor: DatabaseSync | null = null
 const prep = (sql: string) => { const d = database(); if (cachedFor !== db) { cache.clear(); cachedFor = db } const key = (d === icl ? 'i:' : 'o:') + sql; let s = cache.get(key); if (!s) { s = d.prepare(sql); if (cache.size > 900) cache.clear(); cache.set(key, s) } return s }
-export const one = <T = any>(sql: string, ...p: V[]): T | undefined => prep(sql).get(...p.map(bind)) as T | undefined
-export const all = <T = any>(sql: string, ...p: V[]): T[] => prep(sql).all(...p.map(bind)) as T[]
-export const run = (sql: string, ...p: V[]) => Number(prep(sql).run(...p.map(bind)).changes)
+/** Any single database step over 1.5 seconds is written to the server log, so a slow spot names itself. */
+const timed = <T>(sql: string, f: () => T): T => { const t = Date.now(), out = f(), ms = Date.now() - t; if (ms > 1500 && !config.test) process.stdout.write(JSON.stringify({ t: new Date().toISOString(), level: 'warn', msg: 'slow database step', ms, sql: sql.replace(/\s+/g, ' ').slice(0, 220) }) + '\n'); return out }
+export const one = <T = any>(sql: string, ...p: V[]): T | undefined => timed(sql, () => prep(sql).get(...p.map(bind)) as T | undefined)
+export const all = <T = any>(sql: string, ...p: V[]): T[] => timed(sql, () => prep(sql).all(...p.map(bind)) as T[])
+export const run = (sql: string, ...p: V[]) => timed(sql, () => Number(prep(sql).run(...p.map(bind)).changes))
 export const count = (sql: string, ...p: V[]) => Number(Object.values(one(sql, ...p) ?? { n: 0 })[0] ?? 0)
 export function insert(table: string, row: Record<string, V>) { const k = Object.keys(row); run(`INSERT INTO ${table} (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`, ...k.map((x) => row[x])); return row }
 export function update(table: string, id: string, set: Record<string, V>) { const k = Object.keys(set); if (!k.length) return 0; return run(`UPDATE ${table} SET ${k.map((x) => x + '=?').join(',')} WHERE id=?`, ...k.map((x) => set[x]), id) }
