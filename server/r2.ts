@@ -97,7 +97,7 @@ export async function sweep() {
 /** Removes this server's copy of files R2 holds, once they have sat unused for an hour. R2 is asked first, each time. */
 let evicting = false
 export async function evict(age = 3_600_000) {
-  if (!r2On() || evicting) return; evicting = true
+  if (!r2On() || evicting || env.STORAGE_RESTORE === '1') return; evicting = true
   try {
     let removed = 0
     for (const h of stored()) {
@@ -109,6 +109,24 @@ export async function evict(age = 3_600_000) {
 }
 /** Every 10 minutes: send what is waiting, then clear the server copies R2 holds. */
 export async function tend() { await sweep(); await evict() }
+
+/** Brings every file the app still uses back from R2 onto this server's own disk, so storage can move off R2.
+ * Safe to run again: files that are already here are left alone. Set STORAGE_RESTORE=1 to run it once at startup. */
+export async function restoreAll() {
+  if (!r2On()) { log('info', 'restore: R2 is not set up, nothing to bring back'); return { on: false, total: 0, alreadyHere: 0, broughtBack: 0, failed: 0, missingFromR2: 0 } }
+  database()
+  const shas = all<{ sha: string }>('SELECT DISTINCT sha FROM files WHERE deleted_at IS NULL').map((r) => r.sha).filter((h) => HASH.test(h))
+  log('info', 'restore: bringing files back from R2', { files: shas.length })
+  let alreadyHere = 0, broughtBack = 0, failed = 0, missingFromR2 = 0
+  for (const h of shas) {
+    if (existsSync(localPath(h))) { alreadyHere++; continue }
+    try { await pullFile(h); if (existsSync(localPath(h))) broughtBack++; else { failed++; log('warn', 'restore: a file did not land', { sha: h }) } }
+    catch (e) { if (e instanceof AppError && e.status === 404) { missingFromR2++; log('warn', 'restore: a file is not in R2', { sha: h }) } else { failed++; log('warn', 'restore: a file could not be fetched, it will be tried again on the next run', { sha: h, error: String((e as Error).message ?? e) }) } }
+    const done = alreadyHere + broughtBack + failed + missingFromR2; if (done % 100 === 0) log('info', 'restore: progress', { done, of: shas.length, broughtBack, failed, missingFromR2 })
+  }
+  const out = { on: true, total: shas.length, alreadyHere, broughtBack, failed, missingFromR2 }
+  log(failed || missingFromR2 ? 'warn' : 'info', 'restore: finished', out); return out
+}
 
 /** Counts for the status command and the settings page. */
 export function r2State() { if (!r2On()) return { on: false }; ready(); const local = stored(), inside = new Set(all<{ key: string }>("SELECT key FROM r2_objects WHERE key LIKE 'files/%'").map((r) => r.key.slice(-64))); return { on: true, paused: storagePaused(), bucket: S.bucket, files: inside.size, waiting: local.filter((h) => !inside.has(h)).length, cached: local.length, backups: Number(one("SELECT COUNT(*) n FROM r2_objects WHERE key LIKE 'backups/%'")?.n ?? 0) } }
@@ -129,6 +147,7 @@ if (process.argv[1]?.endsWith('r2.ts')) {
   try {
     if (!r2On()) throw new Error('R2 is not set up: R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are needed.')
     if (what === 'copy') { await sweep(); console.log(r2State()) }
+    else if (what === 'restore') console.log(await restoreAll())
     else if (what === 'verify') console.log(await check(false))
     else if (what === 'prune') { if (!process.argv.includes('--yes')) throw new Error('This removes the server copies of files that R2 holds. Add --yes to go ahead.'); await sweep(); console.log(await check(true)) }
     else console.log(r2State())

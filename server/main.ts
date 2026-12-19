@@ -41,7 +41,7 @@ import { issue, workshopRoutes } from './workshop.ts'
 import { sync, zoomRoutes } from './zoom.ts'
 import { rcSync, ringcentralRoutes } from './ringcentral.ts'
 import { checkAlerts, heartbeat, noticeDowntime, stopped, taskFailed, taskOk } from './alerts.ts'
-import { tend } from './r2.ts'
+import { restoreAll, tend } from './r2.ts'
 
 const ZOOM = 'https://applications.zoom.us', MAP = 'https://tiles.openfreemap.org'
 const CSP = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: ${MAP}; font-src 'self' data:; connect-src 'self' ${MAP}; media-src 'self' blob:; worker-src 'self' blob:; frame-src ${ZOOM} https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
@@ -65,5 +65,6 @@ if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].to
   noticeDowntime(); every(1, heartbeat, 'heartbeat'); every(5, checkAlerts, 'alert check'); every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(10, tend, 'R2 storage'); every(15, () => sync(2), 'zoom check'); every(5, () => rcSync(6), 'RingCentral check'); every(10, wakeUp, 'Omira Brain'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
   // When the whole server is stuck for more than 2 seconds, say so in the log: that is when the site stops answering.
   let beat = Date.now(); setInterval(() => { const lag = Date.now() - beat - 1000; beat = Date.now(); if (lag > 2000) log('warn', 'the server was blocked', { seconds: Number((lag / 1000).toFixed(1)) }) }, 1000).unref()
+  if (process.env.STORAGE_RESTORE === '1') void restoreAll().catch((e) => log('error', 'restore failed', { error: String((e as Error).message ?? e) }))
   log('info', 'OMIRA DATA is running', { url: config.publicUrl || `http://127.0.0.1:${config.port}`, owner: hasOwner(), startedIn: `${process.uptime().toFixed(1)}s` })
 }

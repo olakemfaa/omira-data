@@ -88,3 +88,12 @@ test('server copies go once R2 confirms it holds them, and never before', async 
   const s = await files.stream(files.fileRow(y.id), undefined); assert.equal(s.status, 200); for await (const _ of s.body) void _
   await r2.evict(); assert.equal(existsSync(files.pathOf(sha(b))), true, 'a file just opened stays for the hour')
 })
+
+test('restore brings a file back from R2, and eviction stands down while it runs', async () => {
+  const b = Buffer.from('restore me ' + uuid()), h = sha(b); files.store({ name: 'r.pdf', data: b }, { resource: 'staff', recordId: 'x' })
+  await until(() => r2.known(r2.fileKey(h))); rmSync(files.pathOf(h)) // now only in R2
+  const out = (await r2.restoreAll()) as any
+  assert.equal(out.on, true); assert.ok(out.broughtBack >= 1); assert.equal(existsSync(files.pathOf(h)), true, 'the file is back on the server')
+  process.env.STORAGE_RESTORE = '1'
+  try { await r2.evict(0); assert.equal(existsSync(files.pathOf(h)), true, 'eviction does not remove what a restore just brought back') } finally { delete process.env.STORAGE_RESTORE }
+})
