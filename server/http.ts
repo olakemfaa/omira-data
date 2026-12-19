@@ -1,4 +1,6 @@
 // Every request passes through here: who is asking, what they may do, what they may send, and a line in Omira Watch.
+import { workspace } from './workspace-db.ts'
+import { hasIcl } from './workspaces.ts'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { AppError, config, denied, same } from './config.ts'
@@ -23,6 +25,11 @@ export function router(app: FastifyInstance) {
   return function route<S extends z.ZodType = z.ZodAny>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, o: Opts<S>, handler: (a: Actor, q: Q<z.infer<S>>) => unknown) {
     app.route({ method, url, ...(o.limit ? { config: { rateLimit: { max: config.test ? 100_000 : o.limit, timeWindow: '1 minute' } } } : {}), handler: async (req, reply) => {
       const t0 = performance.now(), cookies = (req as any).cookies ?? {}, agent = String(req.headers['user-agent'] ?? ''), params = req.params as any, a = actorFor(cookies[COOKIE], req.ip); let bad: any = null, body: any = req.body; const note: any = {}, names: string[] = []
+      const requested = req.headers['x-workspace'] ?? (method === 'GET' ? (req.query as any)?.workspace : undefined)
+      if (requested !== undefined && requested !== 'omira' && requested !== 'icl') throw new AppError(400,'workspace','Unknown business profile.')
+      const icl = requested === 'icl'
+      if (icl && (!a || (a.role !== 'owner' && !hasIcl(a.userId)))) throw new AppError(403,'workspace_access','You no longer have access to icL Digital Services.')
+      return workspace.run(icl ? 'icl' : 'omira', async () => {
       const resource = params.resource as string | undefined, seen = resource && params.id && byKey[resource] ? nameOf(resource, params.id) : null
       try {
         if (!o.open && !a) throw new AppError(401, 'signed_out', 'Please sign in.')
@@ -36,6 +43,7 @@ export function router(app: FastifyInstance) {
         if ((write || look || refused) && (o.about || resource || refused)) { const R = resource ? byKey[resource] : null, words = note.action ?? o.about ?? `${method} ${url}`, module = (o.needs?.[0] ?? R?.module) as ModuleKey | undefined, b = body && typeof body === 'object' && !Buffer.isBuffer(body) ? body : null
           record({ a, action: bad && !refused ? `Tried: ${words}` : refused ? `Was refused: ${words}` : words, module, kind: o.kind ?? (o.open && !a ? 'public' : undefined), target: note.target ?? seen?.name, link: note.link ?? seen?.link, detail: note.detail ?? (b || names.length ? { ...(b ?? {}), ...(names.length ? { files: names } : {}) } : null), ok: !bad, status: bad ? bad.status ?? bad.statusCode ?? 500 : 200, reason: bad ? (bad instanceof AppError ? bad.message : 'Something went wrong') : undefined, ms: performance.now() - t0, ip: req.ip, agent, visitorId: cookies[VISITOR], who: !a && b?.name ? String(b.name).slice(0, 80) : undefined, email: !a && b?.email ? String(b.email).slice(0, 120) : undefined }) }
       }
+      })
     } })
   }
 }

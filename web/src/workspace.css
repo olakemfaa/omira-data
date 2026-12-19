@@ -1,0 +1,48 @@
+/* Keep the existing shell, typography, spacing and semantic warning colors. */
+:root[data-workspace='icl'] {
+  --glow:0 8px 24px -10px rgb(8 99 241 / .48),inset 0 0 0 1px rgb(80 145 255 / .2);
+  --glow-soft:0 0 22px -6px rgb(0 88 222 / .32);
+  --amb-1:rgb(18 100 237 / .13); --amb-2:rgb(56 120 241 / .06); --amb-3:rgb(16 75 207 / .05);
+  --brand:#045ee5; --mark:#347fff; --picked:#e6efff; --brand-text:#034fca;
+  --seq:4,94,229; --c1:#0861ec; --c2:#1b9c93; --rail-on:#0c213e;
+}
+:root[data-workspace='icl'][data-theme='dark'] {
+  --amb-1:rgb(0 86 230 / .21); --amb-2:rgb(38 117 255 / .1); --amb-3:rgb(0 81 240 / .07);
+  --brand:#1264ed; --brand-text:#78abff; --picked:#0c2242; --mark:#5594ff;
+  --seq:40,112,249; --c1:#438aff; --c2:#44cfbd; --rail-on:#0b1d39;
+}
+:root[data-workspace='icl'] .fig > .chip-ico { color:var(--brand-text); background:var(--picked) }
+:root[data-workspace='icl'] .btn.main:hover:not(:disabled) { box-shadow:var(--glow) }
+:root[data-workspace='icl'] .dash-cards { grid-auto-flow:row dense }
+:root[data-workspace='icl'] .linked-data { margin-block:18px }
+:root[data-workspace='icl'] .rail-group > button[data-here] { color:var(--brand-text) }
+.business-picker { flex:none }
+.business-picker svg,.biz-dot { flex:none }
+.rail-top .icl-mark,.mini-icl { overflow:hidden; border-radius:8px; background:#000 }
+.rail-top .icl-mark { width:142px; height:100px; display:block }
+.rail-top .icl-mark img,.mini-icl img { width:100%; height:100%; object-fit:cover; transform:scale(1.13) }
+.mini-icl { width:48px; height:33px; flex:none }
+.narrow .rail-top .icl-mark { width:40px; height:34px }
+.business-picker { display:flex; align-items:center; justify-content:center; gap:8px; background:var(--surface); color:var(--ink); border:1px solid var(--line-strong); border-radius:var(--r2); font-size:13px; font-weight:600; padding:9px 12px; white-space:nowrap; cursor:pointer }
+.business-picker:hover,.business-picker[aria-expanded=true] { background:var(--fill); border-color:var(--brand-text) }
+.biz-dot { width:8px; height:8px; border-radius:50%; background:var(--brand) }
+.business-list { min-width:min(260px,78vw) }
+.business-list p { text-transform:uppercase; font-weight:600; letter-spacing:.09em; font-size:11px; color:var(--soft); padding:10px 12px 6px }
+.business-list .item { display:flex; width:100%; min-height:46px; align-items:center; gap:10px; text-align:left }
+.business-badge { display:grid; place-items:center; border-radius:8px; height:30px; width:30px; color:white; font:800 14px var(--head); background:#cb0909 }
+.business-badge.icl { background:#045ee5 }
+.business-list .manage-icl { border-top:1px solid var(--line); margin-top:4px }
+.business-settings { display:grid; margin-top:14px; gap:12px }
+.business-settings input[type=search] { background:var(--fill); color:var(--ink); border:1px solid var(--line); border-radius:var(--r1); width:100%; padding:10px 12px }
+.business-settings .switch { width:100%; padding:10px 2px; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+.business-settings small,.linked-data small { display:block; color:var(--soft); font-size:12px }
+.business-settings h3 { color:var(--brand-text); margin:10px 0 2px }
+.linked-data { display:flex; gap:12px; padding:18px 20px; align-items:center; flex-wrap:wrap; background:var(--surface); border:1px solid var(--line); border-radius:var(--r3); box-shadow:var(--shadow) }
+.linked-data b { display:block; font:700 17px var(--head); margin-bottom:3px }
+@media(max-width:760px) {
+  .business-picker { font-size:12px; gap:4px; padding:8px 6px }
+  .business-picker .biz-dot { display:none }
+  .top:has(.business-picker) .top-logo { display:none }
+  .linked-data .grow { flex-basis:100% }
+}
+@media(max-width:373px) { .top .mini-icl { display:none } }

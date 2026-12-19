@@ -170,3 +170,11 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Moving: only rows really saved or joined to the same business are marked moved. A duplicate gives the sheet row its new details (empty columns and Other fields), never writes over anything.
 - Checks: `tests/scraper.test.ts` (12 tests, offline). Codex's `OMIRA DATA/docs/scraper-regression-cases.mjs` passes all cases. Replay of 19 cached states: 133,951 distinct emails kept (133,644 before), 21,015 extra phones kept per business, 275,423 businesses (257,048 before, because branches stay apart).
 - Still to do from the handoff: contact enrichment for ready and existing rows (the deeper dive still only takes "Needs a check"), source continuation past the 60,000 / 100,000 page limits, Chicago owners, NYC SBS, Florida Sunbiz and Austin SBE sources, one-row-per-contact export, per-source funnel statistics, a preview of changed contacts for lists already in Mailstream, paging in Mailstream itself.
+
+## icL Digital Services profile · December 19, 2026 (Codex built it, Claude integrated it; see icL AI\OMIRA DATA\ICL PROFILE HANDOFF.md)
+
+- The picker at the top (beside the logo) switches between Omira Data and icL Digital Services, per browser tab. Only the owner sees it at first; the owner grants people and chooses visible tabs under **Manage icL profile**. Nobody else was granted.
+- Shared both ways: data sheets, contacts, scraper results, the scraper's email evidence (scores, checks, Other emails, names and phones), suppression. Separate: lead progress (stage, owner, attempts, calls, next call), calls, dial sessions, meetings, deals, follow-ups, proposals, clients, tasks, notifications, review rules.
+- `server/workspace-db.ts`: icL tables are `icl_*` in the same file; an icL connection shows them under the usual names through temporary views. `addColumns()` now rebuilds the shared contact view and reopens the icL connection when a new field is added, so new lead fields reach icL at once.
+- Checks: `tests/workspaces.test.ts` (3 tests, including a scraper move with duplicates, Other fields and Bounced from inside icL), `tests/workspaces.try.ts` (headless Edge: desktop, tab settings, 11 pages, mobile, switching back).
+- Not yet checked: real phone-provider matching of outside calls to icL, many people using both profiles at once.

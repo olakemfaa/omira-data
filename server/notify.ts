@@ -1,4 +1,6 @@
 // Notifications inside the app and on phones. Phone pushes use the standard web push service built into iPhone, Android and browsers, which is free.
+import { inIcl } from './workspace-db.ts'
+import { hasIcl } from './workspaces.ts'
 import * as webpush from 'web-push'
 import { config, log, seal, unseal } from './config.ts'
 import { all, insert, json, now, one, run, saveSetting, setting, uuid } from './db.ts'
@@ -11,9 +13,10 @@ export type Kind = 'task' | 'sales' | 'ops' | 'people' | 'money' | 'chat' | 'sys
 /** Tells one person or several. People choose in Preferences which kinds also go to their phone. */
 export function notify(to: string | null | undefined | (string | null | undefined)[], n: { title: string; body?: string; link?: string; kind: Kind; except?: string; once?: string }) {
   for (const id of new Set([to].flat().filter((x): x is string => !!x && x !== n.except))) {
+    if (inIcl() && !hasIcl(id)) continue
     if (n.once) { const k = `${n.once}:${id}`; if (one('SELECT 1 x FROM reminders WHERE key=?', k)) continue; insert('reminders', { key: k, at: now() }) }
     const u = one('SELECT prefs, status FROM users WHERE id=?', id); if (!u || u.status !== 'active') continue
-    insert('notifications', { id: uuid(), user_id: id, title: n.title.slice(0, 120), body: (n.body ?? '').slice(0, 300), link: n.link ?? '/', kind: n.kind, at: now() }); if (json<any>(u.prefs, {}).push?.[n.kind] !== false) void push(id, { title: n.title, body: n.body ?? '', link: n.link ?? '/', tag: n.once })
+    insert('notifications', { id: uuid(), user_id: id, title: n.title.slice(0, 120), body: (n.body ?? '').slice(0, 300), link: n.link ?? '/', kind: n.kind, at: now() }); if (json<any>(u.prefs, {}).push?.[n.kind] !== false) void push(id, { title: inIcl() ? 'icL · ' + n.title : n.title, body: n.body ?? '', link: inIcl() ? (n.link ?? '/') + ((n.link ?? '').includes('?') ? '&' : '?') + 'workspace=icl' : n.link ?? '/', tag: n.once })
   }
 }
 export const testPush = async (userId: string) => { await push(userId, { title: 'OMIRA DATA', body: 'Notifications are working on this device.', link: '/notifications' }); return all('SELECT device, last_ok, fails FROM push_subs WHERE user_id=?', userId) }

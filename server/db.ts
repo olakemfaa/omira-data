@@ -1,9 +1,10 @@
 // One database file. Tables for every section are made from shared/schema.ts, and new fields are added on their own when the app is updated.
+import { inIcl, openWorkspace, prepareWorkspace } from './workspace-db.ts'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { config } from './config.ts'
 import { RESOURCES, type FieldType } from '../shared/schema.ts'
 
-let db: DatabaseSync | null = null
+let db: DatabaseSync | null = null, icl: DatabaseSync | null = null
 const numeric = new Set<FieldType>(['int', 'num', 'usd', 'ngn', 'percent', 'bool', 'rating'])
 const FIXED = `
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, username TEXT UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', grants TEXT, brain_off TEXT, phone TEXT, timezone TEXT, avatar TEXT, prefs TEXT, mfa_secret TEXT, mfa_on INTEGER DEFAULT 0, recovery TEXT, zoom_email TEXT, created_at TEXT NOT NULL, last_login_at TEXT);
@@ -71,7 +72,7 @@ CREATE TABLE IF NOT EXISTS reminders (key TEXT PRIMARY KEY, at TEXT);
 const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
 const EXTRA: Record<string, string[]> = { interviews: ['file_id TEXT', 'segments TEXT', 'transcript TEXT', 'heard TEXT', 'ai_state TEXT', 'ai_note TEXT', 'ai TEXT', 'scored_at TEXT', 'scored_by TEXT'], proposals: ['lat REAL', 'lon REAL'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER', 'guess TEXT'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT', 'pay_period TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
-  if (db) return db
+  if (db) return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : db
   const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;')
   d.exec('BEGIN IMMEDIATE'); try {
     d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city', 'emergency_name', 'emergency_phone', 'emergency_relation', 'address', 'state', 'lat', 'lon', 'birthday', 'whatsapp', 'telegram', 'emergency2_name', 'emergency2_phone', 'emergency2_relation']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
@@ -86,19 +87,20 @@ export function database() {
     d.exec('CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
     // Data sheets and leads became two things on December 16, 2026. Once, everyone already spoken to is moved to leads.
     if (!d.prepare("SELECT 1 x FROM settings WHERE key='leads_split'").get()) { d.exec("UPDATE leads SET lead_at=COALESCE(last_called_at, updated_at, created_at) WHERE lead_at IS NULL AND (sheet_id IS NULL OR stage NOT IN ('New lead','Contacted') OR EXISTS (SELECT 1 FROM calls c WHERE c.lead_id=leads.id AND c.human=1 AND c.deleted_at IS NULL))"); d.exec("INSERT INTO settings (key, value) VALUES ('leads_split','true')") }
+    prepareWorkspace(d)
     d.exec('COMMIT')
   } catch (e) { d.exec('ROLLBACK'); d.close(); throw e }
-  db = d; return d
+  db = d; return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : d
 }
 /** Adds a column for every field that has none yet. Nothing is ever removed. */
-export function addColumns() { const d = database(); for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`) } }
-export function closeDb() { db?.close(); db = null }
+export function addColumns() { const d = db ?? (database(), db!); let added = 0; for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) { d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); added++ } } if (added) { prepareWorkspace(d); icl?.close(); icl = null; cache.clear(); cachedFor = null } }
+export function closeDb() { icl?.close(); icl = null; db?.close(); db = null; cache.clear(); cachedFor = null }
 export const now = () => new Date().toISOString()
 export const uuid = () => crypto.randomUUID()
 type V = SQLInputValue | undefined | boolean | object
 const bind = (v: V): SQLInputValue => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v !== null && typeof v === 'object' && !(v instanceof Uint8Array) ? JSON.stringify(v) : (v as SQLInputValue))
 const cache = new Map<string, ReturnType<DatabaseSync['prepare']>>(); let cachedFor: DatabaseSync | null = null
-const prep = (sql: string) => { const d = database(); if (cachedFor !== d) { cache.clear(); cachedFor = d } let s = cache.get(sql); if (!s) { s = d.prepare(sql); if (cache.size > 500) cache.clear(); cache.set(sql, s) } return s }
+const prep = (sql: string) => { const d = database(); if (cachedFor !== db) { cache.clear(); cachedFor = db } const key = (d === icl ? 'i:' : 'o:') + sql; let s = cache.get(key); if (!s) { s = d.prepare(sql); if (cache.size > 900) cache.clear(); cache.set(key, s) } return s }
 export const one = <T = any>(sql: string, ...p: V[]): T | undefined => prep(sql).get(...p.map(bind)) as T | undefined
 export const all = <T = any>(sql: string, ...p: V[]): T[] => prep(sql).all(...p.map(bind)) as T[]
 export const run = (sql: string, ...p: V[]) => Number(prep(sql).run(...p.map(bind)).changes)
@@ -108,5 +110,6 @@ export function update(table: string, id: string, set: Record<string, V>) { cons
 let depth = 0
 export function tx<T>(f: () => T): T { if (depth) return f(); const d = database(); d.exec('BEGIN IMMEDIATE'); depth++; try { const r = f(); d.exec('COMMIT'); return r } catch (e) { d.exec('ROLLBACK'); throw e } finally { depth-- } }
 export const json = <T = any>(v: unknown, fallback: T): T => { if (typeof v !== 'string' || !v) return fallback; try { return JSON.parse(v) as T } catch { return fallback } }
-export const setting = <T = any>(key: string, fallback: T): T => json(one('SELECT value FROM settings WHERE key=?', key)?.value, fallback)
-export const saveSetting = (key: string, value: unknown) => { run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, JSON.stringify(value)) }
+const settingKey = (key:string) => inIcl() && ['rubric','review_rules','auto_review'].includes(key) ? 'icl:'+key : key
+export const setting = <T = any>(key: string, fallback: T): T => json(one('SELECT value FROM settings WHERE key=?', settingKey(key))?.value, fallback)
+export const saveSetting = (key: string, value: unknown) => { run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', settingKey(key), JSON.stringify(value)) }

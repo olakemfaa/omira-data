@@ -6,6 +6,8 @@ import { byKey } from '../../shared/schema.ts'
 import { api, can, deviceInfo, go, isAdmin, isOwner, ngPage, paint, teamLook, refresh, report, useApp, usePath } from './lib.ts'
 import { Button, Empty, Pulse, Toasts } from './ui.tsx'
 import { Finish, Link, Request, SetUp, SignIn } from './gate.tsx'
+import { isIcl } from './lib.ts'
+import { IclHome } from './workspace.tsx'
 import { Shell } from './shell.tsx'
 import { InterviewsHead } from './interviews.tsx'
 import { Records } from './records.tsx'
@@ -35,7 +37,7 @@ function ToTeam() { useEffect(() => { const q = new URLSearchParams(location.sea
 
 function Page({ path }: { path: string }) {
   const [, a = '', b = '', c = ''] = path.split('/').map(decodeURIComponent), id = c || undefined
-  if (!a) return <Dashboard />
+  if (!a) return isIcl() ? <IclHome /> : <Dashboard />
   if (a === 'r') { const r = byKey[b]; if (!r) return <None text="That page does not exist." />; if (!can(r.module, 1) && !(b === 'leads' && id && can('sheets', 2)) && !(b === 'staff' && isAdmin() && can('team', 2))) return <None />; return b === 'applicants' ? <Applications id={id} /> : b === 'staff' ? <Staff id={id} /> : b === 'campaigns' ? <Campaigns id={id} /> : b === 'daily_reports' ? <Reports id={id} /> : b === 'placements' ? <Records key={b} resource={b} id={id} title="Virtual assistants" text="Which assistant works for which client, and when." /> : b === 'interviews' ? <Records key={b} resource={b} id={id} title="Interviews" text="Every interview: the recording, the transcript, the AI summary and the scorecard." head={<InterviewsHead />} /> : b === 'staff_payments' ? <Records key={b} resource={b} id={id} head={<OldPayments />} /> : <Records key={b} resource={b} id={id} /> }
   if (a === 'ops') return b === 'schedule' ? (can('schedule', 1) ? <Schedule /> : <None />) : can('worklog', 1) ? <WorkLog id={id} /> : <None />
   if (a === 'sales') { if (b === 'hub') return can('setterhub', 1) ? <Hub /> : <None />; if (b === 'log') return can('daylog', 1) ? <DailyLog /> : <None />; if (b === 'dialer') return can('dialer', 2) ? <Dialer /> : <None />; if (b === 'setting') return can('appointments', 1) ? <Setting /> : <None />; if (b === 'calls') return !can('calls', 1) ? <None /> : id ? <CallPage key={id} id={id} /> : <Calls />; if (b === 'calendar') return can('meetings', 1) ? <Calendar id={id} /> : <None />; if (b === 'pipeline') return can('pipeline', 1) ? <Pipeline id={id} /> : <None />; if (b === 'playbook') return !can('playbook', 1) ? <None /> : c === 'grading' ? <Playbook rules /> : <Playbook id={id} /> }
@@ -72,4 +74,4 @@ function App() {
   return <><Visit path={path} /><Safe at={path}><Suspense fallback={<Pulse full />}>{body}</Suspense></Safe><Toasts /></>
 }
 watchInstall(); paint(); void refresh(); createRoot(document.getElementById('root')!).render(<App />)
-if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) go(e.data.go) }) }
+if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { if (String(e.data.go).includes('workspace=icl')) location.assign(e.data.go); else go(e.data.go) } }) }

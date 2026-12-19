@@ -1,5 +1,6 @@
 // Signing in, the main admin account, requests for an account, invitations, and each person's access.
 import QRCode from 'qrcode'
+import { workspaceRoutes, profileInfo } from './workspaces.ts'
 import { z } from 'zod'
 import { AppError, config, denied, log, notFound, same } from './config.ts'
 import { all, count, insert, json, now, one, run, saveSetting, setting, tx, update, uuid } from './db.ts'
@@ -59,9 +60,10 @@ const jobTitles = () => { const m = new Map<string, string>(); for (const t of [
 export function accountRoutes(route: Route) {
   { const R = rate().rate; if (R) run('UPDATE staff SET pay_ngn=ROUND(pay_usd*?) WHERE pay_ngn IS NULL AND pay_usd>0', R) } // salaries saved in dollars before naira became the salary
   route('GET', '/api/login-quote', { open: true }, () => anyQuote())
+  workspaceRoutes(route)
   route('GET', '/api/session', { open: true }, (a) => {
     const site = { company: setting('company', 'Omira Staffing'), setup: !hasOwner(), needsCode: config.hosted, requests: setting('allow_requests', true) }; if (!a) return { user: null, site }
-    const u = who(a.userId); return { site, csrf: a.csrf, pushKey: pushKey(), user: { ...publicUser(u), staffId: a.staffId, timezone: u.timezone, prefs: json(u.prefs, {}), todo: leftToDo(u) }, unread: count('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL', a.userId), requests: isAdmin(a) ? count("SELECT COUNT(*) n FROM account_requests WHERE status='pending'") : 0, chat: count('SELECT COUNT(*) n FROM chat_messages m JOIN chat_members b ON b.room_id=m.room_id AND b.user_id=? WHERE m.at>COALESCE(b.read_at,\'\') AND m.user_id<>? AND m.deleted_at IS NULL', a.userId, a.userId) }
+    const u = who(a.userId); return { site, workspace: profileInfo(a), csrf: a.csrf, pushKey: pushKey(), user: { ...publicUser(u), staffId: a.staffId, timezone: u.timezone, prefs: json(u.prefs, {}), todo: leftToDo(u) }, unread: count('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL', a.userId), requests: isAdmin(a) ? count("SELECT COUNT(*) n FROM account_requests WHERE status='pending'") : 0, chat: count('SELECT COUNT(*) n FROM chat_messages m JOIN chat_members b ON b.room_id=m.room_id AND b.user_id=? WHERE m.at>COALESCE(b.read_at,\'\') AND m.user_id<>? AND m.deleted_at IS NULL', a.userId, a.userId) }
   })
   route('POST', '/api/setup', { open: true, limit: 10, about: 'Created the main admin account', kind: 'signin', body: z.object({ name: Name, email: Email, password: Pass, code: z.string().max(200).optional() }) }, async (_a, q) => {
     if (hasOwner()) throw new AppError(409, 'done', 'The main admin account already exists. Sign in instead.'); if (config.hosted && (!config.setupCode || !same(q.body.code ?? '', config.setupCode))) throw new AppError(403, 'setup_code', 'That setup code is not correct.')

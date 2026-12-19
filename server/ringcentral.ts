@@ -3,6 +3,8 @@
 // against the lead and the caller, and hands the recording to the AI to write out, rate and coach.
 // While storage is paused, recordings stay at RingCentral: they are played and downloaded from there, and the AI
 // borrows the audio for a moment and throws it away.
+import { workspace } from './workspace-db.ts'
+import { callProfile } from './workspace-calls.ts'
 import { randomBytes } from 'node:crypto'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -65,8 +67,15 @@ async function personOf(ext?: string | number | null): Promise<string | null> {
 
 /** One call log record with a recording becomes one call here. The same recording never makes two calls. */
 async function take(rec: any): Promise<boolean> {
+  if (!rec.recording?.id || !rec.recording.contentUri) return false
+  const ext = rec.extension?.id ?? rec.from?.extensionId ?? rec.to?.extensionId ?? rec.legs?.find((l:any)=>l.extension?.id)?.extension?.id
+  const uid = await personOf(ext)
+  const profile = callProfile('rc:' + rec.recording.id, /^in/i.test(rec.direction) ? undefined : rec.to?.phoneNumber, rec.startTime, uid)
+  return workspace.run(profile, () => takeRecording(rec,uid))
+}
+async function takeRecording(rec: any, uid:string|null): Promise<boolean> {
   const r = rec.recording; if (!r?.id || !r.contentUri) return false; const key = `rc:${r.id}`, have = one('SELECT * FROM calls WHERE provider_id=?', key); if (have && (have.file_id || have.media_url)) return false
-  const ext = rec.extension?.id ?? rec.from?.extensionId ?? rec.to?.extensionId ?? rec.legs?.find((l: any) => l.extension?.id)?.extension?.id, uid = await personOf(ext)
+
   const c = callFor({ callId: key, from: rec.from?.phoneNumber, to: rec.to?.phoneNumber, direction: rec.direction, seconds: rec.duration, at: rec.startTime, provider: 'ringcentral', uid }); update('calls', c.id, { provider: 'ringcentral', media_url: r.contentUri, provider_log: JSON.stringify({ id: rec.id, session: rec.telephonySessionId ?? rec.sessionId, result: rec.result, recording: r.type }), ...(rec.duration && !c.seconds ? { seconds: rec.duration } : {}), ...(uid && !c.user_id ? { user_id: uid } : {}), updated_at: now() })
   // With storage on, a copy is kept here too, because RingCentral deletes old recordings after a while.
   if (!storagePaused()) { try { const got = await fetchRecording(r.contentUri), s = store({ name: `ringcentral-call.${/wav/.test(got.type) ? 'wav' : 'mp3'}`, data: got.data }, { resource: 'calls', recordId: c.id }); update('calls', c.id, { file_id: s.id }) } catch (e) { log('warn', 'ringcentral copy', { error: String(e).slice(0, 200) }) } }

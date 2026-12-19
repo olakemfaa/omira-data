@@ -1,5 +1,7 @@
 // Zoom. Calls and meetings arrive by themselves: Zoom tells us when one ends, and a check every 15 minutes picks up anything missed.
 import { createHmac } from 'node:crypto'
+import { workspace } from './workspace-db.ts'
+import { callProfile } from './workspace-calls.ts'
 import { z } from 'zod'
 import { AppError, config, log, same, seal, unseal } from './config.ts'
 import { insert, json, now, one, run, saveSetting, setting, update } from './db.ts'
@@ -29,8 +31,15 @@ export function callFor(o: { callId: string; from?: string; to?: string; directi
   const lead = theirs ? one('SELECT id, business_name, phone, owner_id FROM leads WHERE phone_norm=? AND deleted_at IS NULL ORDER BY last_called_at DESC LIMIT 1', theirs) : null; return newCall({ lead_id: lead?.id ?? null, title: lead?.business_name ?? (out ? o.to : o.from) ?? 'Phone call', number: lead?.phone ?? (out ? o.to : o.from), user_id: uid, direction: out ? 'Outbound' : 'Inbound', started_at: new Date(at).toISOString(), seconds: o.seconds ?? null, provider: via, provider_id: o.callId })
 }
 const num = (v: any) => String(v?.phone_number ?? v?.number ?? v ?? '')
-async function phoneRecording(r: any, tok?: string) { const c = callFor({ callId: String(r.call_id ?? r.call_log_id ?? r.id), from: r.caller_number, to: r.callee_number, direction: r.direction, seconds: r.duration, at: r.date_time, email: r.owner?.email ?? r.user_email, zoomId: r.owner?.id ?? r.user_id }); if (c.file_id) return c; const data = await download(r.download_url, tok), s = store({ name: `zoom-call.mp3`, data }, { resource: 'calls', recordId: c.id }); update('calls', c.id, { file_id: s.id, ai_state: 'waiting', updated_at: now() }); enqueue('call', c.id); return c }
+async function phoneRecording(r: any, tok?: string) {
+  const profile = callProfile(String(r.call_id ?? r.call_log_id ?? r.id), /^in/i.test(r.direction) ? undefined : r.callee_number, r.date_time, person(r.owner?.email ?? r.user_email,r.owner?.id ?? r.user_id))
+  return workspace.run(profile,()=>savePhoneRecording(r,tok))
+}
+async function savePhoneRecording(r: any, tok?: string) { const c = callFor({ callId: String(r.call_id ?? r.call_log_id ?? r.id), from: r.caller_number, to: r.callee_number, direction: r.direction, seconds: r.duration, at: r.date_time, email: r.owner?.email ?? r.user_email, zoomId: r.owner?.id ?? r.user_id }); if (c.file_id) return c; const data = await download(r.download_url, tok), s = store({ name: `zoom-call.mp3`, data }, { resource: 'calls', recordId: c.id }); update('calls', c.id, { file_id: s.id, ai_state: 'waiting', updated_at: now() }); enqueue('call', c.id); return c }
 async function meeting(m: any, tok?: string) {
+  return workspace.run(callProfile('meeting:'+m.uuid,undefined,undefined,null,String(m.id)),()=>saveMeeting(m,tok))
+}
+async function saveMeeting(m: any, tok?: string) {
   const files: any[] = (m.recording_files ?? []).filter((f: any) => f.status !== 'processing'), audio = files.find((f) => f.file_type === 'M4A') ?? files.find((f) => f.file_type === 'MP4'), vtt = files.find((f) => f.file_type === 'TRANSCRIPT'); if (!audio && !vtt) return; const key = `meeting:${m.uuid}`, uid = person(m.host_email, m.host_id); let c = one('SELECT * FROM calls WHERE provider_id=?', key)
   if (!c) { const at = new Date(m.start_time).toISOString(), booked = one("SELECT * FROM meetings WHERE deleted_at IS NULL AND (link LIKE ? OR (ABS(JULIANDAY(starts_at)-JULIANDAY(?))*1440<45 AND mode='Zoom' AND (closer_id=? OR setter_id=?))) ORDER BY ABS(JULIANDAY(starts_at)-JULIANDAY(?)) LIMIT 1", `%/j/${m.id}%`, at, uid, uid, at); c = newCall({ title: booked?.title ?? m.topic ?? 'Zoom meeting', lead_id: booked?.lead_id ?? null, meeting_id: booked?.id ?? null, user_id: uid, direction: 'Meeting', started_at: at, seconds: (m.duration ?? 0) * 60 || null, provider: 'zoom', provider_id: key }); if (booked && ['Scheduled', 'Confirmed'].includes(booked.status)) update('meetings', booked.id, { status: 'Held', updated_at: now() }) }
   let fresh = false; if (audio && !c.file_id) { const s = store({ name: audio.file_type === 'MP4' ? 'zoom-meeting.mp4' : 'zoom-meeting.m4a', data: await download(audio.download_url, tok) }, { resource: 'calls', recordId: c.id }); update('calls', c.id, { file_id: s.id }); fresh = true } if (vtt && !c.segments) { const segs = readVtt((await download(vtt.download_url, tok)).toString('utf8')); if (segs.length) { update('calls', c.id, { segments: segs, transcript: null, transcript_source: 'zoom' }); fresh = true } } if (fresh) { update('calls', c.id, { ai_state: 'waiting', updated_at: now() }); enqueue('call', c.id) }
@@ -39,7 +48,7 @@ handle('zoom', async (j) => {
   const e = one('SELECT * FROM zoom_events WHERE key=?', j.ref); if (!e) return; const b = json<any>(e.body, {}), o = b.payload?.object ?? {}, tok = b.download_token
   if (/^phone\.recording_completed/.test(e.event)) for (const r of o.recordings ?? [o]) await phoneRecording(r, tok)
   else if (/^phone\.recording_transcript_completed/.test(e.event)) { for (const r of o.recordings ?? [o]) { const c = one('SELECT * FROM calls WHERE provider_id=?', String(r.call_id)); void c } }
-  else if (/^phone\.(caller|callee)_ended/.test(e.event)) { const c = callFor({ callId: String(o.call_id), from: num(o.caller), to: num(o.callee), direction: e.event.includes('caller') ? 'outbound' : 'inbound', at: o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, seconds: o.answer_start_time && o.call_end_time ? Math.round((Date.parse(o.call_end_time) - Date.parse(o.answer_start_time)) / 1000) : 0, zoomId: (e.event.includes('caller') ? o.caller : o.callee)?.user_id }); if (e.event.includes('caller') && !o.answer_start_time) nobodyAnswered(c) }
+  else if (/^phone\.(caller|callee)_ended/.test(e.event)) { workspace.run(callProfile(String(o.call_id),e.event.includes('caller') ? num(o.callee) : undefined, o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, person(undefined,o.caller?.user_id)),()=>{ const c = callFor({ callId: String(o.call_id), from: num(o.caller), to: num(o.callee), direction: e.event.includes('caller') ? 'outbound' : 'inbound', at: o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, seconds: o.answer_start_time && o.call_end_time ? Math.round((Date.parse(o.call_end_time) - Date.parse(o.answer_start_time)) / 1000) : 0, zoomId: (e.event.includes('caller') ? o.caller : o.callee)?.user_id }); if (e.event.includes('caller') && !o.answer_start_time) nobodyAnswered(c) }) }
   else if (/^recording\.(completed|transcript_completed)/.test(e.event)) await meeting(o, tok)
   run("UPDATE zoom_events SET state='done' WHERE key=?", j.ref)
 }, (j, m) => { run("UPDATE zoom_events SET state='failed', note=? WHERE key=?", m, j.ref) })

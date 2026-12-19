@@ -5,7 +5,7 @@ import { applyChanges, look } from '../../shared/custom.ts'
 import type { ModuleKey, Role } from '../../shared/schema.ts'
 
 export type User = { id: string; name: string; email: string; username: string | null; role: Role; status: string; phone: string | null; avatar: string | null; mfa: boolean; grants: Record<ModuleKey, number>; badge: string | null; brainOff: ModuleKey[]; staffId: string | null; staff: any; timezone: string | null; prefs: any; /** What is still missing from their staff record. */ todo?: string[] }
-export type Session = { user: User | null; site: { company: string; setup: boolean; needsCode: boolean; requests: boolean }; csrf: string; pushKey: string; unread: number; requests: number; chat: number }
+export type Session = { workspace?: import('../../shared/workspaces.ts').ProfileInfo; user: User | null; site: { company: string; setup: boolean; needsCode: boolean; requests: boolean }; csrf: string; pushKey: string; unread: number; requests: number; chat: number }
 type Toast = { id: number; text: string; bad?: boolean; undo?: () => void }
 type App = { session: Session | null; failed: string; version: number; theme: 'light' | 'dark'; toasts: Toast[]; brain: boolean; search: boolean; menu: boolean; ctx: { resource?: string; id?: string; page?: string; title?: string } }
 export const useApp = create<App>(() => ({ session: null, failed: '', version: 0, theme: 'light', toasts: [], brain: false, search: false, menu: false, ctx: {} }))
@@ -16,12 +16,27 @@ export const isAdmin = () => ['owner', 'admin'].includes(get().session?.user?.ro
 
 // ---------- server ----------
 export class ApiError extends Error { code: string; status: number; constructor(m: string, code: string, status: number) { super(m); this.code = code; this.status = status } }
-const head = (): Record<string, string> => ({ 'x-csrf': get().session?.csrf ?? '' })
+const profileKey = 'omira:workspace'
+const requested = new URLSearchParams(location.search).get('workspace')
+if (requested === 'icl' || requested === 'omira') {
+  sessionStorage.setItem(profileKey, requested)
+  const clean = new URL(location.href); clean.searchParams.delete('workspace'); history.replaceState(history.state, '', clean)
+}
+export const isIcl = () => sessionStorage.getItem(profileKey) === 'icl'
+export const hasTab = (path: string) => !isIcl() || path === '/' || !!get().session?.workspace?.tabs.includes(path)
+export const profileUrl = (url: string) => isIcl() && url?.startsWith('/api/') ? url + (url.includes('?') ? '&' : '?') + 'workspace=icl' : url
+export const switchProfile = (next: 'omira' | 'icl') => {
+  sessionStorage.setItem(profileKey, next)
+  location.replace('/')
+}
+const profileHeaders = (): Record<string,string> => isIcl() ? { 'x-workspace': 'icl' } : {}
+const head = (): Record<string, string> => ({ ...profileHeaders(), 'x-csrf': get().session?.csrf ?? '' })
 export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
   const form = body instanceof FormData; let r: Response
-  try { r = await fetch(url, { method, headers: { ...(method !== 'GET' ? head() : {}), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}) }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) }) } catch { throw new ApiError('No connection. Check your internet and try again.', 'offline', 0) }
+  try { r = await fetch(url, { method, headers: { ...profileHeaders(), ...(method !== 'GET' ? head() : {}), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}) }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) }) } catch { throw new ApiError('No connection. Check your internet and try again.', 'offline', 0) }
   const j: any = await r.json().catch(() => ({})); if (r.ok) return j
-  const e = new ApiError(j.error?.message ?? 'Something went wrong. Try again.', j.error?.code ?? 'error', r.status); if (e.code === 'signed_out' && get().session?.user) void refresh(); throw e
+  const e = new ApiError(j.error?.message ?? 'Something went wrong. Try again.', j.error?.code ?? 'error', r.status); if (e.code === 'workspace_access' && isIcl()) switchProfile('omira')
+  if (e.code === 'signed_out' && get().session?.user) void refresh(); throw e
 }
 /** Reads an answer that arrives line by line while it is being written. */
 export async function stream(url: string, body: unknown, on: (m: any) => void, signal?: AbortSignal) {
@@ -61,16 +76,16 @@ window.addEventListener('popstate', () => moved.forEach((f) => f()))
 export function go(to: string, o: { replace?: boolean; keep?: boolean } = {}) { if (/^https?:/.test(to)) { window.open(to, '_blank', 'noopener'); return } if (to === here()) return; const path = location.pathname; history[o.replace ? 'replaceState' : 'pushState'](null, '', to); moved.forEach((f) => f()); if (!o.keep && location.pathname !== path) document.getElementById('main')?.scrollTo(0, 0) }
 /** Everything about the team in Nigeria wears green instead of red. */
 export const ngPage = (p: string) => /^\/(forms|apply|f)(\/|$|\?)/.test(p) || /^\/(r\/(staff|staff_payments|placements|worklogs|applicants|interviews|positions|checkins|misconduct|daily_reports)|stats\/(staff|staff_payments|placements|worklogs|applicants|interviews|positions|checkins|misconduct|daily_reports)|money\/(payroll|archive)|ops|team)(\/|$)/.test(p)
-export const teamLook = (on: boolean) => { if (on) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
+export const teamLook = (on: boolean) => { if (on && !isIcl()) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
 export const useUrl = () => useSyncExternalStore((f) => { moved.add(f); return () => moved.delete(f) }, here)
 export const usePath = () => useUrl().split('?')[0]!
 /** The settings of a page (filters, period, open record) live in the address, so Back works and links can be shared. */
 export function useParams(): [Record<string, string>, (o: Record<string, string | null | undefined>, push?: boolean) => void] { const u = useUrl(), q = Object.fromEntries(new URLSearchParams(u.split('?')[1] ?? '')); return [q, (o, push) => { const n = new URLSearchParams(location.search); for (const [k, v] of Object.entries(o)) if (v === null || v === undefined || v === '') n.delete(k); else n.set(k, v); const s = n.toString(); go(location.pathname + (s ? '?' + s : ''), { replace: !push, keep: true }) }] }
 /** Tells the Brain, the title bar and Omira Watch what is on screen. */
-export function usePage(title: string, ctx: { resource?: string; id?: string } = {}) { useEffect(() => { document.title = `${title} | OMIRA DATA`; set({ ctx: { ...ctx, page: title, title } }) }, [title, ctx.resource, ctx.id]) }
+export function usePage(title: string, ctx: { resource?: string; id?: string } = {}) { useEffect(() => { document.title = `${title} | ${isIcl() ? 'icL Digital Services' : 'OMIRA DATA'}`; set({ ctx: { ...ctx, page: title, title } }) }, [title, ctx.resource, ctx.id]) }
 
 // ---------- look ----------
-export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color) d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
+export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; d.dataset.workspace = isIcl() ? 'icl' : 'omira'; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color && !isIcl()) d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
 export const setLook = (v: 'auto' | 'light' | 'dark') => { localStorage.setItem('look', v); paint() }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint)
 
@@ -92,7 +107,7 @@ export const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: zone(
 /** A date and time field shows the person's own time and is kept as one exact moment. */
 export const toInput = (iso?: string | null) => { if (!iso) return ''; const d = new Date(iso), p = new Intl.DateTimeFormat('en-CA', { timeZone: zone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d), g = (t: string) => p.find((x) => x.type === t)!.value; return `${g('year')}-${g('month')}-${g('day')}T${g('hour')}:${g('minute')}` }
 export const fromInput = (v: string) => { if (!v) return null; const guess = new Date(v + ':00Z'), off = new Date(toInput(guess.toISOString()) + ':00Z').getTime() - guess.getTime(); return new Date(guess.getTime() - off).toISOString() }
-export function download(url: string) { const a = document.createElement('a'); a.href = url; a.download = ''; document.body.append(a); a.click(); a.remove() }
+export function download(url: string) { const a = document.createElement('a'); a.href = profileUrl(url); a.download = ''; document.body.append(a); a.click(); a.remove() }
 export const copy = async (t: string, said = 'Copied') => { try { await navigator.clipboard.writeText(t); toast(said) } catch { toast('Could not copy. Select the text and copy it by hand.', { bad: true }) } }
 export function useDebounced<T>(v: T, ms = 250) { const [d, setD] = useState(v); useEffect(() => { const t = setTimeout(() => setD(v), ms); return () => clearTimeout(t) }, [v, ms]); return d }
 export function useWide(min = 900) { return useSyncExternalStore((f) => { const m = matchMedia(`(min-width:${min}px)`); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, () => matchMedia(`(min-width:${min}px)`).matches) }
