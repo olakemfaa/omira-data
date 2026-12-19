@@ -3,9 +3,12 @@
 # The speech model for call recordings is fetched in the background the first time, so the app opens at once;
 # transcripts start working when the download finishes. SPEECH_MODEL=off skips it.
 set -eu
+echo "Starting OMIRA DATA at $(date -u +%H:%M:%S)"
 mkdir -p /data/models /data/logs
 # Records moved from Windows arrive writable by everyone. Only this app's user may change them.
-chmod -R go-w /data 2>/dev/null || true
+# Going through every file on each start kept the site down for minutes after a deploy, so it now runs
+# in the background and only touches files that are still writable by others.
+( find /data -xdev ! -type l -perm /022 -exec chmod go-w {} + 2>/dev/null || true ) &
 
 fetch() { # url, file
   [ -s "$2" ] && return 0

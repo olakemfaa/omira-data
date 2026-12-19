@@ -53,5 +53,5 @@ USER omira
 WORKDIR /app
 VOLUME /data
 EXPOSE 4780
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 CMD curl -fsS http://127.0.0.1:4780/api/session > /dev/null || exit 1
+HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --start-interval=2s --retries=3 CMD curl -fsS http://127.0.0.1:4780/api/session > /dev/null || exit 1
 ENTRYPOINT ["tini", "--", "/app/scripts/docker-start.sh"]
