@@ -524,9 +524,9 @@ dialog::backdrop { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px
 .festive svg { width: 100%; height: 100%; fill: var(--f1); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .18)) }
 .festive.fall span { top: -40px; animation: festive-fall linear infinite }
 .festive.float span { animation: festive-float ease-in-out infinite alternate; opacity: .55 }
-.festive .flake { display: block; width: 50%; height: 50%; margin: 25%; border-radius: 50%; background: var(--f1); box-shadow: 0 0 6px var(--f2); opacity: .9 }
+.festive svg.flake { fill: none; stroke: var(--f1); stroke-width: 1.6; stroke-linecap: round; filter: drop-shadow(0 0 1px var(--f2)) } .festive.snow span { width: calc(14px * var(--s)); height: calc(14px * var(--s)) } .festive.snow svg.flake { opacity: .6 }
 .festive .bit { display: block; width: 45%; height: 80%; border-radius: 2px; background: var(--f1) }
-.festive.snow { --f1: #ffffff; --f2: rgba(190, 215, 245, .9) }
+.festive.snow { --f1: #ffffff; --f2: rgba(120, 160, 210, .8) } :root[data-theme='light'] .festive.snow { --f1: #9cc3ea; --f2: rgba(255, 255, 255, .9) }
 .festive.confetti .c0 { background: #f5c518 } .festive.confetti .c1 { background: #e63946 } .festive.confetti .c2 { background: #3a86ff } .festive.confetti .c3 { background: #2ec4b6 } .festive.confetti .c4 { background: #f4f1de }
 .festive.hearts { --f1: #e8436a } .festive.shamrocks { --f1: #2e9e4f } .festive.leaves span:nth-child(3n) svg { fill: #c4561d } .festive.leaves span:nth-child(3n+1) svg { fill: #e0a526 } .festive.leaves span:nth-child(3n+2) svg { fill: #9b3b1b }
 .festive.eggs span:nth-child(4n) svg { fill: #f7b2c9 } .festive.eggs span:nth-child(4n+1) svg { fill: #a8d8f0 } .festive.eggs span:nth-child(4n+2) svg { fill: #c8e6a0 } .festive.eggs span:nth-child(4n+3) svg { fill: #f9e08b }

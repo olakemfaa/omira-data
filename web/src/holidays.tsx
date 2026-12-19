@@ -67,7 +67,7 @@ export function holidayCalendar(now = new Date()) {
 /** Recolor the whole app for today's holiday. Called whenever the app paints its colors. */
 export function applyHoliday() { const h = holidayNow(), d = document.documentElement; if (h) d.dataset.holiday = h.look; else delete d.dataset.holiday }
 
-const SHAPE: Record<Look, { n: number; fall: boolean }> = { snow: { n: 46, fall: true }, confetti: { n: 54, fall: true }, hearts: { n: 22, fall: false }, shamrocks: { n: 24, fall: true }, eggs: { n: 18, fall: false }, leaves: { n: 26, fall: true }, stars: { n: 30, fall: false }, flag: { n: 30, fall: false }, bats: { n: 14, fall: false }, green: { n: 40, fall: true }, moons: { n: 26, fall: false } }
+const SHAPE: Record<Look, { n: number; fall: boolean }> = { snow: { n: 16, fall: true }, confetti: { n: 54, fall: true }, hearts: { n: 22, fall: false }, shamrocks: { n: 24, fall: true }, eggs: { n: 18, fall: false }, leaves: { n: 26, fall: true }, stars: { n: 30, fall: false }, flag: { n: 30, fall: false }, bats: { n: 14, fall: false }, green: { n: 40, fall: true }, moons: { n: 26, fall: false } }
 const rnd = (seed: number) => { const x = Math.sin(seed * 9301 + 49297) * 233280; return x - Math.floor(x) }
 function Piece({ look, i }: { look: Look; i: number }) {
   switch (look) {
@@ -80,7 +80,8 @@ function Piece({ look, i }: { look: Look; i: number }) {
     case 'moons': return i % 3 ? <svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z" /></svg> : <svg viewBox="0 0 24 24"><path d="M15 2a10 10 0 1 0 7 17.1A8 8 0 0 1 15 2z" /></svg>
     case 'confetti': return <i className={`bit c${i % 5}`} />
     case 'green': return <i className={`bit g${i % 2}`} />
-    default: return <i className="flake" />
+    // A six-armed snowflake, drawn with thin lines so it reads as a flake, not a dot.
+    default: return <svg className="flake" viewBox="0 0 24 24"><g>{[0, 60, 120].map((r) => <g key={r} transform={`rotate(${r} 12 12)`}><path d="M12 1.5v21" /><path d="M12 5l-2.4-2.4M12 5l2.4-2.4M12 19l-2.4 2.4M12 19l2.4 2.4" /></g>)}</g></svg>
   }
 }
 
@@ -91,7 +92,7 @@ export function Festive({ place }: { place: 'home' | 'login' }) {
   if (!h || hidden) return null
   const s = SHAPE[h.look], hide = () => { try { localStorage.setItem(key, 'hidden') } catch { /* private browsing */ } setHidden(true) }
   return <>
-    <div className={`festive ${h.look}${s.fall ? ' fall' : ' float'}`} aria-hidden="true">{Array.from({ length: s.n }, (_, i) => { const r = rnd(i + 1), q = rnd(i + 101), z = rnd(i + 201); return <span key={i} style={{ left: `${(r * 100).toFixed(2)}%`, top: s.fall ? undefined : `${(q * 92).toFixed(2)}%`, animationDuration: `${(s.fall ? 9 + q * 12 : 5 + q * 5).toFixed(1)}s`, animationDelay: `-${(z * 20).toFixed(1)}s`, ['--s' as any]: (0.5 + z * 0.9).toFixed(2) }}><Piece look={h.look} i={i} /></span> })}</div>
+    <div className={`festive ${h.look}${s.fall ? ' fall' : ' float'}`} aria-hidden="true">{Array.from({ length: s.n }, (_, i) => { const r = rnd(i + 1), q = rnd(i + 101), z = rnd(i + 201); return <span key={i} style={{ left: `${(r * 100).toFixed(2)}%`, top: s.fall ? undefined : `${(q * 92).toFixed(2)}%`, animationDuration: `${(s.fall ? (h.look === 'snow' ? 16 + q * 14 : 9 + q * 12) : 5 + q * 5).toFixed(1)}s`, animationDelay: `-${(z * 20).toFixed(1)}s`, ['--s' as any]: (0.5 + z * 0.9).toFixed(2) }}><Piece look={h.look} i={i} /></span> })}</div>
     {place === 'home' && <div className={`festive-note ${h.look}`} role="status"><b>{h.greeting}</b><button type="button" className="festive-x" aria-label={`Hide the ${h.name} decorations`} onClick={hide}><X size={15} /></button></div>}
     {place === 'login' && <span className={`festive-note login ${h.look}`}>{h.greeting}</span>}
   </>
