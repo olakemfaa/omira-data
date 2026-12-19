@@ -32,9 +32,24 @@ export function WorkspaceMenu({nav}:{nav:Group[]}) {
         <b className="grow">{id === 'icl' ? 'icL Digital Services' : 'Omira Data'}</b>{active && <Check size={17}/>}
       </button>
     })}
-    {isOwner() && <button className="item manage-icl" onClick={() => {close();setEdit(true)}}><Settings2 size={17}/> Manage icL profile</button>}
+    {isOwner() && <button className="item manage-icl" onClick={() => {close();setEdit(true)}}><Settings2 size={17}/> Who can use icL, and its pages</button>}
   </div>}</Pop>
   {edit && <Manage nav={nav} close={() => setEdit(false)} />}</>
+}
+
+/** The icL switch on one person's permissions, so access is given where every other permission is. Only the main admin sees it. */
+export function IclAccess({id,name,role}:{id:string;name:string;role:string}) {
+  const owner = isOwner(), info = useGet<Settings>(owner && role !== 'owner' ? '/api/workspaces/icl' : null), [busy,act] = useAct()
+  if (!owner) return null
+  const title = <><b>icL Digital Services</b><small>{role === 'owner' ? 'The main admin can always use both businesses.' : `Lets ${name} switch between Omira and icL from the business picker at the top of every page.`}</small></>
+  if (role === 'owner') return <div className="icl-access"><Switch label={title} value disabled onChange={()=>{}}/></div>
+  return <div className="icl-access"><Load of={info}>{d => {
+    const on = d.members.includes(id)
+    return <Switch label={title} value={on} disabled={busy} onChange={v => act(async () => {
+      const members = v ? [...new Set([...d.members,id])] : d.members.filter(x=>x!==id)
+      await api('PUT','/api/workspaces/icl',{version:d.version,members,tabs:d.tabs}); await info.reload()
+    }, v ? `${name} can use icL Digital Services now` : `${name} no longer sees icL Digital Services`)}/>
+  }}</Load></div>
 }
 
 function Manage({nav,close}:{nav:Group[];close:()=>void}) {
