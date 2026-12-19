@@ -2,6 +2,7 @@
 // The server's own disk is then only a cache: a file that is not there is fetched back from R2 the moment somebody needs it.
 // Nothing is ever deleted from R2, so every backup can always find its files. Without the settings, nothing here runs.
 // STORAGE_PAUSED=1 stops every new file: nothing can be added to the app and nothing is sent to R2, while stored files still open from R2.
+// R2_OFF=1 turns R2 off even while the keys are set: files are kept only on this server's own disk. Run restoreAll first so nothing is left only in R2.
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -13,7 +14,7 @@ import { all, database, now, one, run, uuid } from './db.ts'
 
 const env = process.env
 const S = { bucket: env.R2_BUCKET ?? '', id: env.R2_ACCESS_KEY_ID ?? '', secret: env.R2_SECRET_ACCESS_KEY ?? '', endpoint: (env.R2_ENDPOINT || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '')).replace(/\/$/, '') }
-export const r2On = () => !!(S.endpoint && S.bucket && S.id && S.secret)
+export const r2On = () => env.R2_OFF !== '1' && !!(S.endpoint && S.bucket && S.id && S.secret)
 export const storagePaused = () => env.STORAGE_PAUSED === '1'
 export const pausedError = () => new AppError(503, 'storage_paused', 'Adding files is turned off for now. Stored files can still be opened, but new ones cannot be added until an admin turns storage back on.')
 let client: AwsClient | null = null

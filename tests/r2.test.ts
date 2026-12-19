@@ -97,3 +97,8 @@ test('restore brings a file back from R2, and eviction stands down while it runs
   process.env.STORAGE_RESTORE = '1'
   try { await r2.evict(0); assert.equal(existsSync(files.pathOf(h)), true, 'eviction does not remove what a restore just brought back') } finally { delete process.env.STORAGE_RESTORE }
 })
+
+test('R2_OFF turns storage off even when the keys are set', () => {
+  process.env.R2_OFF = '1'; try { assert.equal(r2.r2On(), false) } finally { delete process.env.R2_OFF }
+  assert.equal(r2.r2On(), true)
+})
