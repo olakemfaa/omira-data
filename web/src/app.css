@@ -517,3 +517,33 @@ dialog::backdrop { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px
 .pw-rules { list-style: none; margin: -4px 0 0; padding: 12px 14px; display: grid; gap: 6px; border-radius: 12px; background: var(--glass, var(--card)); border: 1px solid var(--line); font-size: 14px } .pw-rules li { display: flex; gap: 8px; align-items: baseline } .pw-rules li.soft { display: block } .pw-rules li > span[aria-hidden] { width: 16px; text-align: center; color: var(--soft) } .pw-rules li.ok { color: var(--good) } .pw-rules li.ok > span[aria-hidden] { color: var(--good) }
 .here-box { display: grid; gap: 8px; padding: 14px; border-radius: 14px; border: 1px dashed var(--line) }
 .field .wrong { display: block; font-weight: 600 } .field:has(.wrong) .in, .field:has(.wrong) select { border-color: var(--bad) }
+
+/* Holiday decorations (holidays.tsx): only on the dashboard and the sign-in page, never in the way of a click. */
+.festive { --f1: #ffffff; --f2: #dfe9f5; position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden }
+.festive span { position: absolute; display: block; width: calc(18px * var(--s)); height: calc(18px * var(--s)); will-change: transform, opacity }
+.festive svg { width: 100%; height: 100%; fill: var(--f1); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .18)) }
+.festive.fall span { top: -40px; animation: festive-fall linear infinite }
+.festive.float span { animation: festive-float ease-in-out infinite alternate; opacity: .55 }
+.festive .flake { display: block; width: 50%; height: 50%; margin: 25%; border-radius: 50%; background: var(--f1); box-shadow: 0 0 6px var(--f2); opacity: .9 }
+.festive .bit { display: block; width: 45%; height: 80%; border-radius: 2px; background: var(--f1) }
+.festive.snow { --f1: #ffffff; --f2: rgba(190, 215, 245, .9) }
+.festive.confetti .c0 { background: #f5c518 } .festive.confetti .c1 { background: #e63946 } .festive.confetti .c2 { background: #3a86ff } .festive.confetti .c3 { background: #2ec4b6 } .festive.confetti .c4 { background: #f4f1de }
+.festive.hearts { --f1: #e8436a } .festive.shamrocks { --f1: #2e9e4f } .festive.leaves span:nth-child(3n) svg { fill: #c4561d } .festive.leaves span:nth-child(3n+1) svg { fill: #e0a526 } .festive.leaves span:nth-child(3n+2) svg { fill: #9b3b1b }
+.festive.eggs span:nth-child(4n) svg { fill: #f7b2c9 } .festive.eggs span:nth-child(4n+1) svg { fill: #a8d8f0 } .festive.eggs span:nth-child(4n+2) svg { fill: #c8e6a0 } .festive.eggs span:nth-child(4n+3) svg { fill: #f9e08b }
+.festive.stars span:nth-child(3n) svg { fill: #c8102e } .festive.stars span:nth-child(3n+1) svg { fill: #1d4ed8 } .festive.stars span:nth-child(3n+2) svg { fill: #ffffff }
+.festive.bats { --f1: #2b2233 } .festive.bats span { width: calc(34px * var(--s)) }
+.festive.green .g0 { background: #008751 } .festive.green .g1 { background: #ffffff }
+@keyframes festive-fall { 0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0 } 8% { opacity: 1 } 100% { transform: translate3d(40px, 110vh, 0) rotate(300deg); opacity: .85 } }
+@keyframes festive-float { from { transform: translate3d(0, 0, 0) rotate(-8deg) } to { transform: translate3d(12px, -26px, 0) rotate(8deg) } }
+.festive-note { position: relative; z-index: 41; display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 10px 14px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 15px }
+.festive-note b { flex: 1; font-weight: 600 }
+.festive-note.snow { border-color: #b9d3ef; background: linear-gradient(90deg, rgba(196, 4, 4, .10), rgba(20, 120, 60, .10)) }
+.festive-note.confetti { border-color: #f5c518 } .festive-note.hearts { border-color: #e8436a } .festive-note.shamrocks, .festive-note.green { border-color: #2e9e4f } .festive-note.eggs { border-color: #a8d8f0 } .festive-note.leaves { border-color: #c4561d } .festive-note.stars { border-color: #1d4ed8 } .festive-note.bats { border-color: #e07a1f }
+.festive-note.login { justify-content: center; margin: 14px 0 0; font-weight: 600; text-align: center }
+.festive-x { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--soft); cursor: pointer }
+.festive-x:hover { background: var(--hover); color: var(--ink) } .festive-x:focus-visible { outline: 2px solid var(--brand-text); outline-offset: 2px }
+@media (prefers-reduced-motion: reduce) { .festive span { animation: none !important; opacity: .45 } .festive.fall span { top: auto; bottom: 8px } }
+@media (max-width: 700px) { .festive span:nth-child(2n) { display: none } }
+.festive.float span { width: calc(30px * var(--s)); height: calc(30px * var(--s)); opacity: .8 } .festive.bats span { width: calc(44px * var(--s)); height: calc(22px * var(--s)) }
+.festive.moons { --f1: #e9c46a } .festive.moons span:nth-child(3n+1) svg { fill: #2e9e4f } .festive-note.moons { border-color: #e9c46a }
+:root[data-team='ng'] .fig > .chip-ico { background: #e0f3ea; color: #006341 } :root[data-team='ng'][data-theme='dark'] .fig > .chip-ico { background: #0e2d20; color: #52d39c }

@@ -1,0 +1,78 @@
+// A little holiday touch on the dashboard and the sign-in page: falling snow at Christmas, confetti for the New Year and so on.
+// Big holidays show for the week leading up to the day; smaller ones only on the day. Nothing else in the app changes.
+import { useMemo, useState } from 'react'
+import { X } from 'lucide-react'
+
+type Look = 'snow' | 'confetti' | 'hearts' | 'shamrocks' | 'eggs' | 'leaves' | 'stars' | 'bats' | 'green' | 'moons'
+type Holiday = { key: string; name: string; greeting: string; look: Look; from: Date; to: Date }
+
+const day = (y: number, m: number, d: number) => new Date(y, m - 1, d)
+const add = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
+/** Easter Sunday (Gregorian calendar). */
+function easter(y: number) { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), dd = ((h + l - 7 * m + 114) % 31) + 1; return day(y, mo, dd) }
+/** The fourth Thursday of November. */
+function thanksgiving(y: number) { const first = day(y, 11, 1), toThu = (4 - first.getDay() + 7) % 7; return day(y, 11, 1 + toThu + 21) }
+
+/** Islamic holidays follow the moon, so their days are the expected ones (Nigeria confirms each date a few days before). */
+const FITR: Record<number, [number, number]> = { 2026: [3, 20], 2027: [3, 10], 2028: [2, 27], 2029: [2, 15], 2030: [2, 5], 2031: [1, 25], 2032: [1, 14] }
+const ADHA: Record<number, [number, number]> = { 2026: [5, 27], 2027: [5, 16], 2028: [5, 5], 2029: [4, 24], 2030: [4, 13], 2031: [4, 2], 2032: [3, 22] }
+const MAULUD: Record<number, [number, number]> = { 2026: [8, 26], 2027: [8, 15], 2028: [8, 3], 2029: [7, 24], 2030: [7, 13], 2031: [7, 2], 2032: [6, 21] }
+
+/** Every holiday of a year with the days it shows. A week before means the seven days leading up to it, and the day itself. */
+export function holidays(y: number): Holiday[] {
+  const week = (d: Date) => ({ from: add(d, -7), to: d }), one = (d: Date) => ({ from: d, to: d })
+  return [
+    { key: 'newyear', name: 'New Year', greeting: `Happy New Year! Here's to a big ${y}.`, look: 'confetti', from: day(y, 1, 1), to: day(y, 1, 3) },
+    { key: 'valentine', name: "Valentine's Day", greeting: "Happy Valentine's Day.", look: 'hearts', ...one(day(y, 2, 14)) },
+    { key: 'stpatrick', name: "St. Patrick's Day", greeting: "Happy St. Patrick's Day. May the luck be with every call today.", look: 'shamrocks', ...one(day(y, 3, 17)) },
+    ...(FITR[y] ? [{ key: 'eidfitr', name: 'Eid al-Fitr', greeting: 'Eid Mubarak! Happy Eid al-Fitr to everyone celebrating.', look: 'moons' as Look, from: day(y, ...FITR[y]!), to: add(day(y, ...FITR[y]!), 1) }] : []),
+    ...(ADHA[y] ? [{ key: 'eidadha', name: 'Eid al-Adha', greeting: 'Eid Mubarak! Happy Eid al-Adha to everyone celebrating.', look: 'moons' as Look, from: day(y, ...ADHA[y]!), to: add(day(y, ...ADHA[y]!), 1) }] : []),
+    ...(MAULUD[y] ? [{ key: 'maulud', name: 'Id el Maulud', greeting: 'Happy Id el Maulud to everyone celebrating.', look: 'moons' as Look, ...one(day(y, ...MAULUD[y]!)) }] : []),
+    { key: 'easter', name: 'Easter', greeting: 'Happy Easter from all of us.', look: 'eggs', from: add(easter(y), -7), to: add(easter(y), 1) },
+    { key: 'childrensday', name: "Children's Day", greeting: "Happy Children's Day.", look: 'stars', ...one(day(y, 5, 27)) },
+    { key: 'july4', name: 'Independence Day', greeting: 'Happy Fourth of July.', look: 'stars', ...one(day(y, 7, 4)) },
+    { key: 'nigeria', name: 'Nigerian Independence Day', greeting: 'Happy Independence Day, Nigeria! Green and white all the way.', look: 'green', ...week(day(y, 10, 1)) },
+    { key: 'workersday', name: "Workers' Day", greeting: "Happy Workers' Day. Thank you for the work you put in.", look: 'green', ...one(day(y, 5, 1)) },
+    { key: 'democracy', name: 'Democracy Day', greeting: 'Happy Democracy Day to our team in Nigeria.', look: 'green', ...one(day(y, 6, 12)) },
+    { key: 'halloween', name: 'Halloween', greeting: 'Happy Halloween.', look: 'bats', ...one(day(y, 10, 31)) },
+    { key: 'thanksgiving', name: 'Thanksgiving', greeting: 'Happy Thanksgiving. Thank you for everything you do.', look: 'leaves', ...week(thanksgiving(y)) },
+    { key: 'christmas', name: 'Christmas', greeting: 'Merry Christmas from all of us.', look: 'snow', from: day(y, 12, 18), to: day(y, 12, 25) },
+    { key: 'boxingday', name: 'Boxing Day', greeting: 'Happy Boxing Day. Enjoy the rest of the holiday.', look: 'snow', ...one(day(y, 12, 26)) },
+  ]
+}
+/** The holiday showing today, if any. `?holiday=easter` previews one. */
+export function holidayNow(now = new Date()): Holiday | null {
+  const pick = new URLSearchParams(location.search).get('holiday'), list = holidays(now.getFullYear())
+  if (pick) return list.find((h) => h.key === pick) ?? null
+  const t = day(now.getFullYear(), now.getMonth() + 1, now.getDate())
+  return list.find((h) => t >= h.from && t <= h.to) ?? null
+}
+
+const SHAPE: Record<Look, { n: number; fall: boolean }> = { snow: { n: 46, fall: true }, confetti: { n: 54, fall: true }, hearts: { n: 22, fall: false }, shamrocks: { n: 24, fall: true }, eggs: { n: 18, fall: false }, leaves: { n: 26, fall: true }, stars: { n: 30, fall: false }, bats: { n: 14, fall: false }, green: { n: 40, fall: true }, moons: { n: 26, fall: false } }
+const rnd = (seed: number) => { const x = Math.sin(seed * 9301 + 49297) * 233280; return x - Math.floor(x) }
+function Piece({ look, i }: { look: Look; i: number }) {
+  switch (look) {
+    case 'hearts': return <svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.3 1.8-2.1 3.3-3.3 5.4-3.3 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z" /></svg>
+    case 'shamrocks': return <svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.2" /><circle cx="7.2" cy="12.4" r="4.2" /><circle cx="16.8" cy="12.4" r="4.2" /><path d="M11.4 12h1.2l1.4 10h-2z" /></svg>
+    case 'eggs': return <svg viewBox="0 0 24 30"><ellipse cx="12" cy="16" rx="10" ry="13" /><path d="M3 15q4.5-3 9 0t9 0" fill="none" stroke="rgba(255,255,255,.75)" strokeWidth="2" /></svg>
+    case 'leaves': return <svg viewBox="0 0 24 24"><path d="M12 2c4 3 8 7 8 12a8 8 0 0 1-16 0c0-5 4-9 8-12z" /><path d="M12 6v16" stroke="rgba(0,0,0,.25)" strokeWidth="1.2" /></svg>
+    case 'stars': return <svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z" /></svg>
+    case 'bats': return <svg viewBox="0 0 40 20"><path d="M20 6c1-2 2-3 2-3l1 3c4-3 9-4 15-2-3 1-4 4-4 6-2-1-4-1-6 1-2-1-3-1-4 1h-8c-1-2-2-2-4-1-2-2-4-2-6-1 0-2-1-5-4-6 6-2 11-1 15 2l1-3s1 1 2 3z" /></svg>
+    case 'moons': return i % 3 ? <svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z" /></svg> : <svg viewBox="0 0 24 24"><path d="M15 2a10 10 0 1 0 7 17.1A8 8 0 0 1 15 2z" /></svg>
+    case 'confetti': return <i className={`bit c${i % 5}`} />
+    case 'green': return <i className={`bit g${i % 2}`} />
+    default: return <i className="flake" />
+  }
+}
+
+/** The decorations. `place` is the dashboard or the sign-in page. */
+export function Festive({ place }: { place: 'home' | 'login' }) {
+  const h = useMemo(() => holidayNow(), []), key = h ? `omira.holiday.${h.key}.${new Date().getFullYear()}` : '', [hidden, setHidden] = useState(() => { try { return !!key && localStorage.getItem(key) === 'hidden' } catch { return false } })
+  if (!h || hidden) return null
+  const s = SHAPE[h.look], hide = () => { try { localStorage.setItem(key, 'hidden') } catch { /* private browsing */ } setHidden(true) }
+  return <>
+    <div className={`festive ${h.look}${s.fall ? ' fall' : ' float'}`} aria-hidden="true">{Array.from({ length: s.n }, (_, i) => { const r = rnd(i + 1), q = rnd(i + 101), z = rnd(i + 201); return <span key={i} style={{ left: `${(r * 100).toFixed(2)}%`, top: s.fall ? undefined : `${(q * 92).toFixed(2)}%`, animationDuration: `${(s.fall ? 9 + q * 12 : 5 + q * 5).toFixed(1)}s`, animationDelay: `-${(z * 20).toFixed(1)}s`, ['--s' as any]: (0.5 + z * 0.9).toFixed(2) }}><Piece look={h.look} i={i} /></span> })}</div>
+    {place === 'home' && <div className={`festive-note ${h.look}`} role="status"><b>{h.greeting}</b><button type="button" className="festive-x" aria-label={`Hide the ${h.name} decorations`} onClick={hide}><X size={15} /></button></div>}
+    {place === 'login' && <span className={`festive-note login ${h.look}`}>{h.greeting}</span>}
+  </>
+}

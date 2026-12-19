@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Festive } from './holidays.tsx'
 import { ArrowRight, CalendarDays, Check, ChevronDown, Database, PhoneCall, Radar, Settings2, UserRoundCheck } from 'lucide-react'
 import { ROLES, type Role } from '../../shared/schema.ts'
 import { defaultTabs, type ProfileSettings } from '../../shared/workspaces.ts'
@@ -78,7 +79,7 @@ export function IclHome() {
   usePage('Dashboard')
   const d=useGet<any>('/api/dashboard',60)
   const parts: Record<string,string> = {sales:'/sales/setting',callers:'/sales/setting',meetings:'/sales/calendar',callbacks:'/r/followups',pipeline:'/sales/pipeline',tasks:'/r/tasks',feedback:'/sales/calls'}
-  return <div className="page"><Head title="icL Digital Services" text="Sales and operations">
+  return <div className="page"><Festive place="home" /><Head title="icL Digital Services" text="Sales and operations">
     {can('setterhub',1) && hasTab('/sales/hub') && <A className="btn" to="/sales/hub">Setter hub<ArrowRight size={16}/></A>}
     {can('dialer',2) && hasTab('/sales/dialer') && <A className="btn main" to="/sales/dialer"><PhoneCall size={16}/>Open dialer</A>}
   </Head>

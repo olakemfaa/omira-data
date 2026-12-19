@@ -76,7 +76,11 @@ window.addEventListener('popstate', () => moved.forEach((f) => f()))
 export function go(to: string, o: { replace?: boolean; keep?: boolean } = {}) { if (/^https?:/.test(to)) { window.open(to, '_blank', 'noopener'); return } if (to === here()) return; const path = location.pathname; history[o.replace ? 'replaceState' : 'pushState'](null, '', to); moved.forEach((f) => f()); if (!o.keep && location.pathname !== path) document.getElementById('main')?.scrollTo(0, 0) }
 /** Everything about the team in Nigeria wears green instead of red. */
 export const ngPage = (p: string) => /^\/(forms|apply|f)(\/|$|\?)/.test(p) || /^\/(r\/(staff|staff_payments|placements|worklogs|applicants|interviews|positions|checkins|misconduct|daily_reports)|stats\/(staff|staff_payments|placements|worklogs|applicants|interviews|positions|checkins|misconduct|daily_reports)|money\/(payroll|archive)|ops|team)(\/|$)/.test(p)
-export const teamLook = (on: boolean) => { if (on && !isIcl()) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
+/** The app's colours on this device: the standard red and black, or Nigerian green and white everywhere. */
+export const palette = (): 'standard' | 'ng' => { try { return localStorage.getItem('omira.palette') === 'ng' ? 'ng' : 'standard' } catch { return 'standard' } }
+let teamOn = false
+export const teamLook = (on: boolean) => { teamOn = on; if ((on || palette() === 'ng') && !isIcl()) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
+export const setPalette = (v: 'standard' | 'ng') => { try { localStorage.setItem('omira.palette', v) } catch { /* private browsing */ } teamLook(teamOn); paint() }
 export const useUrl = () => useSyncExternalStore((f) => { moved.add(f); return () => moved.delete(f) }, here)
 export const usePath = () => useUrl().split('?')[0]!
 /** The settings of a page (filters, period, open record) live in the address, so Back works and links can be shared. */
@@ -85,7 +89,7 @@ export function useParams(): [Record<string, string>, (o: Record<string, string 
 export function usePage(title: string, ctx: { resource?: string; id?: string } = {}) { useEffect(() => { document.title = `${title} | ${isIcl() ? 'icL Digital Services' : 'OMIRA DATA'}`; set({ ctx: { ...ctx, page: title, title } }) }, [title, ctx.resource, ctx.id]) }
 
 // ---------- look ----------
-export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; d.dataset.workspace = isIcl() ? 'icl' : 'omira'; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color && !isIcl()) d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
+export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; teamLook(teamOn); d.dataset.workspace = isIcl() ? 'icl' : 'omira'; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color && !isIcl() && palette() !== 'ng') d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
 export const setLook = (v: 'auto' | 'light' | 'dark') => { localStorage.setItem('look', v); paint() }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint)
 
