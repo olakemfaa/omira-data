@@ -474,8 +474,10 @@ img, svg { -webkit-user-drag: none } .rail nav, main, .more-sheet { overscroll-b
 .frame { position: relative; isolation: isolate }
 .frame::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: radial-gradient(48vw 40vw at 88% -6%, var(--amb-1), transparent 70%), radial-gradient(40vw 36vw at 4% 104%, var(--amb-2), transparent 70%), radial-gradient(34vw 30vw at 52% 58%, var(--amb-3), transparent 72%);
+  background-size: 112% 112%; background-position: 0% 0%;
   animation: ambient 26s ease-in-out infinite alternate }
-@keyframes ambient { to { transform: translate3d(-2%, 2%, 0) scale(1.06) } }
+/* The glow drifts by moving its background, never by scaling the layer: a scaled layer used to overflow the frame and make the whole app slowly zoom out and back. */
+@keyframes ambient { to { background-position: 100% 100% } }
 .gate { position: relative; isolation: isolate } .gate::before { content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(42vw 36vw at 8% 0%, var(--amb-1), transparent 70%), radial-gradient(30vw 30vw at 40% 100%, var(--amb-2), transparent 70%) } .gate > * { position: relative; z-index: 1 }
 
 /* Glass surfaces */
