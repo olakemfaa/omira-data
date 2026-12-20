@@ -1,4 +1,4 @@
-// Sends data sheets to icL Mailstream. A sheet that is already there is left alone, so nothing is ever sent twice.
+// Sends data sheets to icL Mailstream: only businesses with an email, each one once. A business added to a sheet later goes to that sheet's list on the next sync.
 // It uses the same import a person would use there: leads arrive held, and this can never start an email.
 import Papa from 'papaparse'
 import { z } from 'zod'
@@ -10,7 +10,7 @@ import type { Route } from './http.ts'
 
 type Link = { token: string; csrf: string; email: string; workspace: { id: string; name: string }; at: string; until: string }
 type List = { id: string; name: string; n: number }
-type Row = { business_name: string | null; phone: string | null; email: string | null; dm_name: string | null; dm_title: string | null; website: string | null; town: string | null; state: string | null; zip_code: string | null; address: string | null; industry: string | null; facebook: string | null; instagram: string | null; linkedin: string | null; notes: string | null; do_not_call: number | null }
+type Row = { id: string; business_name: string | null; phone: string | null; email: string | null; dm_name: string | null; dm_title: string | null; website: string | null; town: string | null; state: string | null; zip_code: string | null; address: string | null; industry: string | null; facebook: string | null; instagram: string | null; linkedin: string | null; notes: string | null; do_not_call: number | null }
 const site = () => (process.env.MAILSTREAM_URL || 'https://omirastaff.com').replace(/\/+$/, ''), link = () => setting<Link | null>('mailstream', null), MAX = 50_000, wait = (ms: number) => new Promise((r) => setTimeout(r, config.test ? Math.min(ms, 40) : ms))
 const signIn = () => new AppError(409, 'mailstream_sign_in', 'Sign in to Mailstream again to carry on.')
 
@@ -38,7 +38,7 @@ async function connect(email: string, password: string, code: string) {
 
 // ---------- what is already there ----------
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ''), firstEmail = (v: string | null) => (v ?? '').toLowerCase().split(/[\s,;|]+/).map((x) => x.replace(/^mailto:/, '').replace(/^[<(]|[>).]$/g, '')).find((x) => x.length <= 254 && /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(x)) ?? ''
-const rowsOf = (sheetId: string) => all<Row>("SELECT business_name, phone, CASE WHEN email_status IN ('Mailbox does not exist','Bounced') THEN NULL ELSE email END email, dm_name, dm_title, website, town, state, zip_code, address, industry, facebook, instagram, linkedin, notes, do_not_call FROM leads WHERE sheet_id=? AND deleted_at IS NULL ORDER BY row_no, created_at", sheetId)
+const rowsOf = (sheetId: string) => all<Row>("SELECT id, business_name, phone, CASE WHEN email_status IN ('Mailbox does not exist','Bounced') THEN NULL ELSE email END email, dm_name, dm_title, website, town, state, zip_code, address, industry, facebook, instagram, linkedin, notes, do_not_call FROM leads WHERE sheet_id=? AND deleted_at IS NULL ORDER BY row_no, created_at", sheetId)
 type Sheet = { id: string; name: string; n: number }
 const sheetsNow = () => all<Sheet>('SELECT s.id, s.name, COUNT(l.id) n FROM sheets s LEFT JOIN leads l ON l.sheet_id=s.id AND l.deleted_at IS NULL WHERE s.deleted_at IS NULL GROUP BY s.id ORDER BY s.name')
 /** Pairs each sheet with its list: the one it was sent to before, then the same name, then the same businesses under another name. One list stands for one sheet only. */
@@ -55,26 +55,32 @@ async function pair(l: Link, lists: List[], sheets: Sheet[], say: (m: string) =>
 }
 
 // ---------- sending one sheet ----------
-const COLUMNS: [string, string][] = [['Company', 'company'], ['Email', 'email'], ['Contact', 'full_name'], ['Job title', 'role'], ['Phone', 'phone'], ['Website', 'website'], ['City', 'city'], ['State', 'state'], ['Industry', 'industry'], ['Notes', 'notes'], ['Address', 'custom:Address'], ['Zip code', 'custom:Zip code'], ['Facebook', 'custom:Facebook'], ['Instagram', 'custom:Instagram'], ['LinkedIn', 'custom:LinkedIn'], ['Also uses email', 'custom:Also uses email']]
-/** Every business goes over. Mailstream keeps one lead for each email, so a branch that shares one keeps its place with the email in a column of its own. */
-function table(rows: Row[]) { const seen = new Set<string>(); return rows.map((r) => { let e = firstEmail(r.email), also = ''; if (e && seen.has(e)) { also = e; e = '' } else if (e) seen.add(e); const odd = r.email && !e && !also ? `Email as written: ${r.email}` : ''; return [r.business_name, e, r.dm_name, r.dm_title, r.phone, r.website, r.town, r.state, r.industry, [r.notes, odd].filter(Boolean).join('\n').slice(0, 3900), r.address, r.zip_code, r.facebook, r.instagram, r.linkedin, also].map((v) => v ?? '') }) }
+const COLUMNS: [string, string][] = [['Company', 'company'], ['Email', 'email'], ['Contact', 'full_name'], ['Job title', 'role'], ['Phone', 'phone'], ['Website', 'website'], ['City', 'city'], ['State', 'state'], ['Industry', 'industry'], ['Notes', 'notes'], ['Address', 'custom:Address'], ['Zip code', 'custom:Zip code'], ['Facebook', 'custom:Facebook'], ['Instagram', 'custom:Instagram'], ['LinkedIn', 'custom:LinkedIn']]
+/** Only businesses with an email go over. Mailstream keeps one lead for each email, so branches that share one become one lead there. */
+function table(rows: Row[]) { return rows.map((r) => [r.business_name, firstEmail(r.email), r.dm_name, r.dm_title, r.phone, r.website, r.town, r.state, r.industry, (r.notes ?? '').slice(0, 3900), r.address, r.zip_code, r.facebook, r.instagram, r.linkedin].map((v) => v ?? '')) }
+/** The businesses of a sheet that still have to go: an email, and not sent before. */
+const unsent = (sheetId: string) => rowsOf(sheetId).filter((r) => firstEmail(r.email) && !one('SELECT 1 x FROM mail_sent WHERE lead_id=?', r.id))
+const forget = (importId: string) => run('DELETE FROM mail_sent WHERE import_id=?', importId)
 const keep = (sheetId: string, set: Record<string, any>) => tx(() => { if (!one('SELECT 1 x FROM mail_sheets WHERE sheet_id=?', sheetId)) insert('mail_sheets', { sheet_id: sheetId }); const k = Object.keys(set); run(`UPDATE mail_sheets SET ${k.map((x) => x + '=?').join(',')} WHERE sheet_id=?`, ...k.map((x) => set[x]), sheetId) })
 const LEFT = (i: any) => Number(i.invalid ?? 0) + Number(i.suppressed ?? 0)
 async function follow(l: Link, s: Sheet, importId: string, say: (m: string) => void) {
   let last = -1, moved = Date.now()
   for (;;) { const i = await get(`/api/imports/${importId}`, l); if (i.state === 'done') { keep(s.id, { list_id: i.list_id, list_name: i.list?.name ?? s.name, state: 'there', how: 'sent', businesses: i.total, created: i.created, already: i.duplicate + i.merged, left_out: LEFT(i), at: now() }); return i }
-    if (i.state === 'failed') throw new AppError(422, 'mailstream', `Mailstream could not finish ${s.name}: ${i.error || 'no reason given'}`); if (i.state === 'undone') throw new AppError(409, 'mailstream', `The import of ${s.name} was undone in Mailstream.`)
+    if (i.state === 'failed') { forget(importId); throw new AppError(422, 'mailstream', `Mailstream could not finish ${s.name}: ${i.error || 'no reason given'}`) } if (i.state === 'undone') { forget(importId); throw new AppError(409, 'mailstream', `The import of ${s.name} was undone in Mailstream.`) }
     if (i.done !== last) { last = i.done; moved = Date.now() } else if (Date.now() - moved > 15 * 60_000) throw new AppError(504, 'mailstream', `Mailstream has not moved on ${s.name} for 15 minutes.`); say(`Sending ${s.name}: ${Number(i.done).toLocaleString('en-US')} of ${s.n.toLocaleString('en-US')} businesses`); await wait(3000) }
 }
-async function send(l: Link, s: Sheet, names: Set<string>, say: (m: string) => void) {
-  const old = one('SELECT * FROM mail_sheets WHERE sheet_id=?', s.id); let listId: string | null = null
+/** Sends the businesses of a sheet that have an email and were not sent before. A sheet already in Mailstream gets them in its own list. */
+async function send(l: Link, s: Sheet, names: Set<string>, say: (m: string) => void, into: List | null = null) {
+  const old = one('SELECT * FROM mail_sheets WHERE sheet_id=?', s.id); let listId: string | null = into?.id ?? null
   // An earlier try that was cut off is picked up where it was, so it can never make a second list.
-  if (old?.state === 'sending' && old.import_id) { const i = await get(`/api/imports/${old.import_id}`, l).catch((e) => { if (e.status === 404) return null; throw e }); if (i?.list && ['waiting', 'running', 'done'].includes(i.state)) return follow(l, s, old.import_id, say); if (i?.list && i.state === 'failed') listId = i.list_id }
-  if (s.n > MAX) throw new AppError(422, 'mailstream', `${s.name} has more than ${MAX.toLocaleString('en-US')} businesses. Split it into two sheets first.`)
-  say(`Sending ${s.name}: ${s.n.toLocaleString('en-US')} businesses`); const rows = rowsOf(s.id).filter((r) => r.business_name?.trim() || firstEmail(r.email) || r.phone?.trim()), stop = [...new Set(rows.filter((r) => r.do_not_call).map((r) => firstEmail(r.email)).filter(Boolean))]; if (stop.length) await post('/api/suppressions', { emails: stop }, l)
-  let name = s.name.slice(0, 110); for (let k = 2; !listId && names.has(plain(name)); k++) name = `${s.name.slice(0, 110)} ${k}`; names.add(plain(name))
-  const f = new FormData(); f.append('file', new Blob(['﻿' + Papa.unparse([COLUMNS.map((c) => c[0]), ...table(rows)])], { type: 'text/csv' }), `OMIRA DATA - ${s.name.replace(/[\\/]+/g, ' ')}.csv`); const up = await post('/api/imports', f, l); keep(s.id, { import_id: up.id, state: 'sending', list_id: listId, list_name: name, at: now() })
-  if (up.total !== rows.length) throw new AppError(502, 'mailstream', `Only ${up.total} of ${rows.length} businesses of ${s.name} arrived, so it was not started.`)
+  if (old?.state === 'sending' && old.import_id) { const i = await get(`/api/imports/${old.import_id}`, l).catch((e) => { if (e.status === 404) return null; throw e }); if (i?.list && ['waiting', 'running', 'done'].includes(i.state)) return follow(l, s, old.import_id, say); forget(old.import_id); listId ??= old.list_id ?? (i?.list && i.state === 'failed' ? i.list_id : null) }
+  const rows = unsent(s.id); if (!rows.length) { if (into) keep(s.id, { state: 'there', import_id: null }); else run('DELETE FROM mail_sheets WHERE sheet_id=?', s.id); return null }
+  if (rows.length > MAX) throw new AppError(422, 'mailstream', `${s.name} has more than ${MAX.toLocaleString('en-US')} businesses with an email to send. Split it into two sheets first.`)
+  say(`Sending ${s.name}: ${rows.length.toLocaleString('en-US')} businesses with an email`); const stop = [...new Set(rows.filter((r) => r.do_not_call).map((r) => firstEmail(r.email)).filter(Boolean))]; if (stop.length) await post('/api/suppressions', { emails: stop }, l)
+  let name = into?.name ?? s.name.slice(0, 110); for (let k = 2; !listId && names.has(plain(name)); k++) name = `${s.name.slice(0, 110)} ${k}`; names.add(plain(name))
+  const f = new FormData(); f.append('file', new Blob(['﻿' + Papa.unparse([COLUMNS.map((c) => c[0]), ...table(rows)])], { type: 'text/csv' }), `OMIRA DATA - ${s.name.replace(/[\\/]+/g, ' ')}.csv`); const up = await post('/api/imports', f, l)
+  tx(() => { keep(s.id, { import_id: up.id, state: 'sending', list_id: listId, list_name: name, at: now() }); for (const r of rows) run('INSERT OR REPLACE INTO mail_sent (lead_id, import_id) VALUES (?,?)', r.id, up.id) })
+  if (up.total !== rows.length) { forget(up.id); throw new AppError(502, 'mailstream', `Only ${up.total} of ${rows.length} businesses of ${s.name} arrived, so it was not started.`) }
   await post(`/api/imports/${up.id}/start`, { mapping: Object.fromEntries(COLUMNS), listId, ...(listId ? {} : { listName: name }), options: { source: 'OMIRA DATA', basis: 'unsure', duplicates: 'skip', country: 'US' } }, l); return follow(l, s, up.id, say)
 }
 
@@ -84,8 +90,12 @@ async function sync(j: Job, say: (m: string) => void) {
   say('Looking at what is already in Mailstream'); const s = await get('/api/session', l); if (!s.signedIn) { saveSetting('mailstream', { ...l, until: now() }); throw signIn() } if (s.workspace.id !== l.workspace.id) await post('/api/workspace/switch', { id: l.workspace.id }, l)
   const sheets = sheetsNow(), lists: List[] = (await get('/api/contacts/facets', l)).lists, there = await pair(l, lists, sheets, say), half = new Set(all("SELECT sheet_id FROM mail_sheets WHERE state='sending'").map((x) => x.sheet_id))
   tx(() => { for (const x of sheets) { const t = there.get(x.id); if (t && !half.has(x.id)) keep(x.id, { list_id: t.id, list_name: t.name, state: 'there', businesses: t.n, at: now(), ...(one("SELECT 1 x FROM mail_sheets WHERE sheet_id=? AND how='sent'", x.id) ? {} : { how: 'found' }) }) ; else if (!t && !half.has(x.id)) run('DELETE FROM mail_sheets WHERE sheet_id=?', x.id) } })
-  const todo = sheets.filter((x) => x.n && (!there.has(x.id) || half.has(x.id))), names = new Set(lists.map((x) => plain(x.name))), start = { todo: t0.sent + todo.length, skipped: t0.skipped ?? sheets.length - todo.length }, bad: string[] = []; update('mail_runs', id, start)
-  for (const x of todo) { try { const i = await send(l, x, names, say); const r = one('SELECT * FROM mail_runs WHERE id=?', id)!; update('mail_runs', id, { sent: r.sent + 1, businesses: r.businesses + i.total, created: r.created + i.created, already: r.already + i.duplicate + i.merged, left_out: r.left_out + LEFT(i) }) } catch (e) { if (!(e instanceof AppError) || e.status >= 500 || e.code === 'mailstream_sign_in') throw e; bad.push(e.message) } }
+  // Every business with an email that this app has not sent yet goes. Sheets sent before it kept track go once more in full, and Mailstream skips the emails it already has.
+  const waiting = new Set(all("SELECT DISTINCT l.sheet_id FROM leads l WHERE l.sheet_id IS NOT NULL AND l.deleted_at IS NULL AND COALESCE(l.email,'')<>'' AND COALESCE(l.email_status,'') NOT IN ('Mailbox does not exist','Bounced') AND NOT EXISTS (SELECT 1 FROM mail_sent m WHERE m.lead_id=l.id)").map((x) => x.sheet_id))
+  const todo = sheets.filter((x) => x.n && (waiting.has(x.id) || half.has(x.id))), names = new Set(lists.map((x) => plain(x.name))), start = { todo: t0.sent + todo.length, skipped: t0.skipped ?? sheets.length - todo.length }, bad: string[] = []; update('mail_runs', id, start); let down = 0
+  for (const x of todo) { try { const i = await send(l, x, names, say, there.get(x.id) ?? null); down = 0; if (!i) continue; const r = one('SELECT * FROM mail_runs WHERE id=?', id)!; update('mail_runs', id, { sent: r.sent + 1, businesses: r.businesses + i.total, created: r.created + i.created, already: r.already + i.duplicate + i.merged, left_out: r.left_out + LEFT(i) }) }
+    // One sheet Mailstream stumbles on does not stop the others. Three in a row means it is down, and the next sync carries on.
+    catch (e) { if (!(e instanceof AppError) || e.code === 'mailstream_sign_in' || (e.status >= 500 && ++down >= 3)) throw e; bad.push(e.message) } }
   const r = one('SELECT * FROM mail_runs WHERE id=?', id)!, said = r.sent ? `${r.sent} sheet${r.sent === 1 ? '' : 's'} sent to Mailstream` : 'Everything was already in Mailstream'; update('mail_runs', id, { state: bad.length ? 'part' : 'done', error: bad.join('\n') || null, finished_at: now() }); if (bad.length) return `${said}. ${bad.length} could not be sent.`; return said
 }
 handle('mailstream', sync, (j, m) => update('mail_runs', json<any>(j.payload, {}).run, { state: 'failed', error: m, finished_at: now() }))
