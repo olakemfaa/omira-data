@@ -790,6 +790,8 @@ test('setters: best leads first, deliverables on every call, reminders nobody mi
   assert.equal((await req(setter, 'GET', '/api/commissions')).s, 403); const cm = ok(await req(boss, 'GET', '/api/commissions')); assert.equal(cm.people.reduce((n: number, p: any) => n + p.earned, 0), 20000); assert.equal(cm.owed, 20000)
   ok(await req(boss, 'POST', '/api/commissions/pay', { ids: cm.rows.map((r: any) => r.id), paid: true })); assert.equal(ok(await req(boss, 'GET', '/api/commissions')).owed, 0)
   ok(await req(boss, 'POST', `/api/meetings/${m}/result`, { held: false })); assert.equal(paid().length, 2); assert.ok(one("SELECT note FROM commissions WHERE meeting_id=? AND status='Paid'", m)!.note)
+  // The leader's own bookings pay the setter share only, never the leader share as well.
+  const own = ok(await req(boss, 'POST', '/api/r/meetings', { title: 'Own Co', starts_at: past, setter_id: manager.id })).row.id; ok(await req(boss, 'POST', `/api/meetings/${own}/result`, { held: true })); assert.deepEqual(all('SELECT user_id, amount FROM commissions WHERE meeting_id=? AND deleted_at IS NULL', own).map((x: any) => [x.user_id, x.amount]), [[manager.id, 15000]])
   // Reminders nobody can miss: late callbacks nag the caller and reach the admins, meetings reach everybody on them.
   const f = uuid(); insert('followups', { id: f, due_at: new Date(Date.now() - 3 * 36e5).toISOString(), lead_id: weak, reason: 'Asked to call back', owner_id: setter.id, status: 'Open', created_at: now(), updated_at: now() })
   remindSales(); const got = (u: string, t: string) => count('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND title=?', u, t)

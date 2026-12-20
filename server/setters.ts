@@ -29,7 +29,7 @@ export function meetingHeld(a: Actor, m: any) {
   if (inIcl() || !m.setter_id) return
   const r = payRules(), d = local(m.starts_at).toISODate()!, t = now()
   const give = (user: string | null, kind: string, amount: number) => { if (!user || !(amount > 0) || one('SELECT 1 x FROM commissions WHERE meeting_id=? AND kind=? AND deleted_at IS NULL', m.id, kind)) return false; insert('commissions', { id: uuid(), meeting_id: m.id, user_id: user, kind, amount, month: d.slice(0, 7), held_on: d, title: m.title, status: 'Unpaid', marked_by: a.userId, created_at: t }); return true }
-  if (give(m.setter_id, 'Booked the meeting', r.setter)) { give(r.leaderId, 'Setter leader', r.leader); notify(m.setter_id, { title: 'Meeting held: commission earned', body: `${m.title}. ₦${r.setter.toLocaleString('en-US')} added for you.`, link: `/r/meetings/${m.id}`, kind: 'sales', except: a.userId }) }
+  if (give(m.setter_id, 'Booked the meeting', r.setter)) { if (r.leaderId !== m.setter_id) give(r.leaderId, 'Setter leader', r.leader); /* Ola, December 20, 2026: the leader's share comes only from other setters' meetings. */ notify(m.setter_id, { title: 'Meeting held: commission earned', body: `${m.title}. ₦${r.setter.toLocaleString('en-US')} added for you.`, link: `/r/meetings/${m.id}`, kind: 'sales', except: a.userId }) }
 }
 /** The meeting is no longer marked held: unpaid commissions for it go away; paid ones stay, with a note. */
 export function meetingUnheld(m: any) {
