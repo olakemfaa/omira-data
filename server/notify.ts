@@ -11,12 +11,13 @@ export function subscribe(userId: string, s: { endpoint: string; keys: any }, de
 async function push(userId: string, p: object) { keys(); for (const s of all('SELECT * FROM push_subs WHERE user_id=?', userId)) try { await webpush.sendNotification({ endpoint: s.endpoint, keys: json(s.keys, {} as any) }, JSON.stringify(p), { TTL: 3600, urgency: 'high' }); run('UPDATE push_subs SET last_ok=?, fails=0 WHERE id=?', now(), s.id) } catch (e: any) { if (e.statusCode === 404 || e.statusCode === 410 || s.fails > 8) run('DELETE FROM push_subs WHERE id=?', s.id); else run('UPDATE push_subs SET fails=fails+1 WHERE id=?', s.id); log('warn', 'a phone notification was not delivered', { code: e.statusCode ?? 0 }) } }
 export type Kind = 'task' | 'sales' | 'ops' | 'people' | 'money' | 'chat' | 'system'
 /** Tells one person or several. People choose in Preferences which kinds also go to their phone. */
-export function notify(to: string | null | undefined | (string | null | undefined)[], n: { title: string; body?: string; link?: string; kind: Kind; except?: string; once?: string }) {
+export function notify(to: string | null | undefined | (string | null | undefined)[], n: { title: string; body?: string; link?: string; kind: Kind; except?: string; once?: string; must?: boolean }) {
   for (const id of new Set([to].flat().filter((x): x is string => !!x && x !== n.except))) {
     if (inIcl() && !hasIcl(id)) continue
     if (n.once) { const k = `${n.once}:${id}`; if (one('SELECT 1 x FROM reminders WHERE key=?', k)) continue; insert('reminders', { key: k, at: now() }) }
     const u = one('SELECT prefs, status FROM users WHERE id=?', id); if (!u || u.status !== 'active') continue
-    insert('notifications', { id: uuid(), user_id: id, title: n.title.slice(0, 120), body: (n.body ?? '').slice(0, 300), link: n.link ?? '/', kind: n.kind, at: now() }); if (json<any>(u.prefs, {}).push?.[n.kind] !== false) void push(id, { title: inIcl() ? 'icL · ' + n.title : n.title, body: n.body ?? '', link: inIcl() ? (n.link ?? '/') + ((n.link ?? '').includes('?') ? '&' : '?') + 'workspace=icl' : n.link ?? '/', tag: n.once })
+    insert('notifications', { id: uuid(), user_id: id, title: n.title.slice(0, 120), body: (n.body ?? '').slice(0, 300), link: n.link ?? '/', kind: n.kind, at: now() }); // Callbacks and meetings reach the phone even when somebody turned sales pushes off: they must not be missed.
+    if (n.must || json<any>(u.prefs, {}).push?.[n.kind] !== false) void push(id, { title: inIcl() ? 'icL · ' + n.title : n.title, body: n.body ?? '', link: inIcl() ? (n.link ?? '/') + ((n.link ?? '').includes('?') ? '&' : '?') + 'workspace=icl' : n.link ?? '/', tag: n.once })
   }
 }
 export const testPush = async (userId: string) => { await push(userId, { title: 'OMIRA DATA', body: 'Notifications are working on this device.', link: '/notifications' }); return all('SELECT device, last_ok, fails FROM push_subs WHERE user_id=?', userId) }

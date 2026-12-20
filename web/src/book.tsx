@@ -1,7 +1,7 @@
 // icL Digital Services' client book and proposals: one list per service (websites, ads, virtual assistants), each with its own numbers and charts.
 import { useRef } from 'react'
 import { FileText, Paperclip } from 'lucide-react'
-import { api, can, isIcl, num, profileUrl, qs, stale, useAct, useGet, useParams, useUser, usd } from './lib.ts'
+import { api, can, isIcl, monthName, num, profileUrl, qs, stale, useAct, useGet, useParams, useUser, usd } from './lib.ts'
 import { Button, Figures, Tabs } from './ui.tsx'
 import { Bars, ChartCard, Columns, Ring } from './charts.tsx'
 import { Records } from './records.tsx'
@@ -34,9 +34,12 @@ function ProposalNumbers({ service }: { service: string }) {
   const d = useGet<any>(can('proposals', 2) ? `/api/book/proposals${qs({ service: service || undefined })}` : null), x = d.data
   if (!x) return null
   return <div className="stack" style={{ marginBottom: 16 }}>
+    <Figures items={[{ label: 'Monthly revenue in proposals', value: usd(x.pipe_monthly), note: `${num(x.pipe)} not won or lost yet` }, { label: `Quoted in ${monthName(x.month)}`, value: usd(x.month_monthly), note: `${num(x.month_n)} ${x.month_n === 1 ? 'proposal' : 'proposals'} a month${x.avg_monthly ? `, ${usd(x.avg_monthly)} on average` : ''}` }, { label: `Won in ${monthName(x.month)}`, value: usd(x.month_won_monthly), note: `${num(x.month_won)} won, a month` }, { label: 'Won, all time', value: usd(x.won_monthly), note: 'a month' }, { label: 'Lost', value: usd(x.lost_monthly), note: `${num(x.lost)} lost, a month` }]} />
     <Figures items={[{ label: 'Waiting on decision', value: num(x.waiting), note: x.late ? `${num(x.late)} past the date they gave` : 'Met, no answer yet' }, { label: 'Open', value: num(x.open), note: `${usd(x.open_monthly)} a month, ${usd(x.open_once)} one-time` }, { label: 'Won', value: num(x.won), note: `${usd(x.won_monthly)} a month, ${usd(x.won_once)} one-time` }, { label: 'Win rate', value: x.rate === null ? 'None yet' : `${x.rate}%`, note: `${num(x.won)} won, ${num(x.lost)} lost` }, { label: 'Proposals', value: num(x.n) }]} />
     {x.n > 0 && <div className="cols">
       <ChartCard className="s6" title="Where they stand" head={['Status', 'Proposals', 'Value']} rows={x.statuses.map((r: any) => [r.k, num(r.n), usd(r.total)])}><Bars pct={false} max={8} rows={x.statuses.map((r: any) => ({ k: r.k, n: r.n }))} /></ChartCard>
+      {x.quoted?.length > 0 && <ChartCard className="s6" title="Monthly revenue quoted, by month" text="What we quoted each month, added up per month of service." head={['Month', 'Proposals', 'Quoted a month', 'Won a month']} rows={x.quoted.map((r: any) => [monthName(r.k), num(r.n), usd(r.quoted), usd(r.won)])}><Columns rows={x.quoted.map((r: any) => ({ k: r.k, n: r.quoted }))} /></ChartCard>}
+      {x.biggest?.length > 0 && <ChartCard className="s6" title="Biggest open proposals" head={['Proposal', 'Status', 'A month', 'Decision by']} rows={x.biggest.map((r: any) => [r.name, r.status, usd(r.monthly), r.decision_by ?? ''])}><Bars pct={false} max={8} to={(k) => { const r = x.biggest.find((b: any) => b.name === k); return r ? `/r/proposals/${r.id}` : null }} rows={x.biggest.map((r: any) => ({ k: r.name, n: Number(r.monthly), label: usd(r.monthly) }))} /></ChartCard>}
       {x.months.length > 0 && <ChartCard className="s6" title="Proposals by month" head={['Month', 'Proposals', 'Won']} rows={x.months.map((r: any) => [r.k, num(r.n), num(r.total)])}><Columns rows={x.months.map((r: any) => ({ k: r.k, n: r.n }))} /></ChartCard>}
       {x.services.length > 1 && <ChartCard className="s6" title="By service" head={['Service', 'Proposals', 'Won']} rows={x.services.map((r: any) => [r.k, num(r.n), num(r.total)])}><Ring rows={x.services.map((r: any) => ({ k: r.k, n: r.n }))} label="proposals" /></ChartCard>}
     </div>}
@@ -74,7 +77,7 @@ export function Proposals({ id }: { id?: string }) {
   const [q] = useParams(), pdfs = useGet<Pdfs>(can('proposals', 1) ? '/api/book/proposal-pdfs' : null, 60)
   const column = { label: 'Proposal PDF', cell: (row: any) => <ProposalPdf row={row} pdfs={pdfs.data} done={() => void pdfs.reload()} /> }
   const extra = (row: any, reload: () => void) => <section className="card row wrap" style={{ gap: 12, alignItems: 'center' }}><b className="grow">Proposal PDF</b><ProposalPdf big row={row} pdfs={pdfs.data} done={() => { void pdfs.reload(); reload() }} /></section>
-  if (!isIcl()) return <Records key="proposals" resource="proposals" id={id} column={column} extra={extra} />
+  if (!isIcl()) return <Records key="proposals" resource="proposals" id={id} column={column} extra={extra} head={<ProposalNumbers service="" />} />
   const s = bare(q) ? 'wait' : q.all ? '' : q['f.status'] === 'Waiting on decision' && !q['f.service'] ? 'wait' : q['f.service'] ?? '', tab = PROPOSAL_TABS.find(([k]) => k === s) ?? PROPOSAL_TABS[4]!
   return <Records key={`proposals-${s}`} resource="proposals" id={id} column={column} extra={extra} title={tab[0] && tab[0] !== 'wait' ? `${tab[1]} proposals` : tab[1]} text={tab[2]} defaults={{ 'f.status': 'Waiting on decision' }} head={<><Tabs tabs={PROPOSAL_TABS.map(([k, t]) => [to('/r/proposals', k), t])} at={to('/r/proposals', tab[0])} /><ProposalNumbers service={s === 'wait' ? '' : s} /></>} />
 }

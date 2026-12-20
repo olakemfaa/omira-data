@@ -7,7 +7,7 @@ import multipart from '@fastify/multipart'
 import rateLimit from '@fastify/rate-limit'
 import statics from '@fastify/static'
 import { AppError, config, log, redact } from './config.ts'
-import { closeDb, database } from './db.ts'
+import { closeDb, database, fillLeadQuality } from './db.ts'
 import { hasOwner } from './auth.ts'
 import { accountRoutes } from './accounts.ts'
 import { backupIfDue } from './backup.ts'
@@ -31,6 +31,7 @@ import { salesRoutes } from './sales.ts'
 import { callRoutes } from './callnow.ts'
 import { closeDoor, formsLink, keepLink, openDoor } from './door.ts'
 import { closeForgotten, hubRoutes } from './hub.ts'
+import { setterRoutes } from './setters.ts'
 import { closeLeft, noShows } from './clocking.ts'
 import { teamClockRoutes } from './teamclock.ts'
 import { sheetRoutes } from './sheets.ts'
@@ -54,7 +55,7 @@ export async function build(): Promise<FastifyInstance> {
     if (host !== allowed && !localName(host.replace(/:\d+$/, ''))) throw new AppError(421, 'host', 'This address is not set up for OMIRA DATA.'); reply.header('x-request-id', req.id).header('x-content-type-options', 'nosniff').header('referrer-policy', 'strict-origin-when-cross-origin').header('x-frame-options', 'DENY').header('cross-origin-opener-policy', 'same-origin-allow-popups').header('permissions-policy', `camera=(self), geolocation=(self), microphone=(self "${ZOOM}")`).header('content-security-policy', CSP); if (/^\/(f\/|apply)/.test(req.url)) reply.removeHeader('x-frame-options').header('content-security-policy', CSP.replace("frame-ancestors 'none'", 'frame-ancestors *')); if (config.secure && host === allowed) reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains'); if (req.url.startsWith('/api/')) reply.header('cache-control', 'no-store') })
   app.addHook('onResponse', async (req, reply) => { if (req.url.startsWith('/api/') && (reply.statusCode >= 500 || reply.elapsedTime > 2500)) log(reply.statusCode >= 500 ? 'error' : 'info', 'request', { method: req.method, path: req.url.split('?')[0]!.replace(/\/(invite|reset|link)\/.+/, '/$1/[link]'), status: reply.statusCode, ms: Math.round(reply.elapsedTime) }) })
   app.setErrorHandler((e: any, req, reply) => { const known = e instanceof AppError, big = e.code === 'FST_REQ_FILE_TOO_LARGE'; if (!known && (e.statusCode ?? 500) >= 500) issue('server', String(e.message ?? e), String(e.stack ?? e), `${req.method} ${req.url.split('?')[0]}`); if (!known && (e.statusCode ?? 500) >= 500) log('error', 'request failed', { id: req.id, path: req.url.split('?')[0], error: redact(String(e.stack ?? e)).slice(0, 2000) }); const status = known ? e.status : big ? 413 : e.statusCode && e.statusCode < 500 ? e.statusCode : 500; return reply.status(status).type('application/json').send({ error: { code: known ? e.code : status < 500 ? 'invalid' : 'internal', message: known ? e.message : big ? `That file is larger than ${config.uploadMb} MB.` : status < 500 ? 'That request could not be read.' : `Something went wrong. Reference ${req.id.slice(0, 8)}.` } }) })
-  const route = router(app); for (const r of [workshopRoutes, accountRoutes, publicRoutes, formRoutes, interviewRoutes, crudRoutes, archiveRoutes, bookRoutes, updateRoutes, salesRoutes, callRoutes, hubRoutes, teamClockRoutes, sheetRoutes, mailstreamRoutes, finderRoutes, mailcheckRoutes, statsRoutes, toolRoutes, brainRoutes, zoomRoutes, ringcentralRoutes]) r(route)
+  const route = router(app); for (const r of [workshopRoutes, accountRoutes, publicRoutes, formRoutes, interviewRoutes, crudRoutes, archiveRoutes, bookRoutes, updateRoutes, salesRoutes, callRoutes, hubRoutes, setterRoutes, teamClockRoutes, sheetRoutes, mailstreamRoutes, finderRoutes, mailcheckRoutes, statsRoutes, toolRoutes, brainRoutes, zoomRoutes, ringcentralRoutes]) r(route)
   const web = join(config.root, 'web/dist'); if (existsSync(join(web, 'index.html'))) { const html = readFileSync(join(web, 'index.html')); await app.register(statics, { root: web, index: false, wildcard: false, setHeaders: (r: any, p: string) => { r.header('cache-control', /[\\/]assets[\\/]/.test(p) ? 'public, max-age=31536000, immutable' : 'no-cache') } }); app.setNotFoundHandler((req, reply) => { if (req.method !== 'GET' || /^\/(api|hooks)\//.test(req.url) || /\.\w{2,5}$/.test(req.url.split('?')[0]!)) return reply.status(404).send({ error: { code: 'not_found', message: 'That address does not exist.' } }); return reply.type('text/html').header('cache-control', 'no-cache').send(html) }) } return app
 }
 if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].toLowerCase()) {
@@ -63,6 +64,7 @@ if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].to
   try { await app.listen({ host: config.host, port: config.port }) } catch (e: any) { log('error', e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. OMIRA DATA may already be running.` : String(e)); process.exit(1) }
   const getReady = setTimeout(warm, 20_000); getReady.unref()
   noticeDowntime(); every(1, heartbeat, 'heartbeat'); every(5, checkAlerts, 'alert check'); every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(10, tend, 'R2 storage'); every(15, () => sync(2), 'zoom check'); every(5, () => rcSync(6), 'RingCentral check'); every(10, wakeUp, 'Omira Brain'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
+  fillLeadQuality(() => log('info', 'every business on the data sheets has a lead quality score'))
   // When the whole server is stuck for more than 2 seconds, say so in the log: that is when the site stops answering.
   let beat = Date.now(); setInterval(() => { const lag = Date.now() - beat - 1000; beat = Date.now(); if (lag > 2000) log('warn', 'the server was blocked', { seconds: Number((lag / 1000).toFixed(1)) }) }, 1000).unref()
   if (process.env.STORAGE_RESTORE === '1') void restoreAll().catch((e) => log('error', 'restore failed', { error: String((e as Error).message ?? e) }))

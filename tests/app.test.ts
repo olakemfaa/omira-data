@@ -759,3 +759,44 @@ test('passwords: six characters is the least, and the same rule runs in the form
   const { passwordProblem, PASSWORD_MIN } = await import('../shared/password.ts'); assert.equal(PASSWORD_MIN, 6)
   assert.equal(passwordProblem('kx7pq2'), null); assert.match(passwordProblem('kx7pq')!, /at least 6 characters/); assert.ok(passwordProblem('aaaaaa'))
 })
+
+test('setters: best leads first, deliverables on every call, reminders nobody misses, held meetings pay commission, the scoreboard', async () => {
+  const { remindSales } = await import('../server/setters.ts'), setter = await person('Quinn Caller', 'quinn.caller@example.test', 'setter'); ok(await clockIn(setter))
+  // Best leads first: the database keeps a score out of 100 and the sheet opens with the best.
+  const sh = ok(await req(boss, 'POST', '/api/sheets', { name: 'Quality test' })).id, mk = async (o: any) => ok(await req(boss, 'POST', '/api/r/leads', { sheet_id: sh, ...o })).row.id, q = (id: string) => one('SELECT quality FROM leads WHERE id=?', id)!.quality
+  const weak = await mk({ business_name: 'Aaa Weak', phone: '201-555-3101' }), strong = await mk({ business_name: 'Zzz Strong', phone: '201-555-3102', email: 'owner@zzz.test', dm_name: 'Kim', website: 'zzz.test', address: '1 Main St' }), mid = await mk({ business_name: 'Mmm Mid', phone: '201-555-3103', dm_name: 'Lee' })
+  assert.equal(q(weak), 45); assert.ok(q(strong) >= 90, String(q(strong))); assert.equal(q(mid), 65)
+  run("UPDATE leads SET flag='Not confirmed' WHERE id=?", mid); assert.equal(q(mid), 40)
+  const order = ok(await req(boss, 'GET', `/api/sheets/${sh}`)).rows.map((r: any) => r.id); assert.deepEqual(order, [strong, weak, mid])
+  // Deliverables: ticked at the end of the call, counted for the setter.
+  const call = async (id: string) => { const c = ok(await req(setter, 'POST', '/api/call/start', { leadId: id })).live.id; ok(await req(setter, 'POST', `/api/call/${c}/connected`, {})); ok(await req(setter, 'POST', `/api/call/${c}/ended`, {})); return c }
+  const c1 = await call(weak); assert.equal((await req(setter, 'POST', `/api/calls/${c1}/result`, { outcome: 'Interested', got: ['callback'] })).s, 422)
+  ok(await req(setter, 'POST', `/api/calls/${c1}/result`, { outcome: 'Interested', got: ['callback', 'email'], email: 'new@weak.test', callbackAt: new Date(Date.now() + 864e5).toISOString() }))
+  const r1 = one('SELECT * FROM calls WHERE id=?', c1)!; assert.deepEqual(JSON.parse(r1.deliverables), ['callback', 'email']); assert.equal(r1.got_callback, 1); assert.equal(r1.email_got, 1); assert.equal(r1.dm_name_got, 0)
+  const c2 = await call(strong); ok(await req(setter, 'POST', `/api/calls/${c2}/result`, { outcome: 'Gatekeeper', dmName: 'Robin' })); assert.deepEqual(JSON.parse(one('SELECT deliverables d FROM calls WHERE id=?', c2)!.d), ['dm_name'])
+  const sb = ok(await req(setter, 'GET', '/api/scoreboard?period=today')), me = sb.rows.find((r: any) => r.id === setter.id); assert.ok(me.callbacks >= 1 && me.emails >= 1 && me.dm_names >= 1, JSON.stringify(me)); assert.equal(sb.months.length, 6); assert.ok(sb.awards.find((a: any) => a.k === 'callbacks').who.includes('Quinn Caller'))
+  assert.equal((await req(va, 'GET', '/api/scoreboard')).s, 403)
+  // Held meetings pay the setter and the setter leader; changing it back takes the unpaid ones away.
+  ok(await req(boss, 'PUT', '/api/commissions/rules', { setter: 15000, leader: 5000, leaderId: manager.id }))
+  const past = new Date(Date.now() - 2 * 36e5).toISOString(), m = ok(await req(boss, 'POST', '/api/r/meetings', { title: 'Held Co', starts_at: past, setter_id: setter.id, contact_name: 'Jo' })).row.id
+  const alerts = ok(await req(setter, 'GET', '/api/alerts')); assert.ok(alerts.unsure.some((x: any) => x.id === m))
+  const soon = ok(await req(boss, 'POST', '/api/r/meetings', { title: 'Soon Co', starts_at: new Date(Date.now() + 10 * 60_000).toISOString(), setter_id: setter.id })).row.id
+  assert.equal((await req(setter, 'POST', `/api/meetings/${soon}/result`, { held: true })).s, 409)
+  ok(await req(setter, 'POST', `/api/meetings/${m}/result`, { held: true })); const paid = () => all('SELECT user_id, amount, status, kind FROM commissions WHERE meeting_id=? AND deleted_at IS NULL ORDER BY amount DESC', m)
+  assert.deepEqual(paid().map((x: any) => [x.user_id, x.amount]), [[setter.id, 15000], [manager.id, 5000]])
+  ok(await req(setter, 'POST', `/api/meetings/${m}/result`, { held: true })); assert.equal(paid().length, 2)
+  ok(await req(setter, 'POST', `/api/meetings/${m}/result`, { held: false })); assert.equal(paid().length, 0)
+  ok(await req(setter, 'POST', `/api/meetings/${m}/result`, { held: true })); assert.equal(paid().length, 2)
+  assert.equal((await req(setter, 'GET', '/api/commissions')).s, 403); const cm = ok(await req(boss, 'GET', '/api/commissions')); assert.equal(cm.people.reduce((n: number, p: any) => n + p.earned, 0), 20000); assert.equal(cm.owed, 20000)
+  ok(await req(boss, 'POST', '/api/commissions/pay', { ids: cm.rows.map((r: any) => r.id), paid: true })); assert.equal(ok(await req(boss, 'GET', '/api/commissions')).owed, 0)
+  ok(await req(boss, 'POST', `/api/meetings/${m}/result`, { held: false })); assert.equal(paid().length, 2); assert.ok(one("SELECT note FROM commissions WHERE meeting_id=? AND status='Paid'", m)!.note)
+  // Reminders nobody can miss: late callbacks nag the caller and reach the admins, meetings reach everybody on them.
+  const f = uuid(); insert('followups', { id: f, due_at: new Date(Date.now() - 3 * 36e5).toISOString(), lead_id: weak, reason: 'Asked to call back', owner_id: setter.id, status: 'Open', created_at: now(), updated_at: now() })
+  remindSales(); const got = (u: string, t: string) => count('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND title=?', u, t)
+  assert.ok(got(setter.id, 'Callback is late') >= 1); assert.ok(got(boss.id, 'A callback is 2 hours late') >= 1); assert.ok(got(setter.id, 'Meeting in 15 minutes') >= 1); assert.ok(got(boss.id, 'Meeting in 15 minutes') >= 1)
+  const once = got(setter.id, 'Callback is late'); remindSales(); assert.equal(got(setter.id, 'Callback is late'), once)
+  assert.ok(ok(await req(setter, 'GET', '/api/alerts')).late >= 1); assert.ok(Array.isArray(ok(await req(boss, 'GET', '/api/dashboard')).today))
+  // Proposals add up the monthly revenue quoted.
+  ok(await req(boss, 'POST', '/api/r/proposals', { name: 'Quote One', monthly: 600, status: 'Sent' })); ok(await req(boss, 'POST', '/api/r/proposals', { name: 'Quote Two', monthly: 200 }))
+  const pr = ok(await req(boss, 'GET', '/api/book/proposals')); assert.ok(pr.pipe_monthly >= 800, JSON.stringify(pr)); assert.ok(pr.month_monthly >= 800); assert.ok(pr.quoted.length >= 1)
+})

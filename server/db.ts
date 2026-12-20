@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS update_changes (run_id TEXT, find_id TEXT, sheet_id T
 CREATE INDEX IF NOT EXISTS update_changes_run ON update_changes(run_id, kind);
 `
 /** Columns that came after the first version. */
-const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT', 'run_id TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'] }
+const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT', 'run_id TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'], calls: ['deliverables TEXT', 'got_booking INTEGER', 'got_callback INTEGER'] }
 const EXTRA: Record<string, string[]> = { interviews: ['file_id TEXT', 'segments TEXT', 'transcript TEXT', 'heard TEXT', 'ai_state TEXT', 'ai_note TEXT', 'ai TEXT', 'scored_at TEXT', 'scored_by TEXT'], proposals: ['lat REAL', 'lon REAL', 'pinned INTEGER'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER', 'guess TEXT'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT', 'pay_period TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
   if (db) return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : db
@@ -90,6 +90,12 @@ export function database() {
       for (const f of r.fields) if (f.t === 'ref' || f.t === 'user') d.exec(`CREATE INDEX IF NOT EXISTS ix_${r.key}_${f.k} ON ${r.key}(${f.k})`)
     }
     d.exec('CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
+    leadQuality(d)
+    // Commissions on meetings that were held: one row per person per meeting, with the amount fixed when it was earned.
+    d.exec(`CREATE TABLE IF NOT EXISTS commissions (id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, held_on TEXT, title TEXT, status TEXT NOT NULL DEFAULT 'Unpaid', paid_at TEXT, paid_by TEXT, marked_by TEXT, note TEXT, created_at TEXT, deleted_at TEXT);
+      CREATE UNIQUE INDEX IF NOT EXISTS commissions_one ON commissions(meeting_id, kind) WHERE deleted_at IS NULL;
+      CREATE INDEX IF NOT EXISTS commissions_month ON commissions(month, user_id)`)
+    salesGrants(d)
     // Work lists for the background mailbox check and scoring. Without these, every round read the whole database and froze the site (2026-12-19).
     // Each WHERE must stay word for word the same as the query in mailcheck.ts, or SQLite will not use the index.
     d.exec(`CREATE INDEX IF NOT EXISTS found_mail_todo ON found(find_id, k) WHERE mail_todo=1;
@@ -103,6 +109,34 @@ export function database() {
     d.exec('COMMIT')
   } catch (e) { d.exec('ROLLBACK'); d.close(); throw e }
   db = d; return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : d
+}
+/** Lead quality out of 100, kept by the database itself so every way a business is added or changed keeps it right: confirmed 25, phone 20, a usable email 10 (20 when it is sure), a decision maker's name 20, website 10, address 5. */
+export const QUALITY = (x = '') => `(CASE WHEN COALESCE(${x}flag,'')='' THEN 25 ELSE 0 END + CASE WHEN COALESCE(${x}phone,'')<>'' THEN 20 ELSE 0 END + CASE WHEN COALESCE(${x}email,'')<>'' AND COALESCE(${x}email_status,'') NOT IN ('Mailbox does not exist','Bounced','bad','bounced') THEN (CASE WHEN ${x}email_score>=70 OR ${x}email_status IN ('Server accepts it','ok') THEN 20 ELSE 10 END) ELSE 0 END + CASE WHEN COALESCE(${x}dm_name,'')<>'' THEN 20 ELSE 0 END + CASE WHEN COALESCE(${x}website,'')<>'' THEN 10 ELSE 0 END + CASE WHEN COALESCE(${x}address,'')<>'' THEN 5 ELSE 0 END)`
+function leadQuality(d: DatabaseSync) {
+  const q = QUALITY('NEW.')
+  d.exec(`CREATE TRIGGER IF NOT EXISTS leads_quality1_i AFTER INSERT ON leads WHEN NEW.quality IS NOT ${q} BEGIN UPDATE leads SET quality=${q} WHERE rowid=NEW.rowid; END;
+    CREATE TRIGGER IF NOT EXISTS leads_quality1_u AFTER UPDATE OF flag, phone, email, email_status, email_score, dm_name, website, address, quality ON leads WHEN NEW.quality IS NOT ${q} BEGIN UPDATE leads SET quality=${q} WHERE rowid=NEW.rowid; END;
+    CREATE INDEX IF NOT EXISTS leads_quality ON leads(sheet_id, quality)`)
+}
+/** Scores every business that has no score yet, 2,000 at a time by row number, so a big database never holds the server up. Runs once after the start. */
+export function fillLeadQuality(done: () => void) {
+  const d = database(); if (d.prepare("SELECT 1 x FROM settings WHERE key='lead_quality_v1'").get()) return done()
+  const top = Number((d.prepare('SELECT COALESCE(MAX(rowid),0) n FROM leads').get() as any).n); let at = 0
+  const step = () => { try { d.prepare(`UPDATE leads SET quality=${QUALITY()} WHERE rowid>? AND rowid<=? AND quality IS NOT ${QUALITY()}`).run(at, at + 2000); at += 2000; if (at < top) { setTimeout(step, 150).unref(); return } d.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('lead_quality_v1','true')"); done() } catch { setTimeout(step, 5000).unref() } }
+  step()
+}
+/** Once, when the setter scoreboard and commissions arrived (December 20, 2026): people who already call or run the callers see the scoreboard, and the setter leader sees commissions and every meeting. */
+function salesGrants(d: DatabaseSync) {
+  if (d.prepare("SELECT 1 x FROM settings WHERE key='grants_sales_v1'").get()) return
+  for (const u of d.prepare("SELECT u.id, u.role, u.grants, s.badge FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL WHERE u.role NOT IN ('owner','admin')").all() as any[]) {
+    let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { g = {} }
+    const lead = u.badge === 'Lead appointment setter', boss = u.role === 'sales_manager'; let ch = false
+    if (g.scoreboard === undefined && ((g.setterhub ?? 0) >= 1 || (g.appointments ?? 0) >= 1 || lead || boss)) { g.scoreboard = boss ? 4 : 2; ch = true }
+    if (g.commissions === undefined && (lead || boss)) { g.commissions = boss ? 4 : 2; ch = true }
+    if (lead && (g.meetings ?? 0) < 3) { g.meetings = 3; ch = true }
+    if (ch) d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id)
+  }
+  d.exec("INSERT INTO settings (key, value) VALUES ('grants_sales_v1','true')")
 }
 /** Adds a column for every field that has none yet. Nothing is ever removed. */
 export function addColumns() { const d = db ?? (database(), db!); let added = 0; for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) { d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); added++ } } if (added) { prepareWorkspace(d); icl?.close(); icl = null; cache.clear(); cachedFor = null } }

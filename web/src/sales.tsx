@@ -7,6 +7,7 @@ import { ago, api, can, clock, day, download, get, go, num, qs, stale, todayIso,
 import { A, Alert, Button, Card, Check, Confirm, Dialog, Drop, Empty, Field, Figures, Head, Icon, Load, Pages, Period, Pick, RefPick, SearchBox, Tabs, Tag, Text, Wide } from './ui.tsx'
 import { Bars, ChartCard, Columns, Funnel, Line, Ring } from './charts.tsx'
 import { Records } from './records.tsx'
+import { MeetingResult } from './setters.tsx'
 import { WrapUp } from './wrapup.tsx'
 
 const change = (a: number, b: number) => (b ? ((a - b) / b) * 100 : null), rate = (v: any) => (v === null || v === undefined ? 'None yet' : `${num(v)}%`)
@@ -66,7 +67,7 @@ export function CallPage({ id }: { id: string }) {
 }
 
 // ---------- calendar, pipeline, rules ----------
-export const Calendar = ({ id }: { id?: string }) => { const [q] = useParams(); return <Records resource="meetings" id={id} title="Sales calendar" text="Every meeting, who booked it and how it went." defaults={q.view ? {} : { view: 'calendar' }} /> }
+export const Calendar = ({ id }: { id?: string }) => { const [q] = useParams(); return <Records resource="meetings" id={id} title="Sales calendar" text="Every meeting, who booked it and how it went." extra={(row, reload) => <MeetingResult row={row} reload={reload} />} defaults={q.view ? {} : { view: 'calendar' }} /> }
 export function Pipeline({ id }: { id?: string }) { const d = useGet<any>('/api/stats/deals?period=all&cross=owner_id,stage'), amt = d.data?.nums?.find((n: any) => n.key === 'amount'), f = (d.data?.dims?.find((x: any) => x.key === 'stage')?.rows ?? []) as any[], open = f.filter((r) => !['Won', 'Lost'].includes(r.k)).reduce((n, r) => n + r.n, 0), won = f.find((r) => r.k === 'Won')?.n ?? 0, lost = f.find((r) => r.k === 'Lost')?.n ?? 0; return <Records resource="deals" id={id} title="Pipeline" text="Drag a deal to move it, or use Move on the card." head={d.data && d.data.total > 0 && <div style={{ marginBottom: 16 }}><Figures items={[{ label: 'Open deals', value: num(open) }, { label: 'Won', value: num(won) }, { label: 'Lost', value: num(lost) }, { label: 'Win rate', value: won + lost ? `${Math.round((won / (won + lost)) * 100)}%` : 'None yet', note: 'Of deals that ended' }, { label: 'Average monthly value', value: amt?.avg ? usd(Math.round(amt.avg)) : 'Not filled in' }]} /></div>} /> }
 export function Playbook({ id, rules }: { id?: string; rules?: boolean }) { const tabs = <Tabs at={rules ? '/sales/playbook/grading' : '/sales/playbook'} tabs={[['/sales/playbook', 'Scripts, objections and rules'], ['/sales/playbook/grading', 'How calls are graded']]} />; return rules ? <div className="page"><Head title="Scripts and rules" text="The AI grades every recorded call with these." />{tabs}<Rubric /></div> : <Records resource="playbook" id={id} title="Scripts and rules" text="Approved scripts show beside the dialer. Write {name}, {business} or {town} and the lead's details fill in." head={tabs} /> }
 function Rubric() {
