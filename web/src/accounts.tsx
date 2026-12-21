@@ -8,7 +8,7 @@ import { ACCESS, AREAS, BADGES, DEPARTMENTS, LADDER, MODULES, ROLES, WHOLE, WORD
 import { ago, api, can, copy, go, get, isAdmin, isOwner, many, oops, refresh, stale, toast, useAct, useGet, usePage, useUser, when } from './lib.ts'
 import { Alert, Avatar, Badge, Head, Button, Card, Check, Confirm, Dialog, Empty, Field, Load, Pick, RefPick, Seg, Switch, Tag, Text, Wide } from './ui.tsx'
 
-/** Only admins work with accounts. Everyone else on this page sees staff records alone. */
+/** Full account administration is separate from approving requests and inviting. */
 export const runsTeam = () => isAdmin() && can('team', 2)
 export const useTeam = () => useGet<any>(runsTeam() ? '/api/team' : null, 30)
 /** One button for every kind of invitation. With a person, it is for somebody already in the list. */
@@ -32,16 +32,23 @@ export const roleName = (k: string) => (ROLES as Record<string, string>)[k] ?? k
 export const LinkBox = ({ title, text, link, onClose }: { title: string; text: string; link: string; onClose: () => void }) => <Dialog title={title} text={text} onClose={onClose} foot={<Button kind="main" icon={Copy} onClick={() => copy(link, 'Link copied')}>Copy link</Button>}><input className="in" readOnly aria-label="Link" value={link} onFocus={(e) => e.target.select()} /></Dialog>
 /** Every tab in the app with its own switch. A tab that is on also says how much they can do there. */
 const low = (k: string) => (WHOLE.includes(k) ? 2 : 1), first = (k: string) => (k === 'dialer' ? 3 : low(k)), start = (staff: boolean) => ({ teamclock: staff ? 1 : 0 }) as Record<string, number>
-const choices = (k: string): [string, string][] => { if (WORDS[k]) { const W = WORDS[k]!, L = [1, 2, 3, 4].filter((n) => n >= low(k)).map((n) => [String(n), W[n - 1]!] as [string, string]); return new Set(L.map((x) => x[1])).size > 1 ? L : [] } return ACCESS.filter(([v]) => Number(v.replace('v', '')) >= low(k)) }
+const choices = (k: string): [string, string][] => { if (k === 'staff') return [['1','Own record + directory'], ['2','All public profiles + own'], ['3','Edit private staff records']]; if (WORDS[k]) { const W = WORDS[k]!, L = [1, 2, 3, 4].filter((n) => n >= low(k)).map((n) => [String(n), W[n - 1]!] as [string, string]); return new Set(L.map((x) => x[1])).size > 1 ? L : [] } return ACCESS.filter(([v]) => Number(v.replace('v', '')) >= low(k)) }
 /** What a tab is set to, as one of its choices. */
-const chosen = (g: Record<string, number>, k: string) => { const at = g[k] ?? 0; if (!at) return '0'; if (WORDS[k]) return String(Math.max(at, low(k))); return g['view:' + k] === 1 && at === 1 ? 'v1' : String(at === 4 ? 3 : Math.max(at, low(k))) }
+const chosen = (g: Record<string, number>, k: string) => { const at = g[k] ?? 0; if (!at) return '0'; if (k === 'staff') return String(Math.min(at,3)); if (WORDS[k]) return String(Math.max(at, low(k))); return g['view:' + k] === 1 && at === 1 ? 'v1' : String(at === 4 ? 3 : Math.max(at, low(k))) }
 /** Set a tab to a choice; a tab that has no "their own" moves up to "See everything", and one that is only on or off is turned on. */
 const setTo = (k: string, v: string): Record<string, number> => { if (v === '0') return { [k]: 0, ['view:' + k]: 0 }; if (!choices(k).length) return { [k]: first(k), ['view:' + k]: 0 }; const n = Number(v.replace('v', '')), m = Math.max(n, low(k)); return WORDS[k] ? { [k]: Math.min(m, 4) } : { [k]: m, ['view:' + k]: v === 'v1' && m === 1 ? 1 : 0 } }
+// Bulk choices never silently grant payroll or private personnel access.
+const separate = ['payroll','staff_payments','payarchive','checkins','misconduct','connections','settings','team']
+const bulkLevel = (k: string, v: string, g: Record<string, number>) => {
+  if (v !== '0' && separate.includes(k)) return {}
+  if (k === 'staff' && v === '3' && (g.staff ?? 0) < 3) return setTo(k, '2')
+  return setTo(k, v)
+}
 const ALL: [string, string][] = [['0', 'Off'], ...ACCESS]
 function Switches({ g, set, lock, admin, shut, staffOnly }: { staffOnly?: boolean; g: Record<string, number>; set: (g: Record<string, number>) => void; lock?: boolean; admin?: boolean; shut?: boolean }) {
   const areas = AREAS.filter(([area]) => !staffOnly || area !== 'Admin').map(([t, k]) => (admin && t === 'Admin' ? [t, ['team', ...k]] : [t, k]) as [string, string[]])
   const every = areas.flatMap((x) => x[1])
-  return <div className="perms">{!lock && <div className="perm perm-all"><b className="grow">Set every tab to</b><div className="perm-pick"><Pick small label="Set every tab to" any="Choose" value="" options={ALL} onChange={(v) => v && set(Object.assign({ ...g }, ...every.map((k) => setTo(k, v))))} /></div></div>}{areas.map(([title, keys]) => { const on = keys.filter((k) => (g[k] ?? 0) > 0).length; return <details key={title} open={shut ? undefined : true}><summary><b className="grow">{title}</b><span className={on ? 'up' : 'faint'}>{on ? `${on} of ${keys.length} on` : 'All off'}</span></summary>{!lock && keys.length > 1 && <div className="perm perm-all"><span className="grow">Set everything in {title} to</span><div className="perm-pick"><Pick small label={`Set everything in ${title} to`} any="Choose" value="" options={ALL} onChange={(v) => v && set(Object.assign({ ...g }, ...keys.map((k) => setTo(k, v))))} /></div></div>}{keys.map((k) => { const label = (MODULES as Record<string, string>)[k]!, at = g[k] ?? 0, C = choices(k), v = chosen(g, k); return <div key={k} className="perm"><Switch label={label} value={at > 0} disabled={lock} onChange={(on) => set({ ...g, ...setTo(k, on ? String(first(k)) : '0') })} />{at > 0 && C.length > 0 && (lock ? <span className="soft">{C.find((c) => c[0] === v)?.[1]}</span> : <div className="perm-pick"><Pick small label={`${label}: how much`} value={v} options={C} onChange={(x) => set({ ...g, ...setTo(k, x) })} /></div>)}</div> })}</details> })}</div>
+  return <div className="perms"><p className="soft">Team members · Both read levels show names, photos, jobs and badges for everyone. Salary, home address and contact details stay private. Editing private staff records and financial permissions grant additional access. Turn on private editing, payroll, payment history, archives, check-ins, misconduct and admin tools separately. Bulk choices skip these except when switching everything off.</p>{!lock && <div className="perm perm-all"><b className="grow">Set every tab to</b><div className="perm-pick"><Pick small label="Set every tab to" any="Choose" value="" options={ALL} onChange={(v) => v && set(Object.assign({ ...g }, ...every.map((k) => bulkLevel(k, v, g))))} /></div></div>}{areas.map(([title, keys]) => { const on = keys.filter((k) => (g[k] ?? 0) > 0).length; return <details key={title} open={shut ? undefined : true}><summary><b className="grow">{title}</b><span className={on ? 'up' : 'faint'}>{on ? `${on} of ${keys.length} on` : 'All off'}</span></summary>{!lock && keys.length > 1 && <div className="perm perm-all"><span className="grow">Set everything in {title} to</span><div className="perm-pick"><Pick small label={`Set everything in ${title} to`} any="Choose" value="" options={ALL} onChange={(v) => v && set(Object.assign({ ...g }, ...keys.map((k) => bulkLevel(k, v, g))))} /></div></div>}{keys.map((k) => { const label = (MODULES as Record<string, string>)[k]!, at = g[k] ?? 0, C = choices(k), v = chosen(g, k); return <div key={k} className="perm"><Switch label={label} value={at > 0} disabled={lock} onChange={(on) => set({ ...g, ...setTo(k, on ? String(first(k)) : '0') })} />{at > 0 && C.length > 0 && (lock ? <span className="soft">{C.find((c) => c[0] === v)?.[1]}</span> : <div className="perm-pick"><Pick small label={`${label}: how much`} value={v} options={C} onChange={(x) => set({ ...g, ...setTo(k, x) })} /></div>)}</div> })}</details> })}</div>
 }
 const permissionsUrl = '/api/staff-permissions'
 function ExecutiveAssignment({ data, reload }: { data: any; reload: () => Promise<void> }) {
@@ -79,13 +86,54 @@ function StaffGrants({ person, reload }: { person: any; reload: () => Promise<vo
     </div>}
   </Card>
 }
+function JoiningAccess({ data, reload }: { data: any; reload: () => Promise<void> }) {
+  const [id, choose] = useState(''), [busy, act] = useAct()
+  const options = data.options.filter((p: any) => p.role !== 'admin' && p.id !== data.executiveId)
+  const p = options.find((v: any) => v.id === id)
+  const save = (change: object) => act(async () => {
+    await api('PUT', permissionsUrl + '/joining/' + id, { approve: p.approve, invite: p.invite, ...change })
+    await reload()
+  }, 'Account access updated')
+  return <Card title="Approvals and invitations" text="Admins and the Executive Admin have both. HR starts with both. You can change each person’s access here.">
+    <div className="stack">
+      <Pick label="Account access for" any="Choose an account" value={id} options={options.map((v: any) => [v.id, v.name + ' · ' + roleName(v.role) + ' · ' + v.email])} onChange={choose} />
+      {p && <div className="row wrap">
+        <Switch label="Accept team members" value={p.approve} disabled={busy} onChange={approve => void save({ approve })} />
+        <Switch label="Send invitations" value={p.invite} disabled={busy} onChange={invite => void save({ invite })} />
+      </div>}
+    </div>
+  </Card>
+}
+
+export function Joining() {
+  usePage('Requests & invites')
+  const access = get().session?.joining, [invite, show] = useState(false), [busy, act] = useAct()
+  const pending = useGet(access?.approve && !isAdmin() ? '/api/requests' : null, 30), team = useTeam()
+  return <div className="page"><Head title="Requests & invites" text="New team accounts start with team clock-in. Other permissions are assigned separately.">
+    {access?.invite && <Button kind="main" icon={UserPlus} onClick={() => show(true)}>Invite team member</Button>}
+  </Head>
+  {access?.approve && (isAdmin() ? <Requests team={team} /> : <Load of={pending}>{x => <div className="stack">
+    {!x.rows.length && <Card><Empty title="No pending requests" text="New account requests will appear here." /></Card>}
+    {x.rows.map((p: any) => <Card key={p.id} title={p.name} text={p.job_title} acts={
+      <Button kind="main" busy={busy} onClick={() => act(async () => {
+        await api('POST', '/api/requests/' + p.id, { approve: true })
+        stale('/api/team-directory', '/api/staff-permissions', '/api/r/staff')
+        await pending.reload()
+        await refresh()
+      }, 'Team member accepted')}>Accept team member</Button>}><span data-sensitive>{p.email}</span></Card>)}
+  </div>}</Load>)}
+  {invite && (isAdmin() ? <InviteBox onClose={() => show(false)} /> : <StaffInvite top={null} onClose={() => show(false)} />)}
+  </div>
+}
+
 export function StaffPermissions() {
   usePage('Staff permissions')
   const data = useGet(permissionsUrl), [id, select] = useState('')
-  return <div className="page"><Head title="Staff permissions" text="Choose which tabs each staff member can open and what they can do there." />
+  return <div className="page"><Head title="Staff permissions" text="Choose which tabs each staff member can open and what they can do there."><Button icon={UserPlus} onClick={() => go('/team/join')}>Requests &amp; invites</Button></Head>
     <Load of={data}>{x => {
       const person = x.rows.find((u: any) => u.id === id)
       return <div className="stack">
+        {isOwner() && <JoiningAccess data={x} reload={data.reload} />}
         {isOwner() && <ExecutiveAssignment data={x} reload={data.reload} />}
         <Card title="Team member" text="Only active staff below executive level appear here. Admin accounts are excluded.">
           <Pick label="Team member" any="Choose a team member" value={id} options={x.rows.map((u: any) => [u.id, [u.name, u.job_title].filter(Boolean).join(' · ')])} onChange={select} />
@@ -113,7 +161,7 @@ function Accept({ p, presets, owner, onClose, done }: { p: any; presets: any; ow
 function StaffInvite({ top, onClose }: { top: ReactNode; onClose: () => void }) {
   const [v, setV] = useState({ name: '', role: 'va', kind: 'Virtual assistant', job_title: '', department: '' }), [r, setR] = useState<any>(null), [busy, act] = useAct(), here = /^(localhost|127\.)/.test(location.hostname), msg = r ? `Hello${v.name ? ` ${v.name}` : ''}, please create your OMIRA DATA account and fill in your details here: ${r.link}` : ''
   if (r) return <Dialog title="The link is ready" text="It is for one person and works once, for 7 days. Make another one for the next person." onClose={onClose} foot={<><Button onClick={() => setR(null)}>Make another</Button><Button icon={MessageCircle} onClick={() => open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener')}>Send on WhatsApp</Button><Button kind="main" icon={Copy} onClick={() => copy(r.link, 'Link copied')}>Copy link</Button></>}><div className="stack"><input className="in" readOnly aria-label="Link" value={r.link} onFocus={(e) => e.target.select()} />{here && <Alert tone="warn">OMIRA DATA is only on this computer for now, so this link opens here and nowhere else. It works for everybody once the app is online.</Alert>}</div></Dialog>
-  return <Dialog title="Invite to the team" text="They open the link, choose a username and password, and fill in their own details. Their record on this page is made for you." onClose={onClose} foot={<><Button onClick={onClose}>Cancel</Button><Button kind="main" icon={Link2} busy={busy} onClick={() => act(async () => setR(await api('POST', '/api/invites/staff', { name: v.name.trim() || undefined, role: v.role, kind: v.kind, job_title: v.job_title.trim() || undefined, department: v.department || undefined })))}>Make the link</Button></>}><div className="stack">{top}<Text label="Their name (optional)" value={v.name} onChange={(name) => setV({ ...v, name })} /><Field label="Type">{(id) => <Pick id={id} value={v.kind} options={STAFF_KINDS} onChange={(kind) => setV({ ...v, kind, role: kind === 'Virtual assistant' ? 'va' : 'member' })} />}</Field><Field label="Role" help="They start with the team clock-in only. You turn on the rest from their profile after they join.">{(id) => <Pick id={id} value={v.role} options={roles(false)} onChange={(role) => setV({ ...v, role })} />}</Field><div className="grid2"><JobPick value={v.job_title ?? ''} onChange={(job_title) => setV({ ...v, job_title })} /><Field label="Department">{(id) => <Pick id={id} any="Not set" value={v.department} options={DEPARTMENTS} onChange={(department) => setV({ ...v, department })} />}</Field></div></div></Dialog>
+  return <Dialog title="Invite to the team" text="They open the link, choose a username and password, and fill in their own details. Their record on this page is made for you." onClose={onClose} foot={<><Button onClick={onClose}>Cancel</Button><Button kind="main" icon={Link2} busy={busy} onClick={() => act(async () => setR(await api('POST', '/api/invites/staff', { name: v.name.trim() || undefined, role: v.role, kind: v.kind, job_title: v.job_title.trim() || undefined, department: v.department || undefined })))}>Make the link</Button></>}><div className="stack">{top}<Text label="Their name (optional)" value={v.name} onChange={(name) => setV({ ...v, name })} /><Field label="Type">{(id) => <Pick id={id} value={v.kind} options={STAFF_KINDS} onChange={(kind) => setV({ ...v, kind, role: kind === 'Virtual assistant' ? 'va' : 'member' })} />}</Field><Field label="Role" help="They start with the team clock-in only. An authorized manager can add permissions after they join.">{(id) => <Pick id={id} value={v.role} options={roles(false).filter(([k]) => isAdmin() || ['member','va','setter'].includes(k))} onChange={(role) => setV({ ...v, role })} />}</Field><div className="grid2"><JobPick value={v.job_title ?? ''} onChange={(job_title) => setV({ ...v, job_title })} /><Field label="Department">{(id) => <Pick id={id} any="Not set" value={v.department} options={DEPARTMENTS} onChange={(department) => setV({ ...v, department })} />}</Field></div></div></Dialog>
 }
 /** A link for one email address: a person in the list who has no account yet, or somebody outside the Nigerian team. */
 function Invite({ owner, top, person, onClose }: { owner: boolean; top?: ReactNode; person?: any; onClose: () => void }) { const [v, setV] = useState({ name: person?.name ?? '', email: person?.email ?? '', role: person ? 'va' : 'member' }), [staff, setStaff] = useState<any>(person?.id ?? null), [r, setR] = useState<any>(null), [busy, act] = useAct(); if (r) return <LinkBox title="Invitation ready" text={`Send this link to ${v.name || v.email}. It works once, until ${when(r.expires)}.`} link={r.link} onClose={onClose} />; return <Dialog title={person ? `Invite ${person.name}` : 'Invite to the team'} text={person ? 'They get their own sign-in, joined to their record here.' : undefined} onClose={onClose} foot={<><Button onClick={onClose}>Cancel</Button><Button kind="main" busy={busy} disabled={!/.+@.+\..+/.test(v.email)} onClick={() => act(async () => setR(await api('POST', '/api/invites', { name: v.name || undefined, email: v.email.trim(), role: v.role, staffId: staff || undefined })))}>Make the invitation</Button></>}><div className="stack">{top}<Text label="Name" value={v.name} onChange={(name) => setV({ ...v, name })} /><Text label="Email" need type="email" value={v.email} onChange={(email) => setV({ ...v, email })} /><Field label="Role" help={v.role === 'admin' ? aboutRole('admin') : 'They start with nothing but the team clock-in, if they are on the Nigerian team. You turn on the rest after they join.'}>{(id) => <Pick id={id} value={v.role} options={roles(owner)} onChange={(role) => setV({ ...v, role })} />}</Field>{!person && <Field label="Their staff record" help="Needed for clocking in and seeing their own pay.">{(id) => <RefPick id={id} of="staff" value={staff} onChange={(x) => setStaff(x)} any="None" />}</Field>}</div></Dialog> }

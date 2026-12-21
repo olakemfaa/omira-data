@@ -1,0 +1,71 @@
+.personal-hero.hero { isolation:isolate; overflow-wrap:anywhere }
+.personal-hero.hero[data-art]::after { display:none }
+.personal-hero.hero[data-tint] .when, .personal-hero.hero .tenure { color:var(--personal) }
+.personal-hero.hero:is([data-tint],[data-light])::before {
+  content:''; position:absolute; inset:0; pointer-events:none;
+  background:radial-gradient(ellipse at 78% 46%,color-mix(in srgb,var(--personal) 21%,transparent),transparent 55%),
+    linear-gradient(24deg,var(--phase,transparent),transparent 60%);
+}
+.personal-hero[data-light=sunrise] { --phase:#773530 }
+.personal-hero[data-light=afternoon] { --phase:#624315 }
+.personal-hero[data-light=night] { --phase:#172953 }
+:root .personal-hero.hero[data-gold], :root[data-theme] .top .me-pill:has([data-gold]), .personal-moment[data-gold] {
+  background-color:#0d0d0e; color:#fff; box-shadow:inset 0 1px 0 #fff2, 0 0 0 1px #e7be7966, 0 15px 38px -24px #e7be7955;
+}
+.hero.personal-hero .personal-art, .personal-cover .personal-art {
+  color:var(--personal); position:absolute; inset:0 0 0 auto; width:55%; max-width:550px; height:100%; z-index:0;
+  mask-image:linear-gradient(90deg,transparent,#0006 38%,#000 64%); pointer-events:none
+}
+.hero.personal-hero[data-art] > :is(h1,p,blockquote,.quote) { max-width:min(70%,540px); text-shadow:0 2px 12px #000 }
+.hero.personal-hero[data-art] h1 { font-size:clamp(32px,3.4vw,54px); text-wrap:balance }
+.daily-line { margin:0; font-size:15px; line-height:1.5; border-left:2px solid var(--personal); padding-left:14px; color:#f3f3f4 }
+.personal-cover { position:relative; isolation:isolate; height:124px; overflow:hidden; border-radius:14px; background:radial-gradient(ellipse at 84% 50%,color-mix(in srgb,var(--personal) 25%,#050505),#080809) }
+.personal-cover .personal-art { width:100%; height:175%; top:-42% }
+.portrait { display:inline-grid; flex:none; padding:2px; border-radius:50%; background:var(--personal); place-items:center }
+.portrait .av { border-radius:50%; outline:2px solid #151519; outline-offset:-1px }
+.portrait[data-frame=Metallic] { background:linear-gradient(130deg,#fff,var(--personal) 24%,#524131 43%,#fff 64%,var(--personal)) }
+.portrait[data-frame=Gradient], .portrait[data-birthday] { background:conic-gradient(var(--personal),#977bea,#ff84ad,#ffda85,var(--personal)) }
+.portrait[data-frame=Glow], .portrait[data-birthday] { box-shadow:0 0 17px color-mix(in srgb,var(--personal) 60%,transparent) }
+.portrait[data-birthday] { padding:4px }
+.identity b { display:block; max-width:130px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+.me-pill .identity small { display:inline; white-space:nowrap }
+.me-pill .identity { line-height:1.25; text-align:left }
+.me-pill .identity svg { display:inline; vertical-align:-2px }
+.identity svg { vertical-align:middle; margin-right:5px }
+.identity[data-gold] :is(svg,small), .me-pill .identity[data-gold] { color:var(--personal) }
+.me-pill .identity b { color:inherit; line-height:1.2 }
+.personal-editor .personal-hero.hero { min-height:155px; border-radius:18px; padding:20px; flex:none; gap:8px }
+.personal-editor .personal-hero.hero h1 { font-size:26px; line-height:1.15 }
+.personal-editor .personal-hero.hero .when { font-size:10px }
+.personal-editor .personal-hero.hero p, .personal-editor .daily-line { font-size:14px }
+.personal-editor .row { align-items:end }
+.gold-switch { padding:14px 16px; background:#101010; border:1px solid #866c45; color:#f6d392; border-radius:16px }
+.gold-switch p { margin:8px 0 0; color:#e4dbcd; font-size:14px }
+.swatches { display:flex; flex-wrap:wrap; gap:14px; margin:12px 4px 8px }
+.swatches button { width:28px; height:28px; border:0; border-radius:50% }
+.swatches [aria-pressed=true] { outline:2px solid currentColor; outline-offset:3px }
+.personal-moment { pointer-events:none; position:fixed; left:50%; translate:-50% 0; top:85px; z-index:80; display:flex; align-items:center; gap:14px; background:#121214; border:1px solid var(--personal); color:#fff; border-radius:24px; padding:12px 18px; width:max-content; max-width:90vw; overflow-wrap:anywhere; animation:moment .5s ease-out both }
+.personal-moment svg { flex:none; color:var(--personal); animation:shine 1.5s ease-in-out 2 }
+.hero.personal-hero .ambience { color:var(--personal); position:absolute; inset:0; max-width:none; z-index:0; pointer-events:none; overflow:hidden }
+.ambience i { position:absolute; border-radius:100%; width:4px; height:4px; background:currentColor; animation:float-up 7s linear infinite; opacity:.4 }
+.ambience[data-effect=Stars] i { animation-name:shine; box-shadow:0 0 8px; width:2px; height:2px; background:white }
+.ambience[data-effect=Rain] i { width:1px; height:20px; animation-name:rain }
+.ambience[data-effect=Reflections] i { width:240px; height:240px; background:radial-gradient(closest-side,currentColor,transparent); animation:glint 8s ease-in-out infinite alternate }
+@keyframes float-up { 0%,100% {opacity:0} 50% { opacity:.7 } to { transform:translate(36px,-100px) } }
+@keyframes rain { from { transform:translate(45px,-330px) rotate(9deg) } to { transform:translate(-50px,330px) rotate(9deg) } }
+@keyframes shine { 50% { opacity:.15; transform:scale(.72) } }
+@keyframes glint { from { opacity:.04; transform:translate(-120px,-110px) } to { opacity:.22; transform:translate(80px,-144px) } }
+@keyframes moment { from { opacity:0; transform:translateY(-10px) scale(.97) } }
+:root[data-motion=Smooth] :is(.hero,.goal,.fig,.card,.personal-moment) { animation-duration:.32s; animation-timing-function:ease-out }
+:root[data-motion=Expressive] :is(.hero,.goal,.fig,.card,.personal-moment) { animation-duration:.75s; animation-timing-function:cubic-bezier(.2,.95,.28,1.22) }
+:root[data-motion=Minimal] *, :root[data-motion=Minimal] *::before, :root[data-motion=Minimal] *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important }
+@media (prefers-reduced-motion:reduce) {
+  :root[data-motion] :is(.personal-moment,.personal-moment svg,.ambience i,.hero,.fig,.goal,.card) { animation:none!important }
+}
+@media(max-width:700px) {
+  .hero.personal-hero[data-art] > :is(h1,p,blockquote) { max-width:85% }
+  .hero.personal-hero[data-art] h1 { font-size:27px }
+  .hero.personal-hero .personal-art { opacity:.53; width:64% }
+  .personal-editor .seg { flex-wrap:wrap }
+  .personal-editor .seg button { padding-inline:8px }
+}

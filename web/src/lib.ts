@@ -5,8 +5,9 @@ import { create } from 'zustand'
 import { applyChanges, look } from '../../shared/custom.ts'
 import type { ModuleKey, Role } from '../../shared/schema.ts'
 
-export type User = { id: string; name: string; email: string; username: string | null; role: Role; status: string; phone: string | null; avatar: string | null; mfa: boolean; grants: Record<ModuleKey, number>; badge: string | null; brainOff: ModuleKey[]; staffId: string | null; staff: any; timezone: string | null; prefs: any; /** What is still missing from their staff record. */ todo?: string[] }
-export type Session = { executiveId?: string | null; workspace?: import('../../shared/workspaces.ts').ProfileInfo; user: User | null; site: { company: string; setup: boolean; needsCode: boolean; requests: boolean }; csrf: string; pushKey: string; unread: number; requests: number; chat: number }
+import { savedMoment } from './personal-events.ts'
+export type User = { personalDates?: {birthday?:string;start_date?:string}; id: string; name: string; email: string; username: string | null; role: Role; status: string; phone: string | null; avatar: string | null; mfa: boolean; grants: Record<ModuleKey, number>; badge: string | null; brainOff: ModuleKey[]; staffId: string | null; staff: any; timezone: string | null; prefs: any; /** What is still missing from their staff record. */ todo?: string[] }
+export type Session = { joining?: { approve: boolean; invite: boolean }; executiveId?: string | null; workspace?: import('../../shared/workspaces.ts').ProfileInfo; user: User | null; site: { company: string; setup: boolean; needsCode: boolean; requests: boolean }; csrf: string; pushKey: string; unread: number; requests: number; chat: number }
 type Toast = { id: number; text: string; bad?: boolean; undo?: () => void }
 type App = { session: Session | null; failed: string; version: number; theme: 'light' | 'dark'; toasts: Toast[]; brain: boolean; search: boolean; menu: boolean; ctx: { resource?: string; id?: string; page?: string; title?: string } }
 export const useApp = create<App>(() => ({ session: null, failed: '', version: 0, theme: 'light', toasts: [], brain: false, search: false, menu: false, ctx: {} }))
@@ -35,7 +36,13 @@ const head = (): Record<string, string> => ({ ...profileHeaders(), 'x-csrf': get
 export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
   const form = body instanceof FormData; let r: Response
   try { r = await fetch(url, { method, headers: { ...profileHeaders(), ...(method !== 'GET' ? head() : {}), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}) }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) }) } catch { throw new ApiError('No connection. Check your internet and try again.', 'offline', 0) }
-  const j: any = await r.json().catch(() => ({})); if (r.ok) return j
+  const j: any = await r.json().catch(() => ({})); if (r.ok) {
+    const p = get().session?.user?.prefs?.personal
+    if (p && !isIcl() && method !== 'GET') {
+      try { savedMoment(p,method,url,body) } catch { /* Cosmetic feedback must never interrupt a save. */ }
+    }
+    return j
+  }
   const e = new ApiError(j.error?.message ?? 'Something went wrong. Try again.', j.error?.code ?? 'error', r.status); if (e.code === 'workspace_access' && isIcl()) switchProfile('omira')
   if (e.code === 'signed_out' && get().session?.user) void refresh(); throw e
 }
@@ -50,10 +57,17 @@ export async function refresh() {
 }
 // What was read last is shown at once while the newest is fetched, so moving around feels instant.
 const kept = new Map<string, any>(), watching = new Map<string, Set<() => void>>()
+const accessKey = (s: Session | null) => JSON.stringify([s?.user?.id, s?.user?.role, s?.user?.grants, s?.executiveId, s?.joining, s?.user?.staffId])
+let generation = 0
+useApp.subscribe((s, was) => {
+  if (s.session !== was.session && accessKey(s.session) !== accessKey(was.session)) { kept.clear(); generation++ }
+})
+export const canJoin = () => !!(get().session?.joining?.approve || get().session?.joining?.invite)
 /** Reads a page of data. Pass null to wait. */
 export function useGet<T = any>(url: string | null, every = 0) {
+  const access = useApp(s => accessKey(s.session))
   const [, draw] = useState(0), [error, setError] = useState<ApiError | null>(null), [busy, setBusy] = useState(false), last = useRef<string | null>(null)
-  const load = useCallback(async () => { if (!url) return; setBusy(true); try { kept.set(url, await api('GET', url)); if (kept.size > 120) kept.delete(kept.keys().next().value!); if (last.current === url) setError(null) } catch (e) { if (last.current === url) setError(e as ApiError) } finally { setBusy(false); draw((x) => x + 1) } }, [url])
+  const load = useCallback(async () => { if (!url) return; setBusy(true); try { const stamp = generation, value = await api('GET', url); if (stamp !== generation) return; kept.set(url, value); if (kept.size > 120) kept.delete(kept.keys().next().value!); if (last.current === url) setError(null) } catch (e) { if (last.current === url) setError(e as ApiError) } finally { setBusy(false); draw((x) => x + 1) } }, [url, access])
   useEffect(() => { last.current = url; if (!url) return; setError(null); void load(); const w = watching.get(url) ?? new Set(); w.add(load); watching.set(url, w); const t = every ? setInterval(() => { if (!document.hidden) void load() }, every * 1000) : 0; return () => { w.delete(load); if (t) clearInterval(t) } }, [url, load, every])
   const data = url ? (kept.get(url) as T | undefined) : undefined; return { data, error: data ? null : error, loading: !data && !error && !!url, busy, reload: load, put: (v: T) => { if (url) { kept.set(url, v); draw((x) => x + 1) } } }
 }

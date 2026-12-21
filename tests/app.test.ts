@@ -644,13 +644,18 @@ test('lead scraper: a website gives its email and owner in more ways', async () 
   assert.equal(flat('ATM JANITORIAL SERVICES Limited Liability Company'), flat('ATM Janitorial Services'))
 })
 
-test('team levels: executives see every salary and address, commanders see agents\' salaries, everybody sees contacts', async () => {
+test('team levels do not disclose coworkers’ salaries, addresses or contacts', async () => {
   const mk = async (n: string, tier: string | null, pay: number) => { const p = await person(n, n.split(' ')[0]!.toLowerCase() + '@lvl.test', 'member'), s = ok(await req(boss, 'POST', '/api/r/staff', { name: n, user_id: p.id, pay_usd: pay, email: n.split(' ')[0]!.toLowerCase() + '@lvl.test', phone: '08031234567', tier })).row; run('UPDATE staff SET address=? WHERE id=?', '12 Allen Avenue, Ikeja', s.id); return { p, s } }
   const ex = await mk('Ema Exec', 'Executive', 900), co = await mk('Cole Command', 'Commander', 600), ag = await mk('Ada Agent', 'Agent', 300)
-  const dir = async (m: Me) => Object.fromEntries(ok(await req(m, 'GET', '/api/team-directory')).rows.filter((r: any) => r.email?.endsWith('@lvl.test')).map((r: any) => [r.name, r]))
-  const e = await dir(ex.p); assert.deepEqual([e['Ada Agent'].pay_usd, e['Cole Command'].pay_usd, e['Ema Exec'].pay_usd, e['Ada Agent'].address], [300, 600, 900, '12 Allen Avenue, Ikeja'])
-  const c = await dir(co.p); assert.equal(c['Ada Agent'].pay_usd, 300); assert.equal(c['Ema Exec'].pay_usd, undefined); assert.equal(c['Cole Command'].pay_usd, 600); assert.equal(c['Ada Agent'].address, undefined); assert.equal(c['Ema Exec'].phone, '08031234567')
-  const a = await dir(ag.p); assert.equal(a['Cole Command'].pay_usd, undefined); assert.equal(a['Ada Agent'].pay_usd, 300); assert.equal(a['Ema Exec'].email, 'ema@lvl.test'); assert.equal(a['Ema Exec'].address, undefined); assert.equal(a['Ada Agent'].address, '12 Allen Avenue, Ikeja')
+  for (const viewer of [ex,co,ag]) {
+    const rows = ok(await req(viewer.p, 'GET', '/api/team-directory')).rows
+    for (const subject of [ex,co,ag]) {
+      const row = rows.find((r: any) => r.id === subject.s.id)
+      assert.equal(row.name, subject.s.name)
+      if (viewer === subject) { assert.equal(row.phone,'08031234567'); assert.equal(row.address,'12 Allen Avenue, Ikeja'); assert.ok(row.pay_usd) }
+      else for (const k of ['phone','email','address','pay_usd','pay_ngn','birthday','whatsapp']) assert.ok(!(k in row))
+    }
+  }
   ok(await req(boss, 'PATCH', `/api/r/staff/${ag.s.id}`, { pay_usd: 350, tier: 'Commander' })); assert.deepEqual([one('SELECT tier FROM staff WHERE id=?', ag.s.id)!.tier, one('SELECT pay_usd FROM staff WHERE id=?', ag.s.id)!.pay_usd], ['Commander', 350])
   for (const x of [ex, co, ag]) run('UPDATE staff SET deleted_at=? WHERE id=?', new Date().toISOString(), x.s.id)
 })
@@ -703,12 +708,12 @@ test('somebody who joins as an appointment setter is in the setter hub once acce
   const log = ok(await req(boss, 'GET', '/api/hub/log')); assert.ok(log.setters.some((x: any) => x.id === u.id))
 })
 
-test('everybody sees a team member\'s state; only executives and admins see the city or town', async () => {
+test('only the person and admins see a home state and city in the directory', async () => {
   const mk = async (name: string, tier: string) => { const p = await person(name, `${name.split(' ')[0].toLowerCase()}@town.test`, 'member'), s = ok(await req(boss, 'POST', '/api/r/staff', { name, user_id: p.id, tier })).row; run("UPDATE staff SET state='Lagos', city='Ikeja' WHERE id=?", s.id); return { p, s } }
   const ag = await mk('Agnes Agent', 'Agent'), ex = await mk('Ezra Exec', 'Executive'), other = await mk('Olu Other', 'Agent')
   const seen = async (who: any) => ok(await req(who, 'GET', '/api/team-directory')).rows.find((r: any) => r.id === other.s.id)
-  let r = await seen(ag.p); assert.equal(r.state, 'Lagos'); assert.equal(r.city, undefined)
-  r = await seen(ex.p); assert.deepEqual([r.state, r.city], ['Lagos', 'Ikeja'])
+  let r = await seen(ag.p); assert.equal(r.state, undefined); assert.equal(r.city, undefined)
+  r = await seen(ex.p); assert.deepEqual([r.state, r.city], [undefined, undefined])
   r = await seen(boss); assert.deepEqual([r.state, r.city], ['Lagos', 'Ikeja'])
   r = await seen(other.p); assert.deepEqual([r.state, r.city], ['Lagos', 'Ikeja'])
   for (const x of [ag, ex, other]) run('UPDATE staff SET deleted_at=? WHERE id=?', new Date().toISOString(), x.s.id)

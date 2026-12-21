@@ -12,7 +12,7 @@ const { createUser, openSession } = await import('../server/auth.ts')
 const { executiveId } = await import('../server/leadership.ts')
 const app = await build()
 after(async () => { await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) })
-function person(role: 'owner'|'admin'|'executive'|'member', tier: string, email = uuid() + '@example.test') {
+function person(role: 'owner'|'admin'|'executive'|'member'|'hr', tier: string, email = uuid() + '@example.test') {
   const id = createUser({ name: 'Same name', role, hash: 'unused', email })
   insert('staff', { id: uuid(), user_id: id, name: 'Same name', tier, created_at: now(), updated_at: now() })
   return { id, ...openSession(id) }
@@ -21,7 +21,7 @@ const owner = person('owner', 'Executive'), admin = person('admin', 'Agent'), se
 const executive = person('member', 'Executive', 'executive@example.test'), peer = person('executive', 'Commander')
 const junior = person('member', 'Agent'), manager = person('member', 'Commander')
 const path = '/api/staff-permissions'
-async function req(me: typeof owner, method: 'GET'|'PUT'|'PATCH', url: string, payload?: any, status = 200) {
+async function req(me: typeof owner, method: 'GET'|'PUT'|'PATCH'|'POST', url: string, payload?: any, status = 200) {
   const res = await app.inject({ method, url, payload, headers: { host: '127.0.0.1:4780', cookie: 'omira_session=' + me.token, 'x-csrf': me.csrf } })
   assert.equal(res.statusCode, status, url + ' ' + res.body.slice(0, 200))
   return res.json()
@@ -54,4 +54,65 @@ test('Executive Admin is assigned by the owner by account ID, with immediate own
   await req(owner, 'PUT', path + '/executive', { id: null })
   assert.equal(executiveId(), null)
   await change(junior.id, 403)
+})
+
+test('new member approvals and invitations stay separate from account administration', async () => {
+  const hr = person('hr','Commander'), route = path + '/joining/' + hr.id
+  await req(owner,'PUT',path + '/executive',{id: executive.id})
+  for (const who of [executive, hr]) {
+    const id = uuid()
+    insert('account_requests',{id, email:id+'@example.test',name:'Test Member',phone:'1234567890',address:'Private address',created_at:now(),status:'pending',password_hash:'unused'})
+    const rows = (await req(who,'GET','/api/requests')).rows
+    assert.ok(rows.find((x:any) => x.id === id && !x.address && !x.phone && !x.password_hash))
+    for (const extra of [{role:'admin'}, {role:'hr'}, {grants:{team:4}}, {staffId:'other'}, {staff:{badge:'HR'}}])
+      await req(who,'POST','/api/requests/'+id,{approve:true,...extra},403)
+    const made = await req(who,'POST','/api/requests/'+id,{approve:true})
+    assert.equal(one('SELECT role FROM users WHERE id=?',made.userId).role,'member')
+    await req(who,'GET','/api/team',undefined,403)
+    await req(who,'POST','/api/invites/staff',{kind:'Virtual assistant',role:'executive'},403)
+    assert.ok((await req(who,'POST','/api/invites/staff',{kind:'Virtual assistant',role:'member'})).link)
+    await req(who,'PUT',route,{approve:true,invite:true},403)
+  }
+  await req(owner,'PUT',route,{approve:false,invite:true})
+  await req(hr,'GET','/api/requests',undefined,403)
+  await req(hr,'POST','/api/invites/staff',{kind:'Virtual assistant',role:'member'})
+  await req(owner,'PUT',route,{approve:true,invite:false})
+  await req(hr,'GET','/api/requests')
+  await req(hr,'POST','/api/invites/staff',{kind:'Virtual assistant',role:'member'},403)
+  await req(owner,'PUT',path+'/executive',{id:null})
+  await req(executive,'GET','/api/requests',undefined,403)
+})
+
+test('private preferences persist, use safe defaults and respect executive revocation', async () => {
+  await req(owner,'PUT',path+'/executive',{id:executive.id})
+  for (const who of [owner,executive,senior,junior]) {
+    await req(who,'PATCH','/api/me',{prefs:{welcomed:true}})
+    await req(who,'PATCH','/api/me',{prefs:{personal:{executive:true,name:who.id.slice(0,6),motto:'Only for '+who.id,ambient:'bad',birthday:true,birthdayDate:'02-31',motion:'Expressive',messages:'Glass'}}})
+    const p = (await req(who,'GET','/api/session')).user.prefs
+    assert.equal(p.welcomed,true)
+    assert.equal(p.personal.executive,who===owner||who===executive)
+    assert.equal(p.personal.motto,'Only for '+who.id)
+    assert.equal(p.personal.birthdayDate,'')
+    assert.equal(p.personal.motion,'Expressive')
+    assert.equal(p.personal.messages,'Glass')
+    assert.equal(p.personal.ambient,'Off')
+  }
+  assert.ok(!JSON.stringify(await req(owner,'GET','/api/team')).includes('Only for'))
+  await req(owner,'PUT',path+'/executive',{id:null})
+  assert.equal((await req(executive,'GET','/api/session')).user.prefs.personal.executive,false)
+})
+
+test('both read levels show public photos and keep staff data scoped to self', async () => {
+  const id = one('SELECT id FROM staff WHERE user_id=?', senior.id).id
+  update('staff',id,{address:'Secret lane',phone:'1111111111',pay_ngn:72811,emergency_name:'Private contact',photo:'demo-photo'})
+  for (const staff of [1,2]) {
+    update('users',junior.id,{grants:{staff,teamclock:0}})
+    const row = (await req(junior,'GET','/api/team-directory')).rows.find((p:any) => p.id===id)
+    assert.equal(row.photo,'demo-photo')
+    assert.deepEqual(Object.keys(row).sort(),['badge','department','id','job_title','name','photo','status','tier','user_id'])
+    await req(junior,'GET','/api/r/staff/'+id,undefined,404)
+    await req(junior,'GET','/api/staff/'+id+'/papers',undefined,404)
+    assert.equal((await req(junior,'GET','/api/r/staff?q=Secret')).total,0)
+    assert.equal((await req(junior,'GET','/api/r/staff')).total,1)
+  }
 })

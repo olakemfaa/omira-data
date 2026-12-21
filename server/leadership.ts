@@ -29,10 +29,23 @@ const lower = (a: Actor) => {
   return staff().filter(u => u.id !== a.userId && u.id !== executive)
 }
 
+type Joining = { approve: boolean; invite: boolean }
+export function joining(id: string, role: string): Joining {
+  if (role === 'owner' || role === 'admin' || id === executiveId()) return { approve: true, invite: true }
+  return setting<Joining>('joining_' + id, { approve: role === 'hr', invite: role === 'hr' })
+}
 export function leadershipRoutes(route: Route) {
+  route('PUT', '/api/staff-permissions/joining/:id', { owner: true, about: 'Changed account approval and invitation access', kind: 'admin',
+    body: z.object({ approve: z.boolean(), invite: z.boolean() }).strict() }, (_, q) => {
+    const user = one("SELECT id, name FROM users WHERE status='active' AND role NOT IN ('owner','admin') AND id=?", q.params.id)
+    if (!user || user.id === executiveId()) throw denied()
+    saveSetting('joining_' + user.id, q.body)
+    q.note({ target: user.name, detail: q.body })
+    return { ok: true }
+  })
   route('GET', '/api/staff-permissions', {}, a => ({
     rows: lower(a).map(u => ({ ...u, grants: visible(u) })),
-    ...(a.role === 'owner' ? { executiveId: executiveId(), options: all("SELECT id, name, email FROM users WHERE status='active' AND role<>'owner' ORDER BY name") } : {})
+    ...(a.role === 'owner' ? { executiveId: executiveId(), options: all("SELECT id, name, email, role FROM users WHERE status='active' AND role<>'owner' ORDER BY name").map(u => ({ ...u, ...joining(u.id, u.role) })) } : {})
   }))
   route('PUT', '/api/staff-permissions/executive', { owner: true, about: 'Changed the executive admin', kind: 'admin',
     body: z.object({ id: z.string().min(1).nullable() }).strict() }, (_a, q) => {

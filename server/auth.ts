@@ -19,7 +19,12 @@ export function grantsFor(u: { role: Role; grants?: string | null; id?: string }
 export const startsWith = (u: { role: Role; id?: string }): Record<ModuleKey, Level> => (u.role === 'admin' ? { ...GRANTS.admin } : ({ ...NOTHING, teamclock: u.id && staffOf(u.id) ? 1 : 0 } as Record<ModuleKey, Level>))
 export const staffOf = (userId: string) => one('SELECT id FROM staff WHERE user_id=? AND deleted_at IS NULL', userId)?.id ?? null
 export function asActor(u: any, ip = ''): Actor { return { userId: u.id, role: u.role, name: u.name, email: u.email, grants: grantsFor(u), brainOff: json(u.brain_off, []), staffId: staffOf(u.id), sessionId: '', csrf: '', ip, timezone: u.timezone ?? '' } }
-export const level = (a: Actor, m: ModuleKey): Level => a.grants[m] ?? 0
+export const level = (a: Actor, m: ModuleKey): Level => {
+  // Read-only team access opens the public directory. Every private staff query
+  // (including maps, reports, exports and search) remains scoped to self.
+  const grant = a.grants[m] ?? 0
+  return m === 'staff' && grant === 2 && !isAdmin(a) ? 1 : grant
+}
 /** Their own records, to look at but not change. */
 export const viewOnly = (a: Actor, m: string) => (a.grants as any)[`view:${m}`] === 1 && a.grants[m as ModuleKey] === 1
 export function need(a: Actor, m: ModuleKey, l: Level) { if (level(a, m) < l) throw denied(`Your account cannot do that in ${MODULES[m]}. Ask an admin.`) }
