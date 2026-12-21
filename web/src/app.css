@@ -71,6 +71,18 @@ main { overflow-y: auto; min-width: 0; overscroll-behavior: contain } .page { ma
 .rail-link.moving { cursor: grab; background: var(--rail-on); margin-bottom: 3px } .rail-link.moving > span { flex: 1 } .rail-link.moving button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; color: #fff } .rail-link.moving button:hover:not(:disabled) { background: #444 } .rail-link.moving button:disabled { opacity: .25 }
 .dock { position: fixed; right: 20px; bottom: 44px; z-index: 40 } .dock.open { bottom: 20px } @media (max-width: 760px) { .dock, .dock.open { right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)) } .zoom-box { right: 12px; width: calc(100vw - 24px) } .dock .card { width: calc(100vw - 24px) } } .dock .card { width: 350px; max-width: calc(100vw - 24px); max-height: min(560px, calc(100vh - 90px)); overflow-y: auto; box-shadow: var(--pop) } .dock.with-zoom .card { max-height: 300px } .dock-pill { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px; border-radius: 21px; background: var(--rail); color: #fff; font-weight: 600; box-shadow: var(--pop) } .dock-pill.live { background: var(--brand); color: var(--on-brand) } .dock-time { font: 700 26px var(--head); font-variant-numeric: tabular-nums } .dock-notes { max-height: 110px; overflow-y: auto } .dock-list { max-height: 280px; overflow-y: auto } .dock-list li { align-items: flex-start }
 .zoom-box { position: fixed; right: 20px; top: 70px; z-index: 41; width: 350px; height: min(600px, calc(100vh - 400px)) } .zoom-box iframe { width: 100%; height: 100%; border: 1px solid var(--line); border-radius: var(--r3); background: var(--surface); box-shadow: var(--pop) } .zoom-box.away { left: -2000px; right: auto }
+.dial-pace { gap: 10px 20px }
+.dial-pace .check { margin: 0 }
+.dial-delays { min-width: 0; max-width: 100%; border: 0; padding: 0; margin: 0; display: flex }
+.dial-continue { position: sticky; top: 0; z-index: 3; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: var(--shadow); gap: 10px }
+.dial-continue small { display: block; margin-top: 3px }
+.dial-result-anchor { scroll-margin: 80px 0 220px }
+@media (max-width: 540px) {
+  .dial-pace .seg button { padding-inline: 7px; font-size: 13px }
+  .dial-continue .btn { width: 100% }
+  .dial-continue .grow { flex-basis: 100% }
+  .dial-result-anchor { scroll-margin: 60px 0 330px }
+}
 .manual-dial { display: grid; grid-template-columns: minmax(310px, 400px) minmax(280px, 1fr); gap: 20px; align-items: start; max-width: 950px }
 .manual-number { position: relative }
 .manual-number input { padding-right: 56px; height: 54px; font: 600 21px var(--head); font-variant-numeric: tabular-nums }
@@ -89,6 +101,14 @@ main { overflow-y: auto; min-width: 0; overscroll-behavior: contain } .page { ma
 .rc-phone { width: min(350px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); overflow: auto; border-radius: var(--r3); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--pop) }
 .rc-phone header { padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line) }
 .rc-phone small { display: block; color: var(--soft); font-size: 12px }
+.omira-lines { padding: 16px }
+.card > .omira-line { margin-top: 12px }
+.omira-line .btn { min-height: 40px; padding-inline: 12px }
+.omira-line .tone-pad { max-width: 320px }
+.omira-line .manual-keys { margin-top: 8px }
+.omira-line .manual-keys .btn { min-height: 44px }
+.omira-line .btn.on { background: var(--picked); color: var(--brand-text) }
+.rc-phone iframe[hidden] { display: none }
 .rc-phone iframe { display: block; width: 100%; height: clamp(500px, calc(100dvh - 130px), 580px); border: 0 }
 @media (max-width: 760px) {
   .rc-phone { max-height: calc(100dvh - 120px - env(safe-area-inset-bottom)) }

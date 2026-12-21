@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
+import { Settings } from 'luxon'
 
 const dir = mkdtempSync(join(tmpdir(), 'omira-browser-phone-'))
 Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', PUBLIC_URL: '', SETUP_CODE: '', LOG_LEVEL: 'error' })
@@ -115,12 +116,16 @@ try {
   await page.locator('.rc-phone small', { hasText: 'Ready' }).waitFor()
   await page.getByLabel('Minimize RingCentral').click()
   await button.click()
-  await frame.waitForFunction(() => (window as any).messages.length === 1)
+  await frame.waitForFunction(() => (window as any).messages.length === 1, undefined, { polling: 50 })
   assert.deepEqual(await frame.evaluate(() => (window as any).messages[0]), { type: 'rc-adapter-new-call', phoneNumber: call.to, toCall: true })
   await emit('rc-call-init-notify', { call })
   await page.getByLabel('Minimize RingCentral').click()
   await emit('rc-call-ring-notify', { call: incoming })
-  await phone.waitFor()
+  await page.getByRole('button', { name: 'Answer', exact: true }).waitFor()
+  assert.equal(await phone.isVisible(), false)
+  await page.getByRole('button', { name: 'Answer', exact: true }).click()
+  await frame.waitForFunction(() => (window as any).messages.at(-1)?.callAction === 'answer', undefined, { polling: 50 })
+  assert.equal(await frame.evaluate(() => (window as any).messages.at(-1).callId), incoming.id)
   await emit('rc-call-start-notify', { call: incoming })
   await emit('rc-call-end-notify', { call: incoming })
   await page.evaluate(data => window.postMessage(data, '*'), { type: 'rc-call-end-notify', call })
@@ -170,8 +175,8 @@ try {
   const launch = await openPhone.boundingBox(), callButton = await manualCall.boundingBox(), floating = await page.locator('.dock-pill').boundingBox()
   assert.ok(launch && callButton && floating && Math.max(launch.y + launch.height, callButton.y + callButton.height) <= floating.y)
   await manualCall.click()
-  await frame.waitForFunction(() => (window as any).messages.length === 2)
-  assert.equal(await frame.evaluate(() => (window as any).messages[1].phoneNumber), '+12015550112')
+  await frame.waitForFunction(() => (window as any).messages.length === 3, undefined, { polling: 50 })
+  assert.equal(await frame.evaluate(() => (window as any).messages[2].phoneNumber), '+12015550112')
   const second = { ...call, id: 'manual', to: '+12015550112' }
   await emit('rc-call-init-notify', { call: second })
   const missed = page.waitForResponse(r => r.url().endsWith('/missed'))
@@ -179,7 +184,16 @@ try {
   assert.equal((await missed).status(), 200)
   assert.equal(one('SELECT outcome FROM calls WHERE id<>?', saved.id).outcome, 'No answer')
   await page.setViewportSize({ width: 1360, height: 860 })
-  insert('dial_sessions', { id: uuid(), user_id: owner, lead_id: lead, state: 'ready', started_at: now(), state_at: now() })
+  // Keep the campaign inside calling hours even when this test runs on weekends.
+  Settings.now = () => Date.parse('2026-12-21T15:00:00Z')
+  const sheet = uuid(), campaignId = uuid()
+  insert('sheets', { id: sheet, name: 'Test list' })
+  insert('campaigns', { id: campaignId, name: 'Test campaign', sheet_id: sheet, status: 'Running', from_hour: '00:00', to_hour: '24:00' })
+  for (let i = 0; i < 9; i++) {
+    const number = '201555013' + i
+    insert('leads', { id: uuid(), sheet_id: sheet, business_name: 'Sample lead ' + i, state: 'NJ', phone: number, phone_norm: number, stage: 'New', attempts: 0, row_no: i })
+  }
+  insert('dial_sessions', { id: uuid(), campaign_id: campaignId, user_id: owner, lead_id: lead, state: 'ready', started_at: now(), state_at: now() })
   await page.goto(url + '/sales/dialer')
   await phone.waitFor({ state: 'attached' })
   const campaign = (await (await phone.elementHandle())!.contentFrame())!
@@ -189,11 +203,142 @@ try {
     parent.postMessage({ type: 'rc-dialer-status-notify', ready: true }, '*')
   })
   await page.getByRole('button', { name: 'Call now' }).click()
-  await campaign.waitForFunction(() => (window as any).messages.length === 1)
-  await phone.waitFor()
+  await campaign.waitForFunction(() => (window as any).messages.length === 1, undefined, { polling: 60 })
+  assert.equal(await phone.isVisible(), false)
+  const btn = (name: string) => page.getByRole('button', { name, exact: true })
+  const enable = page.getByRole('checkbox', { name: 'Auto-dial next lead' })
+  const send = (type: string, fields: any) => campaign.evaluate(data => parent.postMessage(data, '*'), { type, ...fields })
+  const outbound = async (i: number) => {
+    await campaign.waitForFunction(n => (window as any).messages.filter((m: any) => m.type === 'rc-adapter-new-call').length === n, i + 1, { timeout: 8000, polling: 60 }).catch(async err => {
+      console.log('Missing dial', i, current().state, await campaign.evaluate(() => (window as any).messages), await page.locator('.toasts').allTextContents(), errors)
+      throw err
+    })
+    const to = await campaign.evaluate(() => (window as any).messages.at(-1).phoneNumber)
+    const c = { id: 'demo-' + i, to, direction: 'Outbound' }
+    await send('rc-call-init-notify', { call: c })
+    await send('rc-call-start-notify', { call: c })
+    await btn('End call').waitFor()
+    return c
+  }
+  const current = () => one('SELECT * FROM dial_sessions WHERE campaign_id=?', campaignId)
+  const voice = page.getByRole('button', { name: /^Voicemail/ })
+  const checkVisible = async (name: string) => {
+    const b = await btn(name).boundingBox()
+    assert.ok(b && b.y >= 0 && b.y + b.height < page.viewportSize()!.height - 75, name + ' ' + JSON.stringify(b))
+  }
+  page.on('response', async r => { if (r.url().includes('/api/dialer/') && !r.ok()) console.log(r.url(), r.status(), (await r.text()).slice(0, 160)) })
+  const timings: number[] = []
+  const options = ['3 seconds', '2 seconds', '1 second', 'Instant']
+  assert.equal(await btn(options[0]!).getAttribute('aria-pressed'), 'true')
+  let active = await outbound(0)
+  await enable.check()
+  await btn('Keypad').click()
+  const keys = page.getByRole('group', { name: 'In-call keypad' })
+  await keys.waitFor()
+  if (process.env.PHONE_PREVIEWS) await page.screenshot({ path: join(process.env.PHONE_PREVIEWS, 'menu-tones.png') })
+  for (const key of '123456789*0#') await keys.getByRole('button', { name: key, exact: true }).click()
+  await page.keyboard.press('1')
+  const tones = await campaign.evaluate(() => (window as any).messages.filter((m: any) => m.callAction === 'dtmf'))
+  assert.equal(tones.map((m: any) => m.options.dtmf).join(''), '123456789*0#1')
+  assert.ok(tones.every((m: any) => m.callId === active.id))
+  for (const [label, action, event] of [
+    ['Mute', 'mute', 'rc-call-mute-notify'], ['Unmute', 'unmute', 'rc-call-mute-notify'],
+    ['Hold', 'hold', 'rc-call-hold-notify'], ['Resume', 'unhold', 'rc-call-resume-notify']
+  ] as const) {
+    await btn(label).click()
+    await campaign.waitForFunction(a => (window as any).messages.at(-1).callAction === a, action, { polling: 50 })
+    await send(event, { call: { ...active, isOnMute: action === 'mute' } })
+    if (action === 'hold') {
+      await btn('Resume').waitFor()
+      assert.ok(await keys.getByRole('button', { name: '1', exact: true }).isDisabled())
+    }
+  }
+  await btn('Keypad').click()
+  console.log('In-app answer, DTMF keypad, keyboard, mute and hold passed.')
+  for (const [i, label] of options.entries()) {
+    const delay = 3 - i
+    if (i) {
+      await btn(label).click()
+      await page.locator('.dial-delays:not([disabled])').waitFor()
+      assert.equal(JSON.parse(one('SELECT prefs FROM users WHERE id=?', owner).prefs).dialDelay, delay)
+    }
+    const callId = current().call_id
+    if (i === 1) {
+      await send('rc-call-end-notify', { call: active })
+      await btn('Save and continue').waitFor()
+      await page.waitForTimeout(350)
+      await checkVisible('Save and continue')
+      if (process.env.PHONE_PREVIEWS) await page.screenshot({ path: join(process.env.PHONE_PREVIEWS, 'wrap.png') })
+      await btn('Save and continue').click()
+      assert.equal(current().state, 'wrapping')
+      await voice.click()
+    } else {
+      await voice.click()
+      if (i === 0 && process.env.PHONE_PREVIEWS) await page.screenshot({ path: join(process.env.PHONE_PREVIEWS, 'voicemail.png') })
+      await btn('End call and continue').click()
+      await campaign.waitForFunction(() => (window as any).messages.at(-1).callAction === 'hangup', undefined, { polling: 60 })
+      assert.deepEqual(await campaign.evaluate(() => (window as any).messages.at(-1)), { type: 'rc-adapter-control-call', callAction: 'hangup', callId: active.id })
+      await send('rc-call-end-notify', { call: incoming })
+      await page.waitForTimeout(150)
+      assert.equal(current().state, 'talking')
+      assert.equal(current().call_id, callId)
+    }
+    const done = page.waitForResponse(r => r.url().endsWith('/dialer/wrap'))
+    const dialSent = page.waitForRequest(r => r.url().endsWith('/dialer/dial'), { timeout: 8500 }).then(() => Date.now())
+    if (i === 1) await btn('Save and continue').click()
+    else {
+      if (!delay) await send('rc-dialer-status-notify', { ready: false })
+      await send('rc-call-end-notify', { call: active })
+      await send('rc-call-end-notify', { call: active })
+    }
+    assert.equal((await done).status(), 200)
+    const start = Date.now()
+    assert.equal(one('SELECT outcome FROM calls WHERE id=?', callId).outcome, 'Voicemail')
+    if (!delay) {
+      await page.waitForTimeout(250)
+      assert.equal(current().state, 'ready')
+      await send('rc-dialer-status-notify', { ready: true })
+    }
+    const elapsed = (await dialSent) - start
+    timings.push(elapsed)
+    assert.ok(elapsed >= delay * 1000 - 120 && elapsed < delay * 1000 + 1500, label + ': ' + elapsed)
+    active = await outbound(i + 1)
+    assert.equal(await phone.isVisible(), false)
+    assert.equal(await page.getByText('Calls to finish', { exact: true }).isVisible(), false)
+  }
+  console.log('Delays in ms (Instant includes a simulated 250ms phone reset)', timings)
+  await btn('3 seconds').click()
+  await page.locator('.dial-delays:not([disabled])').waitFor()
+  await send('rc-call-end-notify', { call: active })
   await page.setViewportSize({ width: 390, height: 844 })
-  const box = (await phone.boundingBox())!
-  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844)
+  await btn('Save and continue').waitFor()
+  await page.waitForTimeout(350)
+  await checkVisible('Save and continue')
+  if (process.env.PHONE_PREVIEWS) await page.screenshot({ path: join(process.env.PHONE_PREVIEWS, 'wrap-mobile.png') })
+  await voice.click()
+  await btn('Save and continue').click()
+  await btn('Wait').click()
+  await page.waitForTimeout(3250)
+  assert.equal(current().state, 'ready')
+  assert.equal(count('SELECT count(*) FROM calls WHERE campaign_id=?', campaignId), 5)
+  await page.setViewportSize({ width: 1360, height: 860 })
+  await enable.uncheck()
+  await enable.check()
+  await btn('Wait').waitFor()
+  await btn('Pause').click()
+  await btn('Keep calling').waitFor()
+  assert.equal(current().state, 'paused')
+  await btn('Keep calling').click()
+  await btn('Wait').waitFor()
+  await page.reload()
+  await btn('Call now').waitFor()
+  await btn('Instant').click()
+  await page.locator('.dial-delays:not([disabled])').waitFor()
+  await page.reload()
+  await btn('Instant').waitFor()
+  assert.equal(await btn('Instant').getAttribute('aria-pressed'), 'true')
+  assert.equal(current().state, 'ready')
+  assert.equal(count('SELECT count(*) FROM calls WHERE campaign_id=?', campaignId), 5)
   assert.deepEqual(errors, [])
   console.log('Phone pilot, readiness, authenticated messages, call matching, navigation, manual dial, campaign and mobile passed.')
 } finally { await browser.close(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) }
