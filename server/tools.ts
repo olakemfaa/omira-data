@@ -1,3 +1,7 @@
+import { Worker } from 'node:worker_threads'
+import { phoneFor } from './phone.ts'
+import { rcReady } from './ringcentral.ts'
+import { createHash } from 'node:crypto'
 // The dashboard, clocking in, the map, chat, search, money helpers and settings.
 import { quoteFor } from './quotes.ts'
 import { existsSync, statfsSync, statSync } from 'node:fs'
@@ -30,6 +34,14 @@ export function shiftsOn(day: string, staffId?: string) {
   } return out
 }
 const openClock = (staffId: string | null) => (staffId ? one('SELECT k.*, c.name client FROM clock k LEFT JOIN clients c ON c.id=k.client_id WHERE k.staff_id=? AND COALESCE(k.calling,0)=0 AND k.ended_at IS NULL ORDER BY k.started_at DESC LIMIT 1', staffId) ?? null : null)
+function activityScope(a: Actor, sheet: boolean, date: string, days: number) {
+  const scoped = scope(a, byKey.leads!, 't', level(a, sheet?'sheets':'leads'))
+  const start = DateTime.fromISO(date,{zone:zone()}).startOf('day')
+  if(!start.isValid) throw new AppError(422,'day','Choose a valid date.')
+  const col = sheet?'t.created_at':'t.lead_at'
+  return {col,sql:`FROM leads t WHERE ${scoped.sql} AND t.deleted_at IS NULL AND ${sheet?'t.sheet_id IS NOT NULL AND ':''}${col}>=? AND ${col}<?`,
+    args:[...scoped.p,start.toUTC().toISO(),start.plus({days}).toUTC().toISO()]}
+}
 export function dashboard(a: Actor) {
   const d = today(), t = now(), L = (m: any, l: number) => level(a, m) >= l, out: any = { day: d, zone: zone(), name: a.name, role: a.role, note: setting('announcement', '') }, att: any[] = [], flag = (tone: string, text: string, link: string, n?: number) => att.push({ tone, text, link, n })
   out.tasks = { rows: shape(a, byKey.tasks!, all("SELECT * FROM tasks WHERE assignee_id=? AND status<>'Done' AND deleted_at IS NULL ORDER BY due_on IS NULL, due_on, CASE priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END LIMIT 12", a.userId)), late: count("SELECT COUNT(*) n FROM tasks WHERE assignee_id=? AND status<>'Done' AND deleted_at IS NULL AND due_on<?", a.userId, d), doneWeek: count("SELECT COUNT(*) n FROM tasks WHERE assignee_id=? AND status='Done' AND deleted_at IS NULL AND updated_at>=?", a.userId, period('week').from) }; if (out.tasks.late) flag('bad', 'of your tasks are late', '/r/tasks', out.tasks.late)
@@ -49,9 +61,15 @@ export function dashboard(a: Actor) {
   // The last 14 days, one number a day: what the activity chart on the dashboard draws.
   { const days = [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => local().minus({ days: i }).toISODate()!), act: any = { days }, by = (rows: any[]) => { const m = new Map(rows.map((r: any) => [r.d, Number(r.n)])); return days.map((x) => m.get(x) ?? 0) }
     if (L('candidates', 2)) act.applicants = by(all("SELECT substr(created_at,1,10) d, COUNT(*) n FROM applicants WHERE deleted_at IS NULL AND created_at>=? GROUP BY d", days[0]))
-    if (L('leads', 1)) { const s = scope(a, byKey.leads!); act.leads = by(all(`SELECT substr(t.created_at,1,10) d, COUNT(*) n FROM leads t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.created_at>=? GROUP BY d`, ...s.p, days[0])) }
+    const series = (sheet:boolean) => days.map(date=>{
+      const {sql,args} = activityScope(a,sheet,date,1)
+      return count('SELECT COUNT(*) n '+sql,...args)
+    })
+    act.zone=zone()
+    if(L('leads',1)) act.leads=series(false)
+    if(L('sheets',1)) act.businesses=series(true)
     if (L('tasks', 1)) act.done = by(all("SELECT substr(updated_at,1,10) d, COUNT(*) n FROM tasks WHERE assignee_id=? AND status='Done' AND deleted_at IS NULL AND updated_at>=? GROUP BY d", a.userId, days[0]))
-    if (act.applicants || act.leads) out.activity = act }
+    if (act.applicants || act.leads || act.businesses) out.activity = act }
   if (L('client_payments', 2)) { const m = month(), r = one("SELECT COALESCE(SUM(expected),0) e, COALESCE(SUM(actual),0) c, COUNT(*) n, SUM(status='Paid') p FROM client_payments WHERE month=? AND deleted_at IS NULL", m)!; out.payments = { month: m, expected: r.e, collected: r.c, lines: r.n, paid: r.p ?? 0 }; const late = count("SELECT COUNT(*) n FROM client_payments WHERE status='Late' AND deleted_at IS NULL"); if (late) flag('bad', late === 1 ? 'client payment is late' : 'client payments are late', '/money/clients', late) }
   if (L('reports', 2)) { const sent = new Set(all('SELECT user_id FROM daily_reports WHERE report_date=? AND deleted_at IS NULL', d).map((r) => r.user_id)), ppl = all("SELECT * FROM users WHERE status='active' AND role NOT IN ('owner')").filter((p) => grantsFor(p as any).reports >= 1); out.reports = { sent: ppl.filter((p) => sent.has(p.id)).length, total: ppl.length, missing: ppl.filter((p) => !sent.has(p.id)).map((p) => p.name) } }
   if (isAdmin(a)) { const r = count("SELECT COUNT(*) n FROM account_requests WHERE status='pending'"); if (r) flag('brand', r === 1 ? 'person asked for an account' : 'people asked for an account', '/r/staff?tab=requests', r); out.online = all('SELECT u.id, u.name, w.page, w.at, w.state FROM watch_now w JOIN users u ON u.id=w.user_id WHERE w.at>? ORDER BY u.name', ONLINE()).map((x) => (a.role === 'owner' ? x : { id: x.id, name: x.name })) }
@@ -60,6 +78,11 @@ export function dashboard(a: Actor) {
 }
 
 export function toolRoutes(route: Route) {
+  route('GET','/api/activity',{},(a,q)=>{
+    const {sql,col,args}=activityScope(a,q.query.kind==='sheet',q.query.from||'',14)
+    const offset=Math.max(0,parseInt(q.query.offset||'0')||0)
+    return {rows:all(`SELECT t.id,t.business_name,t.sheet_id,${col} at ${sql} ORDER BY ${col} DESC,t.id LIMIT 51 OFFSET ?`,...args,offset)}
+  })
   route('GET', '/api/dashboard', {}, (a) => ({ ...dashboard(a), quote: quoteFor(a) }))
   route('GET', '/api/schedule', { needs: ['schedule', 1] }, (a, q) => { const from = /^\d{4}-\d\d-\d\d$/.test(q.query.from ?? '') ? q.query.from! : local().startOf('week').toISODate()!, s = level(a, 'schedule') >= 2 ? undefined : a.staffId ?? '-'; const days = Array.from({ length: 7 }, (_x, i) => { const d = DateTime.fromISO(from).plus({ days: i }).toISODate()!; return { day: d, shifts: shiftsOn(d, s) } }), on = new Set(days.flatMap((d) => d.shifts.map((x: any) => x.staff_id))); return { from, days, free: s ? [] : all("SELECT id, name, job_title, status FROM staff WHERE deleted_at IS NULL AND COALESCE(status,'')<>'Former' ORDER BY name").filter((x) => !on.has(x.id)) } })
   // Clocking in and out for assistants. Appointment setters have their own clock in hub.ts.
@@ -92,9 +115,65 @@ export function toolRoutes(route: Route) {
   route('PUT', '/api/rate', { needs: ['payroll', 3], about: 'Changed the naira rate', body: z.object({ rate: z.number().min(100).max(100_000).nullable() }) }, async (_a, q) => { setRate(q.body.rate); if (q.body.rate === null) await refreshRate(true); return rate() })
   route('POST', '/api/money/month', { needs: ['client_payments', 3], about: 'Prepared the month\'s client payments', body: z.object({ month: z.string().regex(/^\d{4}-\d\d$/) }) }, (a, q) => { let n = 0, skipped = 0; tx(() => { for (const c of all("SELECT * FROM clients WHERE status IN ('Active','Onboarding') AND deleted_at IS NULL")) { const fee = c.monthly_fee ?? (c.bill_rate && c.hours_month ? c.bill_rate * c.hours_month : null); if (one('SELECT 1 x FROM client_payments WHERE client_id=? AND month=? AND deleted_at IS NULL', c.id, q.body.month)) continue; if (!fee) { skipped++; continue } const last = DateTime.fromISO(q.body.month + '-01').daysInMonth!; save(a, byKey.client_payments!, { month: q.body.month, client_id: c.id, expected: fee, due_on: `${q.body.month}-${String(Math.min(last, c.billing_day || 1)).padStart(2, '0')}`, method: c.payment_method }); n++ } }); return { added: n, skipped } })
   route('GET', '/api/money', { needs: ['client_payments', 2] }, (a, q) => { const m = /^\d{4}-\d\d$/.test(q.query.month ?? '') ? q.query.month! : month(), rows = shape(a, byKey.client_payments!, all('SELECT * FROM client_payments WHERE month=? AND deleted_at IS NULL', m)).sort((x, y) => String(x.client_id__name).localeCompare(y.client_id__name)); return { month: m, rows, ...collections(m), paid: rows.filter((r) => r.status === 'Paid').length, business: business(a) } })
-  route('GET', '/api/payroll', { needs: ['payroll', 2] }, (_a, q) => { const m = /^\d{4}-\d\d$/.test(q.query.month ?? '') ? q.query.month! : month(), r = rate(); return { month: m, rate: r, rows: all("SELECT id, name, kind, job_title, status, pay_usd, pay_ngn, pay_period, bank_name, account_name, account_number IS NOT NULL bank FROM staff WHERE deleted_at IS NULL AND status<>'Former' ORDER BY name").map((s) => { const p = monthlyPay(s), paid = all("SELECT id, amount_usd, amount_ngn, status, category, paid_on FROM staff_payments WHERE staff_id=? AND COALESCE(period,SUBSTR(paid_on,1,7))=? AND deleted_at IS NULL", s.id, m); return { ...s, monthly: p.usd, estimated: p.estimated, naira: s.pay_ngn ? Number(s.pay_ngn) : r.rate ? Math.round(p.usd * r.rate) : null, paid: paid.filter((x) => ['Sent', 'Confirmed'].includes(x.status) && x.category === 'Salary').reduce((n, x) => n + x.amount_usd, 0), payments: paid } }) } })
-  route('POST', '/api/payroll', { needs: ['payroll', 3], about: 'Recorded salaries', body: z.object({ month: z.string().regex(/^\d{4}-\d\d$/), paid_on: z.string().regex(/^\d{4}-\d\d-\d\d$/), method: z.string().max(80).optional(), status: z.enum(['Planned', 'Sent']), people: z.array(z.object({ id: z.string(), usd: z.number().min(0).max(100_000) })).min(1).max(500) }) }, (a, q) => { const r = rate().rate; tx(() => { for (const p of q.body.people) if (p.usd) save({ ...a, grants: { ...a.grants, staff_payments: 3 } }, byKey.staff_payments!, { paid_on: q.body.paid_on, staff_id: p.id, category: 'Salary', amount_usd: p.usd, rate: r, status: q.body.status, method: q.body.method ?? null, period: q.body.month }) }); q.note({ detail: { month: q.body.month, people: q.body.people.length } }); return { added: q.body.people.length } })
+  route('GET', '/api/payroll', { needs: ['payroll', 2] }, (_a, q) => { const m = /^\d{4}-\d\d$/.test(q.query.month ?? '') ? q.query.month! : month(), r = rate(); return { month: m, asOf:now(), rate: r, rows: all("SELECT id, name, updated_at, kind, job_title, status, pay_usd, pay_ngn, pay_period, bank_name, account_name, account_number IS NOT NULL bank FROM staff WHERE deleted_at IS NULL AND status<>'Former' ORDER BY name").map((s) => { const p = monthlyPay(s), paid = all("SELECT id, amount_usd, amount_ngn, rate, updated_at, status, category, paid_on FROM staff_payments WHERE staff_id=? AND COALESCE(period,SUBSTR(paid_on,1,7))=? AND deleted_at IS NULL", s.id, m); return { ...s, monthly: p.usd, estimated: p.estimated, naira: s.pay_ngn ? Number(s.pay_ngn) : r.rate ? Math.round(p.usd * r.rate) : null, paid: paid.filter((x) => ['Sent', 'Confirmed'].includes(x.status) && x.category === 'Salary').reduce((n, x) => n + x.amount_usd, 0), payments: paid } }) } })
+  route('POST', '/api/payroll', { needs: ['payroll', 3], about: 'Recorded salaries', body: z.object({ month: z.string().regex(/^\d{4}-\d\d$/), paid_on: z.string().regex(/^\d{4}-\d\d-\d\d$/), method: z.string().max(80).optional(), status: z.enum(['Planned', 'Sent']), people: z.array(z.object({ id: z.string(), usd: z.number().min(0).max(100_000) })).min(1).max(500), receipt:z.string().uuid().optional(), installment:z.boolean().optional() }) }, (a,q)=>tx(()=>{
+    const b=q.body, receipt=b.receipt||uuid()
+    const fingerprint=createHash('sha256').update(JSON.stringify(b)).digest('hex')
+    const old=one('SELECT * FROM payroll_receipts WHERE id=?',receipt)
+    if(old){
+      if(old.user_id!==a.userId || old.fingerprint!==fingerprint) throw new AppError(409,'receipt','This receipt belongs to a different submission. Refresh payroll.')
+      return {receipt,added:old.added}
+    }
+    const people=b.people.filter(p=>p.usd>0), rateNow=rate().rate
+    if(!people.length || new Set(people.map(p=>p.id)).size!==people.length) throw new AppError(422,'people','Choose each person once with a positive amount.')
+    for(const p of people){
+      const staff=one("SELECT name FROM staff WHERE id=? AND deleted_at IS NULL AND status<>'Former'",p.id)
+      if(!staff) throw new AppError(409,'staff','Refresh payroll. The staff list has changed.')
+      if(!b.installment && one(`SELECT 1 FROM staff_payments WHERE staff_id=? AND COALESCE(period,SUBSTR(paid_on,1,7))=?
+          AND category='Salary' AND status IN ('Planned','Sent','Confirmed') AND deleted_at IS NULL AND ROUND(amount_usd,2)=ROUND(?,2)`,p.id,b.month,p.usd))
+        throw new AppError(409,'duplicate','A matching salary exists for '+staff.name+'. Review the payments or confirm a separate installment.')
+      save({ ...a, grants: { ...a.grants, staff_payments: 3 } }, byKey.staff_payments!, { paid_on:b.paid_on, staff_id:p.id, category:'Salary', amount_usd:p.usd, rate:rateNow, status:b.status, method:b.method??null, period:b.month })
+    }
+    insert('payroll_receipts',{id:receipt,user_id:a.userId,fingerprint,added:people.length,created_at:now()})
+    q.note({detail:{month:b.month,people:people.length,receipt,installment:b.installment}})
+    return {receipt,added:people.length}
+  }))
   // Settings and health
+  let checking=false
+  route('POST','/api/settings/restore-check',{owner:true,about:'Tested a backup in isolated storage'},async()=>{
+    const backup=listBackups()[0], disk=statfsSync(config.tmpDir)
+    if(!backup || checking || disk.bavail*disk.bsize<backup.size*2+3e9) throw new AppError(409,'backup','Check free space and wait for an available backup.')
+    checking=true
+    try{
+      await new Promise<void>((resolve,reject)=>{
+        const worker=new Worker(new URL('./restore-check.ts',import.meta.url),{workerData:{name:backup.name}})
+        worker.once('message',()=>resolve())
+        worker.once('error',reject)
+        worker.once('exit',()=>reject(new Error('Incomplete restore')))
+      })
+      const result={at:now(),name:backup.name}
+      saveSetting('last_test_restore',result)
+      return result
+    }catch{ throw new AppError(422,'restore','Restore test failed. Keep existing backups and check server storage and backup configuration.') }
+    finally{checking=false}
+  })
+  route('GET','/api/settings/services',{admin:true},a=>{
+    const sync=setting<any>('rc_sync',null)
+    return {
+      provider:phoneFor(a).provider, connected:rcReady(), sync:sync?.at, syncIssues:sync?.notes?.length||0,
+      latest:listBackups()[0]?.at, checked:setting('last_test_restore',null), checking,
+      jobs:all(`SELECT kind,MAX(CASE WHEN state='done' THEN finished_at END) success,
+        SUM(state='failed') failed,SUM(state IN ('working','waiting')) pending,
+        MIN(CASE WHEN state IN ('working','waiting') THEN created_at END) oldest FROM jobs GROUP BY kind`),
+      uploads:one("SELECT COUNT(*) pending,MIN(created_at) oldest FROM interview_parts WHERE created_at>?",new Date(Date.now()-864e5).toISOString()),
+      uploaded:one("SELECT MAX(created_at) at FROM files WHERE resource='interviews' AND deleted_at IS NULL")?.at,
+      calls:one(`SELECT MAX(connected_at) connected, MAX(CASE WHEN media_url IS NOT NULL OR file_id IS NOT NULL THEN updated_at END) recorded,
+        MAX(CASE WHEN score IS NOT NULL THEN updated_at END) scored,
+        SUM(CASE WHEN media_url IS NULL AND file_id IS NULL AND connected_at IS NOT NULL AND ended_at<? THEN 1 ELSE 0 END) missing,
+        SUM(CASE WHEN ai_state='failed' THEN 1 ELSE 0 END) failed
+        FROM calls WHERE deleted_at IS NULL AND provider IN ('ringcentral','zoom') AND started_at>=?`,new Date(Date.now()-900000).toISOString(),new Date(Date.now()-7*864e5).toISOString())
+    }
+  })
   route('GET', '/api/settings', {}, (a) => { if (level(a, 'connections') < 2) need(a, 'settings', 2); const b = listBackups(), fs = statfsSync(config.home); return { company: setting('company', 'Omira Staffing'), timezone: zone(), zones: TIMEZONES, announcement: setting('announcement', ''), quotes: setting('quotes', ''), allow_requests: setting('allow_requests', true), ai: { name: aiName(), openai: a.role === 'owner' && !!setting('openai_key', ''), claude: claudeSet(), key: !!setting('claude_key', ''), use: a.role === 'owner' ? claudeState() : null, engines: engineState(), cloud: (() => { const c = cloud(); return c && { on: c.on, url: c.url, model: c.model, use: c.use, key: !!c.key } })() }, away: (() => { const w = setting<any>('backup_away', null); return w && { on: w.on, folder: w.folder, at: w.at, size: w.size } })(), oneDrive: a.role === 'owner' ? process.env.OneDrive ?? null : null, health: { database: statSync(config.dbFile).size, files: Number(one('SELECT COALESCE(SUM(size),0) n FROM (SELECT DISTINCT sha, size FROM files)')!.n), free: fs.bavail * fs.bsize, rows: RESOURCES.map((r) => ({ name: r.many, n: count(`SELECT COUNT(*) n FROM ${r.key} WHERE deleted_at IS NULL`) })).sort((x, y) => y.n - x.n), backups: b.slice(0, 14), started: STARTED, address: config.publicUrl || `http://127.0.0.1:${config.port}`, online: !!config.publicUrl }, jobs: jobList(), owner: a.role === 'owner' } })
   route('PUT', '/api/settings', { needs: ['settings', 4], about: 'Changed settings', kind: 'admin', body: z.object({ company: z.string().trim().min(2).max(80).optional(), timezone: z.enum(TIMEZONES as [string, ...string[]]).optional(), announcement: z.string().max(1000).optional(), quotes: z.string().max(40_000).optional() }) }, (_a, q) => { for (const [k, v] of Object.entries(q.body)) if (v !== undefined) saveSetting(k, v) })
   route('PUT', '/api/settings/claude', { owner: true, about: 'Changed the paid AI connection', kind: 'admin', body: z.object({ key: z.string().trim().max(300).optional(), on: z.boolean(), limit: z.number().min(0).max(5000).optional() }) }, (_a, q) => { if (q.body.limit !== undefined) saveSetting('claude_limit', q.body.limit); saveSetting('claude_trouble', null); if (q.body.key) saveSetting('claude_key', seal(q.body.key)); if (q.body.on && !setting('claude_key', '')) throw new AppError(422, 'key', 'Enter a key first.'); saveSetting('claude_on', q.body.on) })

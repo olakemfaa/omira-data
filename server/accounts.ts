@@ -101,6 +101,45 @@ export function accountRoutes(route: Route) {
     if (!one('SELECT 1 x FROM users WHERE email=?', email) && !one("SELECT 1 x FROM account_requests WHERE email=? AND status='pending'", email)) { insert('account_requests', { id: uuid(), name: q.body.name, email, username: q.body.username, phone: q.body.phone, job_title: q.body.job_title, city: q.body.city, state: q.body.state, address: q.body.address, lat: q.body.pin?.lat, lon: q.body.pin?.lon, birthday: q.body.birthday, whatsapp: q.body.whatsapp || q.body.phone, telegram: q.body.telegram, emergency2_name: q.body.emergency2_name || null, emergency2_phone: q.body.emergency2_phone || null, emergency2_relation: q.body.emergency2_relation || null, emergency_name: q.body.emergency_name, emergency_phone: q.body.emergency_phone, emergency_relation: q.body.emergency_relation, note: q.body.note, password_hash: await hashPassword(q.body.password), ip: q.req.ip, device: device(q.agent).text, visitor_id: q.visitorId, created_at: now() }); nameVisitor(q.visitorId, { name: q.body.name, email }); notify(all("SELECT id, role FROM users WHERE status='active'").filter(u => joining(u.id,u.role).approve).map(u => u.id), { title: 'Someone asked for an account', body: `${q.body.name} (${email})`, link: '/team/join', kind: 'system' }) }
     return { ok: true } // The same answer either way, so nobody can test which addresses have accounts.
   })
+  route('GET','/api/onboarding',{},a=>{
+    const access=joining(a.userId,a.role)
+    if(!access.invite && !access.approve) throw denied()
+    const admin=isAdmin(a)
+    const pending=access.approve?all(`SELECT r.id,r.name,EXISTS(SELECT 1 FROM staff WHERE lower(email)=lower(r.email) AND deleted_at IS NULL) possible
+      FROM account_requests r WHERE r.status='pending'`).map(r=>({...r,kind:'Request'})):[]
+    const invites=access.invite?all(`SELECT id,name,expires_at FROM tokens WHERE kind='invite' AND used_at IS NULL
+      ${admin?(a.role==='owner'?'':"AND role<>'admin'"):"AND created_by=? AND kind_of IS NOT NULL AND role IN ('member','setter','va')"}
+      ORDER BY created_at DESC`,...(admin?[]:[a.userId])).map(r=>({id:r.id,name:r.name||'Invitation',kind:'Invited',expired:r.expires_at<now()})):[]
+    const users=all(`SELECT u.id,u.name,u.role,u.grants,s.id staff,
+      EXISTS(SELECT 1 FROM clock WHERE staff_id=s.id AND started_at IS NOT NULL) clocked,
+      (SELECT created_by FROM tokens WHERE user_id=u.id AND kind='invite' AND used_at IS NOT NULL LIMIT 1) issuer
+      FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL
+      WHERE u.status='active' AND u.role NOT IN ('admin','owner') AND COALESCE(s.status,'')<>'Former' ORDER BY u.created_at DESC`)
+      .filter(u=>admin || (['member','va','setter'].includes(u.role) && (access.approve || u.issuer===a.userId)))
+      .map(u=>({id:u.id,name:u.name,kind:'Accepted',invited:!!u.issuer,linked:!!u.staff,
+        assigned:Object.entries(grantsFor(u)).some(([k,v])=>k!=='teamclock' && !k.startsWith('view:') && v>0),
+        complete:!!u.staff && !leftToDo(u).length,clocked:!!u.clocked}))
+    return {rows:[...pending,...invites,...users]}
+  })
+  route('POST','/api/onboarding/:id/renew',{about:'Replaced expired invitation'},(a,q)=>tx(()=>{
+    if(!joining(a.userId,a.role).invite) throw denied()
+    const r=one("SELECT * FROM tokens WHERE id=? AND kind='invite' AND used_at IS NULL AND expires_at<=?",q.params.id,now())
+    if(!r || r.role==='owner' || (r.role==='admin' && a.role!=='owner') ||
+       (!isAdmin(a) && (!r.kind_of || r.created_by!==a.userId || !['member','setter','va'].includes(r.role)))) throw denied()
+    if(r.email && one('SELECT 1 FROM users WHERE lower(email)=lower(?)',r.email)) throw new AppError(409,'joined','This person has already joined.')
+    if(r.staff_id && !one('SELECT 1 FROM staff WHERE id=? AND user_id IS NULL AND deleted_at IS NULL',r.staff_id)) throw denied()
+    update('tokens',r.id,{used_at:now()})
+    const token=makeToken('invite',{by:a.userId,hours:168,role:r.role,name:r.name,email:r.email,staffId:r.staff_id})
+    run('UPDATE tokens SET kind_of=?,job_title=?,department=? WHERE token_hash=?',r.kind_of,r.job_title,r.department,sha(token))
+    return {link:baseUrl(q)+'/invite/'+token}
+  }))
+  route('POST','/api/onboarding/:id/review',{about:'Requested a staff match review'},(a,q)=>{
+    if(!joining(a.userId,a.role).approve) throw denied()
+    const r=one("SELECT id,name FROM account_requests WHERE id=? AND status='pending'",q.params.id)
+    if(!r) throw notFound('Request')
+    notify(admins(),{title:'Check staff match',body:'Review the account request for '+r.name,kind:'system',once:'check-staff:'+r.id,link:'/r/staff'})
+    return {ok:true}
+  })
   route('GET', '/api/requests', {}, a => {
     if (!joining(a.userId, a.role).approve) throw denied()
     if (!isAdmin(a)) return { rows: all("SELECT id, name, email, job_title, created_at FROM account_requests WHERE status='pending' ORDER BY created_at DESC") }
@@ -133,7 +172,7 @@ export function accountRoutes(route: Route) {
         checkNewStaff(email)
       }
     }
-    useToken(r.id); const u = createUser({ email, name: b.name, username: b.username, phone: b.phone, hash, role: r.role, staffId: r.staff_id }); if (r.kind_of) { const sid = addToStaff(u, r.created_by, { kind: r.kind_of, job_title: r.job_title, department: r.department }); save(asActor(one("SELECT * FROM users WHERE role='owner' AND status='active' LIMIT 1")), byKey.staff!, { ...about, pin: b.staff?.pin }, sid) } return u }); notify(admins(), { title: 'Invitation accepted', body: `${q.body.name} joined as ${ROLES[r.role as Role]}.${r.role === 'admin' ? '' : ' Turn on what they can open.'}`, link: `/r/staff?account=${id}&part=access`, kind: 'system' }); q.note({ target: q.body.name }); return begin(q, id) })
+    useToken(r.id); const u = createUser({ email, name: b.name, username: b.username, phone: b.phone, hash, role: r.role, staffId: r.staff_id }); update('tokens',r.id,{user_id:u}); if (r.kind_of) { const sid = addToStaff(u, r.created_by, { kind: r.kind_of, job_title: r.job_title, department: r.department }); save(asActor(one("SELECT * FROM users WHERE role='owner' AND status='active' LIMIT 1")), byKey.staff!, { ...about, pin: b.staff?.pin }, sid) } return u }); notify(admins(), { title: 'Invitation accepted', body: `${q.body.name} joined as ${ROLES[r.role as Role]}.${r.role === 'admin' ? '' : ' Turn on what they can open.'}`, link: `/r/staff?account=${id}&part=access`, kind: 'system' }); q.note({ target: q.body.name }); return begin(q, id) })
   route('POST', '/api/reset/:token', { open: true, limit: 10, about: 'Set a new password from a link', kind: 'signin', body: z.object({ password: Pass }) }, async (_a, q) => { const r = readToken('reset', q.params.token!), u = who(r.user_id); strong(q.body.password, u.email); const hash = await hashPassword(q.body.password); tx(() => { useToken(r.id); update('users', u.id, { password_hash: hash }); closeAll(u.id) }); q.note({ target: u.name }); return { ok: true } })
 
   // The team

@@ -44,7 +44,7 @@ export function leadershipRoutes(route: Route) {
     return { ok: true }
   })
   route('GET', '/api/staff-permissions', {}, a => ({
-    rows: lower(a).map(u => ({ ...u, grants: visible(u) })),
+    rows: lower(a).map(u => ({ ...u, grants: visible(u), custom:Object.keys(json(u.grants,{})), joining:joining(u.id,u.role), assignedJoining:!!setting("joining_"+u.id,null) })),
     ...(a.role === 'owner' ? { executiveId: executiveId(), options: all("SELECT id, name, email, role FROM users WHERE status='active' AND role<>'owner' ORDER BY name").map(u => ({ ...u, ...joining(u.id, u.role) })) } : {})
   }))
   route('PUT', '/api/staff-permissions/executive', { owner: true, about: 'Changed the executive admin', kind: 'admin',

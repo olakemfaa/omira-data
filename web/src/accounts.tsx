@@ -80,11 +80,27 @@ function ExecutiveAssignment({ data, reload }: { data: any; reload: () => Promis
     </div>}
   </Card>
 }
+function Preview({person,draft}:{person:any;draft:any}){
+  const g=draft||person.grants, j=person.joining
+  const describe=(k:string,n:number)=>k==='staff' ? n>=3?'Edit private records':n?'Public profiles and own details':'Off':
+    k==='dialer'?n>=3?'Make calls':'Off':n>=3?'Edit':n>=2?'Read all':n?'Own only':'Off'
+  return <details className="mt"><summary>Access summary and sample menu</summary>
+    <ul className="list">{['staff','payroll','staff_payments','payarchive','commissions','dialer'].map(k=>{
+      const old=person.grants[k]||0, next=g[k]||0
+      return <li key={k}><span className="grow">{(MODULES as any)[k]}<small>{person.custom.includes(k)?'Individual setting':'Account default'}</small></span>
+        {describe(k,old)}{old!==next && <b> → {describe(k,next)}</b>}</li>})}
+      <li>Approve accounts · {j.approve?'Yes':'No'} / Invite · {j.invite?'Yes':'No'}<small>{person.assignedJoining?'Owner assignment':'Role default'}</small></li>
+    </ul>
+    {['payroll','staff_payments','payarchive','commissions'].some(k=>g[k]>0) && <p className="money-warn">Separate financial access is enabled. Check it before saving.</p>}
+    <h3>See their menu · sample</h3><div className="chips">{MOD.filter(m=>g[m.key]>0).map(m=><span key={m.key} className="chip">{m.label}</span>)}{(j.invite||j.approve) && <span className="chip">Requests &amp; invites</span>}</div>
+  </details>
+}
 function StaffGrants({ person, reload }: { person: any; reload: () => Promise<void> }) {
   const [busy, act] = useAct(), [draft, setDraft] = useState<Record<string, number> | null>(null)
   const changes = Object.fromEntries(Object.entries(draft ?? {}).filter(([k,v]) => (person.grants[k] ?? 0) !== v))
   return <Card title={<span className="row wrap">{person.name}<Badge userId={person.id} v={person.badge} /></span>}
     text={[person.job_title, person.tier].filter(Boolean).join(' · ')}>
+    {person.joining && <Preview person={person} draft={draft}/>}
     <Switches g={draft ?? person.grants} set={setDraft} staffOnly shut lock={busy} />
     {!!Object.keys(changes).length && <div className="row wrap mt">
       <Button kind="main" busy={busy} onClick={() => act(async () => {
@@ -116,6 +132,18 @@ function JoiningAccess({ data, reload }: { data: any; reload: () => Promise<void
   </Card>
 }
 
+function Tracker(){
+  const d=useGet('/api/onboarding',45), [link,setLink]=useState(''), [busy,act]=useAct()
+  return <Card><details><summary>Onboarding progress</summary><small className="soft">Access means at least one permission beyond team clock-in. Older invitations may have no linked history.</small>
+    <Load of={d}>{x=><Wide><table><thead><tr>{['Person','Invited','Accepted','Staff record','Access','Profile','First clock-in','Next step'].map(k=><th key={k}>{k}</th>)}</tr></thead>
+      <tbody>{x.rows.map((r:any)=><tr key={r.id}><td>{r.name}</td><td>{r.expired?'Expired':r.kind==='Invited'||r.invited?'Yes':'—'}</td>
+        {[r.kind==='Accepted',r.linked,r.assigned,r.complete,r.clocked].map((v,i)=><td key={i}>{v?'Yes':'—'}</td>)}
+        <td>{r.expired?<Button busy={busy} size="small" onClick={()=>act(async()=>{
+          const x=await api('POST','/api/onboarding/'+r.id+'/renew');setLink(x.link);await d.reload()
+        })}>Renew invitation</Button>:r.possible?<Button size="small" busy={busy} onClick={()=>act(async()=>{await api('POST','/api/onboarding/'+r.id+'/review')},'Admin review requested')}>Ask admin to check match</Button>:
+          !r.linked && r.kind==='Accepted'?'Admin to link staff':r.linked&&!r.assigned?'Review permissions':r.kind==='Request'?'Review request':r.kind==='Invited'?'Share invitation':!r.complete?'Complete profile':!r.clocked?'Clock in':'Complete'}</td></tr>)}</tbody></table></Wide>}</Load>
+  </details>{link && <Dialog title="Replacement invitation" text="Share privately with the intended recipient. Valid for seven days." onClose={()=>setLink('')}><Button onClick={()=>copy(link)}>Copy invitation link</Button></Dialog>}</Card>
+}
 export function Joining() {
   usePage('Requests & invites')
   const access = get().session?.joining, [invite, show] = useState(false), [busy, act] = useAct()
@@ -123,12 +151,13 @@ export function Joining() {
   return <div className="page"><Head title="Requests & invites" text="New team accounts start with team clock-in. Other permissions are assigned separately.">
     {access?.invite && <Button kind="main" icon={UserPlus} onClick={() => show(true)}>Invite team member</Button>}
   </Head>
+  <Tracker />
   {access?.approve && (isAdmin() ? <Requests team={team} /> : <Load of={pending}>{x => <div className="stack">
     {!x.rows.length && <Card><Empty title="No pending requests" text="New account requests will appear here." /></Card>}
     {x.rows.map((p: any) => <Card key={p.id} title={p.name} text={p.job_title} acts={
       <Button kind="main" busy={busy} onClick={() => act(async () => {
         await api('POST', '/api/requests/' + p.id, { approve: true })
-        stale('/api/team-directory', '/api/staff-permissions', '/api/r/staff')
+        stale('/api/onboarding','/api/team-directory', '/api/staff-permissions', '/api/r/staff')
         await pending.reload()
         await refresh()
       }, 'Team member accepted')}>Accept team member</Button>}><span data-sensitive>{p.email}</span></Card>)}

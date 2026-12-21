@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react'
 import { AlarmClock, CalendarCheck, CalendarClock, Check as Tick, Crown, Medal, Phone, Trophy, Users, X } from 'lucide-react'
 import { gradeOf } from '../../shared/schema.ts'
 import { api, can, day, monthName, ngn, num, stale, time, useAct, useGet, useParams, usePage, when } from './lib.ts'
-import { A, Avatar, Badge, Button, Card, Empty, Figures, Head, Load, Pick, Seg, Tag, Wide, type Fig } from './ui.tsx'
+import { A, Avatar, Badge, Button, Card, Dialog, Empty, Figures, Head, Load, Pick, Seg, Tag, Wide, type Fig } from './ui.tsx'
 import { Bars, ChartCard, Columns, Line } from './charts.tsx'
 
 const soon = (iso: string) => { const m = Math.round((Date.parse(iso) - Date.now()) / 60_000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} hr ${m % 60 ? `${m % 60} min` : ''}`.trim() }
@@ -90,13 +90,18 @@ function Awards({ months }: { months: any[] }) {
 
 // ---------- commissions ----------
 export function Commissions() {
-  usePage('Commissions'); const [q, put] = useParams(), mo = q.month ?? '', d = useGet<any>(`/api/commissions${mo ? `?month=${mo}` : ''}`), [busy, act] = useAct(), [sel, setSel] = useState<Set<string>>(new Set())
+  const [detail,show]=useState(''), source=detail.startsWith('Still')?'owed':detail.includes('all time')?'all':'month'
+  usePage('Commissions'); const [q, put] = useParams(), mo = q.month ?? '', d = useGet<any>(`/api/commissions?source=${source}&month=${mo}`), [busy, act] = useAct(), [sel, setSel] = useState<Set<string>>(new Set())
   const pay = (ids: string[], paid: boolean) => act(async () => { await api('POST', '/api/commissions/pay', { ids, paid }); setSel(new Set()); await d.reload() }, paid ? 'Marked paid' : 'Marked unpaid')
   const L = new Date(), months = Array.from({ length: 12 }, (_, i) => { const x = new Date(L.getFullYear(), L.getMonth() - i, 15); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}` })
   return <div className="page"><Load of={d}>{(x) => { const earned = x.people.reduce((n: number, p: any) => n + Number(p.earned), 0), paid = x.people.reduce((n: number, p: any) => n + Number(p.paid), 0), held = x.people.reduce((n: number, p: any) => n + Number(p.held), 0), unpaidRows = x.rows.filter((r: any) => r.status === 'Unpaid')
     return <><Head title="Commissions" text={`${ngn(x.rules.setter)} to the setter for every booked meeting that is held, and ${ngn(x.rules.leader)} to the setter leader${x.rules.leaderName ? ` (${x.rules.leaderName})` : ''} for every other setter's held meeting. Added on their own when a meeting is marked held.`}><Pick label="Month" value={x.month} options={months.map((m) => [m, monthName(m)])} onChange={(v) => put({ month: v })} /></Head>
       <div className="stack">
-        <Figures items={[{ label: `Earned in ${monthName(x.month)}`, value: ngn(earned) }, { label: 'Paid', value: ngn(paid) }, { label: 'Still to pay, every month', value: ngn(x.owed), note: x.owed ? 'Owed now' : 'Nothing owed' }, { label: 'Meetings held', value: num(held), note: monthName(x.month) }, { label: 'Earned, all time', value: ngn(x.ever) }]} />
+        {detail && <Dialog title={detail} text={(source==='month'?monthName(x.month):'All months')+' · NGN · As of '+when(x.asOf)} onClose={()=>show('')}>
+          <ul className="list" data-sensitive>{(x.source||x.rows).filter((r:any)=>detail==='Paid'?r.status==='Paid':detail==='Meetings held'?r.kind==='Booked the meeting':true).map((r:any)=><li className="wrap" key={r.id}>
+            <span className="grow"><A className="link" to={'/r/meetings/'+r.meeting_id}>{r.title}</A><small>{r.person} · {r.kind} · {day(r.held_on)}</small></span><b>{ngn(r.amount)} · {r.status}</b></li>)}</ul>
+        </Dialog>}
+        <Figures onOpen={show} items={[{ label: `Earned in ${monthName(x.month)}`, value: ngn(earned) }, { label: 'Paid', value: ngn(paid) }, { label: 'Still to pay, every month', value: ngn(x.owed), note: x.owed ? 'Owed now' : 'Nothing owed' }, { label: 'Meetings held', value: num(held), note: monthName(x.month) }, { label: 'Earned, all time', value: ngn(x.ever) }]} />
         {!x.all && <p className="soft">These are your own commissions.</p>}
         {x.people.length > 0 && <div className="cols">
           <ChartCard className="s6" title={`Who earned what in ${monthName(x.month)}`} head={['Person', 'Held meetings', 'Leader share', 'Earned', 'Paid', 'To pay']} rows={x.people.map((p: any) => [p.name, num(p.held), num(p.led), ngn(p.earned), ngn(p.paid), ngn(p.unpaid)])}><Bars pct={false} rows={x.people.map((p: any) => ({ k: p.name ?? 'Unknown', n: Number(p.earned), label: ngn(p.earned) }))} /></ChartCard>

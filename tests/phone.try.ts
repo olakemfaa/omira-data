@@ -229,9 +229,16 @@ try {
   page.on('response', async r => { if (r.url().includes('/api/dialer/') && !r.ok()) console.log(r.url(), r.status(), (await r.text()).slice(0, 160)) })
   const timings: number[] = []
   const options = ['3 seconds', '2 seconds', '1 second', 'Instant']
-  assert.equal(await btn(options[0]!).getAttribute('aria-pressed'), 'true')
+  assert.equal(await btn('Instant').getAttribute('aria-pressed'), 'true')
+  const quick = page.getByRole('checkbox',{ name:'One-tap outcomes' })
+  assert.ok(await quick.isChecked() && await enable.isChecked())
+  await btn(options[0]!).click()
+  await page.locator('.dial-delays:not([disabled])').waitFor()
   let active = await outbound(0)
-  await enable.check()
+  await btn('Stop auto-dial').click()
+  assert.equal(current().state,'talking')
+  assert.equal(await enable.isChecked(),false)
+  await btn('Resume auto-dial').click()
   await btn('Keypad').click()
   const keys = page.getByRole('group', { name: 'In-call keypad' })
   await keys.waitFor()
@@ -262,6 +269,8 @@ try {
       await page.locator('.dial-delays:not([disabled])').waitFor()
       assert.equal(JSON.parse(one('SELECT prefs FROM users WHERE id=?', owner).prefs).dialDelay, delay)
     }
+    if (i === 1) await quick.uncheck()
+    if (i === 2) await quick.check()
     const callId = current().call_id
     if (i === 1) {
       await send('rc-call-end-notify', { call: active })
@@ -273,15 +282,17 @@ try {
       assert.equal(current().state, 'wrapping')
       await voice.click()
     } else {
+      if (i===0) await page.getByLabel('Notes',{exact:true}).first().fill('Synthetic call note')
       await voice.click()
       if (i === 0 && process.env.PHONE_PREVIEWS) await page.screenshot({ path: join(process.env.PHONE_PREVIEWS, 'voicemail.png') })
-      await btn('End call and continue').click()
+      // A single outcome click ends the matching live line.
       await campaign.waitForFunction(() => (window as any).messages.at(-1).callAction === 'hangup', undefined, { polling: 60 })
       assert.deepEqual(await campaign.evaluate(() => (window as any).messages.at(-1)), { type: 'rc-adapter-control-call', callAction: 'hangup', callId: active.id })
       await send('rc-call-end-notify', { call: incoming })
       await page.waitForTimeout(150)
       assert.equal(current().state, 'talking')
       assert.equal(current().call_id, callId)
+      if(i===2) await btn('Stop auto-dial').click()
     }
     const done = page.waitForResponse(r => r.url().endsWith('/dialer/wrap'))
     const dialSent = page.waitForRequest(r => r.url().endsWith('/dialer/dial'), { timeout: 8500 }).then(() => Date.now())
@@ -292,8 +303,14 @@ try {
       await send('rc-call-end-notify', { call: active })
     }
     assert.equal((await done).status(), 200)
+    if(i===2){
+      await page.waitForTimeout(1200)
+      assert.equal(current().state,'ready')
+      await btn('Resume auto-dial').click()
+    }
     const start = Date.now()
     assert.equal(one('SELECT outcome FROM calls WHERE id=?', callId).outcome, 'Voicemail')
+    if(i===0) assert.equal(one('SELECT notes FROM calls WHERE id=?',callId).notes,'Synthetic call note')
     if (!delay) {
       await page.waitForTimeout(250)
       assert.equal(current().state, 'ready')
@@ -311,13 +328,17 @@ try {
   await page.locator('.dial-delays:not([disabled])').waitFor()
   await send('rc-call-end-notify', { call: active })
   await page.setViewportSize({ width: 390, height: 844 })
-  await btn('Save and continue').waitFor()
+  await voice.waitFor()
   await page.waitForTimeout(350)
-  await checkVisible('Save and continue')
+  await checkVisible('Stop auto-dial')
   if (process.env.PHONE_PREVIEWS) await page.screenshot({ path: join(process.env.PHONE_PREVIEWS, 'wrap-mobile.png') })
+  await page.getByRole('button',{ name:/^Follow up/ }).click()
+  await page.locator('input[type=datetime-local]').waitFor()
+  assert.equal(current().state,'wrapping')
   await voice.click()
   await btn('Save and continue').click()
-  await btn('Wait').click()
+  await btn('Wait').waitFor()
+  await btn('Stop auto-dial').click()
   await page.waitForTimeout(3250)
   assert.equal(current().state, 'ready')
   assert.equal(count('SELECT count(*) FROM calls WHERE campaign_id=?', campaignId), 5)

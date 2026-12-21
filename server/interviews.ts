@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 // Interviews: the recording, the words, the AI's summary and the scorecard a person fills in.
 // The scores always come from a person. The AI only writes down what was said and sums it up.
 import { createWriteStream, existsSync, readdirSync, rmSync, statSync, statfsSync } from 'node:fs'
@@ -40,11 +41,12 @@ after.interviews = (a, r, o) => {
 // ---------- the recording, sent in small pieces so a weak connection does not lose an hour ----------
 type Up = { id: string; interview: string; user: string; name: string; size: number; got: number; at: number; busy: boolean }
 const ups = new Map<string, Up>(), tmp = (id: string) => join(config.tmpDir, `interview-${id}.part`)
-const tidy = () => { for (const u of ups.values()) if (Date.now() - u.at > 864e5) { ups.delete(u.id); rmSync(tmp(u.id), { force: true }) } try { for (const f of readdirSync(config.tmpDir)) if (/^interview-.*\.part$/.test(f) && Date.now() - statSync(join(config.tmpDir, f)).mtimeMs > 864e5) rmSync(join(config.tmpDir, f), { force: true }) } catch { /* nothing to tidy */ } }
+const tidy = () => { run("DELETE FROM interview_parts WHERE created_at<?", new Date(Date.now()-864e5).toISOString()); for (const u of ups.values()) if (Date.now() - u.at > 864e5) { ups.delete(u.id); rmSync(tmp(u.id), { force: true }) } try { for (const f of readdirSync(config.tmpDir)) if (/^interview-.*\.part$/.test(f) && Date.now() - statSync(join(config.tmpDir, f)).mtimeMs > 864e5) rmSync(join(config.tmpDir, f), { force: true }) } catch { /* nothing to tidy */ } }
 const mayChange = (a: Actor, id: string) => { const iv = getRow(a, R, id, true); if (iv.deleted_at) throw notFound('That interview'); return iv }
 function dropRecording(iv: any) { for (const f of all("SELECT id, sha FROM files WHERE id=? AND deleted_at IS NULL", iv.file_id ?? '-')) { update('files', f.id, { deleted_at: now() }); dropFile(f.sha) } }
 async function finish(a: Actor, u: Up) {
   const iv = mayChange(a, u.interview), f = await storeFrom(tmp(u.id), u.name, { resource: 'interviews', recordId: iv.id, by: a.userId }); ups.delete(u.id)
+  run('DELETE FROM interview_parts WHERE id=?',u.id)
   tx(() => { if (iv.file_id) dropRecording(iv); update('interviews', iv.id, { file_id: f.id, segments: null, transcript: null, heard: null, summary: null, ai: null, ai_note: null, minutes: null, ai_state: 'waiting', updated_at: now() }); keepHistory(a, 'interviews', iv.id, iv.file_id ? 'replaced the recording of' : 'added a recording to', {}) })
   enqueue('interview', iv.id, { by: a.userId }, -1); return f
 }
@@ -91,13 +93,27 @@ export function interviewRoutes(route: Route) {
   const I = '/api/interviews/:id'
   route('GET', I, {}, (a, q) => {
     const iv = getRow(a, R, q.params.id!), f = iv.file_id ? one('SELECT id, name, type, size, sha, created_at FROM files WHERE id=? AND deleted_at IS NULL', iv.file_id) : null, j = jobFor(iv.id), p = one('SELECT id, name, position, stage, interview, phone, email, deleted_at FROM applicants WHERE id=?', iv.applicant_id)
-    return { row: shape(a, R, [iv])[0], person: p ?? null, file: f && kept(f.sha) ? { id: f.id, name: f.name, type: f.type, size: f.size, at: f.created_at } : null, lost: !!iv.file_id && !(f && kept(f.sha)), segments: json(iv.segments, []), ai: json(iv.ai, null), state: iv.ai_state, note: iv.ai_note, job: j && ['waiting', 'working'].includes(j.state) ? j : null, scoredAt: iv.scored_at, scoredBy: iv.scored_by ? one('SELECT name FROM users WHERE id=?', iv.scored_by)?.name ?? null : null,
+    const partial=one('SELECT id,name,size FROM interview_parts WHERE interview_id=? AND user_id=? AND created_at>? ORDER BY created_at DESC LIMIT 1',iv.id,a.userId,new Date(Date.now()-864e5).toISOString())
+    return { resume:partial && existsSync(tmp(partial.id))?{name:partial.name, size:partial.size,got:statSync(tmp(partial.id)).size}:null,row: shape(a, R, [iv])[0], person: p ?? null, file: f && kept(f.sha) ? { id: f.id, name: f.name, type: f.type, size: f.size, at: f.created_at } : null, lost: !!iv.file_id && !(f && kept(f.sha)), segments: json(iv.segments, []), ai: json(iv.ai, null), state: iv.ai_state, note: iv.ai_note, job: j && ['waiting', 'working'].includes(j.state) ? j : null, scoredAt: iv.scored_at, scoredBy: iv.scored_by ? one('SELECT name FROM users WHERE id=?', iv.scored_by)?.name ?? null : null,
       others: all('SELECT id, held_at, total, result, state FROM interviews WHERE applicant_id=? AND id<>? AND deleted_at IS NULL ORDER BY held_at DESC', iv.applicant_id, iv.id), canEdit: level(a, R.module) !== 2, canDelete: level(a, R.module) >= 4 || (level(a, R.module) !== 2 && iv.created_by === a.userId), history: level(a, R.module) >= 2 ? all("SELECT who, at, kind, changes FROM history WHERE resource='interviews' AND record_id=? ORDER BY id DESC LIMIT 60", iv.id).map((h) => ({ ...h, changes: json(h.changes, {}) })) : [] }
   })
-  route('POST', `${I}/upload`, { body: z.object({ name: z.string().trim().min(3).max(200), size: z.number().int().min(1) }), quiet: true }, (a, q) => {
+  route('POST', `${I}/upload`, { body: z.object({ name: z.string().trim().min(3).max(200), size: z.number().int().min(1), hashes:z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(512).optional() }), quiet: true }, (a, q) => {
     const iv = mayChange(a, q.params.id!), name = q.body.name.replace(/[\\/\0]/g, '_').slice(-160); if (!KINDS.test(name)) throw new AppError(415, 'file_type', `"${name}" is not a recording. Use an audio or video file, such as MP3, M4A, WAV or MP4.`); if (q.body.size > LARGEST) throw new AppError(413, 'too_big', 'That recording is larger than 2 GB. Save it as audio only and upload that.')
-    tidy(); const d = statfsSync(config.tmpDir); if (d.bavail * d.bsize < q.body.size + 3e9) throw new AppError(507, 'disk', 'This computer is almost out of space, so the recording cannot be kept. Free some space first.')
-    const id = uuid(); ups.set(id, { id, interview: iv.id, user: a.userId, name, size: q.body.size, got: 0, at: Date.now(), busy: false }); return { upload: id, part: PART }
+    tidy()
+    const {size,hashes}=q.body
+    if(hashes && hashes.length!==Math.ceil(size/PART)) throw new AppError(422,'parts','Verify all parts of this recording.')
+    const fingerprint=JSON.stringify(hashes||[])
+    const prior=hashes && one('SELECT * FROM interview_parts WHERE interview_id=? AND user_id=? AND name=? AND size=? ORDER BY created_at DESC LIMIT 1',iv.id,a.userId,name,size)
+    if(prior && prior.fingerprint!==fingerprint) throw new AppError(409,'different','This file has different contents. Choose the original file to resume or rename the replacement.')
+    const id=prior?.id || uuid()
+    if(ups.get(id)?.busy) throw new AppError(409,'busy','A piece is still being saved.')
+    // A crash may leave an incomplete last chunk. Replay it at the verified boundary.
+    const got=prior && existsSync(tmp(id))?Math.max(0,Math.floor(Math.min(size-1,statSync(tmp(id)).size)/PART)*PART):0
+    const d=statfsSync(config.tmpDir)
+    if(d.bavail*d.bsize<size-got+3e9) throw new AppError(507,'disk','Free space before uploading this recording.')
+    if(hashes && !prior) run('INSERT INTO interview_parts (id,interview_id,user_id,fingerprint,name,size,created_at) VALUES (?,?,?,?,?,?,?)',id,iv.id,a.userId,fingerprint,name,size,now())
+    ups.set(id,{id,interview:iv.id,user:a.userId,name,size,got,at:Date.now(),busy:false})
+    return {upload:id,part:PART,got}
   })
   // The answer always says how much has arrived, so a piece that was sent twice or got lost puts itself right.
   route('POST', `${I}/upload/:upload`, { quiet: true }, async (a, q) => {
@@ -105,6 +121,13 @@ export function interviewRoutes(route: Route) {
     if (u.busy) throw new AppError(409, 'busy', 'That piece is still being saved.'); u.busy = true
     try {
       const { files } = await q.files(), b = files[0]?.data as Buffer | undefined; u.at = Date.now(); if (Number(q.query.at) !== u.got || !b?.length) return { got: u.got, done: false }; if (u.got + b.length > u.size) throw new AppError(422, 'size', 'The recording changed while it was being sent. Choose it again.')
+      const checkpoint=one('SELECT fingerprint FROM interview_parts WHERE id=?',u.id)
+      if(checkpoint){
+        const hash=JSON.parse(checkpoint.fingerprint)[u.got/PART]
+        if(b.length!==Math.min(PART,u.size-u.got) || createHash('sha256').update(b).digest('hex')!==hash)
+          throw new AppError(422,'different','This part does not match the selected recording.')
+        update('interview_parts',u.id,{created_at:now()})
+      }
       await pipeline(Readable.from([b]), createWriteStream(tmp(u.id), { flags: u.got ? 'r+' : 'w', start: u.got })); u.got += b.length; if (u.got < u.size) return { got: u.got, done: false }
       const iv = one('SELECT name FROM interviews WHERE id=?', u.interview)!, f = await finish(a, u); return { got: u.size, done: true, file: f.id, name: iv.name }
     } finally { u.busy = false }

@@ -7,7 +7,7 @@ export const workspace = new AsyncLocalStorage<'omira' | 'icl'>()
 export const inIcl = () => workspace.getStore() === 'icl'
 const independent = [
   'calls', 'dial_sessions', 'setter_days', 'campaigns', 'meetings', 'deals', 'followups',
-  'proposals', 'playbook', 'coaching', 'tasks', 'clients', 'placements', 'ops_calls',
+  'proposals', 'playbook', 'call_actions', 'coaching', 'tasks', 'clients', 'placements', 'ops_calls',
   'quality', 'complaints', 'client_payments', 'expenses', 'notifications', 'history', 'comments'
 ]
 const progress = ['stage', 'owner_id', 'attempts', 'last_outcome', 'last_called_at', 'lead_at', 'next_call_at']
