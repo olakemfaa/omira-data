@@ -1,12 +1,12 @@
 // The parts every screen leans on: talking to the server, moving between pages, and who is signed in.
-import { applyHoliday } from './holidays.tsx'
+import { applyHoliday, setPreview } from './holidays.tsx'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { applyChanges, look } from '../../shared/custom.ts'
 import type { ModuleKey, Role } from '../../shared/schema.ts'
 
 export type User = { id: string; name: string; email: string; username: string | null; role: Role; status: string; phone: string | null; avatar: string | null; mfa: boolean; grants: Record<ModuleKey, number>; badge: string | null; brainOff: ModuleKey[]; staffId: string | null; staff: any; timezone: string | null; prefs: any; /** What is still missing from their staff record. */ todo?: string[] }
-export type Session = { workspace?: import('../../shared/workspaces.ts').ProfileInfo; user: User | null; site: { company: string; setup: boolean; needsCode: boolean; requests: boolean }; csrf: string; pushKey: string; unread: number; requests: number; chat: number }
+export type Session = { executiveId?: string | null; workspace?: import('../../shared/workspaces.ts').ProfileInfo; user: User | null; site: { company: string; setup: boolean; needsCode: boolean; requests: boolean }; csrf: string; pushKey: string; unread: number; requests: number; chat: number }
 type Toast = { id: number; text: string; bad?: boolean; undo?: () => void }
 type App = { session: Session | null; failed: string; version: number; theme: 'light' | 'dark'; toasts: Toast[]; brain: boolean; search: boolean; menu: boolean; ctx: { resource?: string; id?: string; page?: string; title?: string } }
 export const useApp = create<App>(() => ({ session: null, failed: '', version: 0, theme: 'light', toasts: [], brain: false, search: false, menu: false, ctx: {} }))
@@ -80,8 +80,8 @@ export const ngPage = (p: string) => /^\/(forms|apply|f)(\/|$|\?)/.test(p) || /^
 /** The app's colours on this device: the standard red and black, or Nigerian green and white everywhere. */
 export const palette = (): 'standard' | 'ng' => { try { return localStorage.getItem('omira.palette') === 'ng' ? 'ng' : 'standard' } catch { return 'standard' } }
 let teamOn = false
-export const teamLook = (on: boolean) => { teamOn = on; if ((on || palette() === 'ng') && !isIcl()) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
-export const setPalette = (v: 'standard' | 'ng') => { try { localStorage.setItem('omira.palette', v) } catch { /* private browsing */ } teamLook(teamOn); paint() }
+export const teamLook = (on: boolean) => { teamOn = on; const ng = palette() === 'ng' && !isIcl(); document.documentElement.toggleAttribute('data-nigerian', ng); if ((on || ng) && !isIcl()) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
+export const setPalette = (v: 'standard' | 'ng') => { try { localStorage.setItem('omira.palette', v) } catch { /* private browsing */ } setPreview(null) }
 export const useUrl = () => useSyncExternalStore((f) => { moved.add(f); return () => moved.delete(f) }, here)
 export const usePath = () => useUrl().split('?')[0]!
 /** The settings of a page (filters, period, open record) live in the address, so Back works and links can be shared. */
@@ -92,6 +92,7 @@ export function usePage(title: string, ctx: { resource?: string; id?: string } =
 // ---------- look ----------
 export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; teamLook(teamOn); d.dataset.workspace = isIcl() ? 'icl' : 'omira'; applyHoliday(); document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color && !isIcl() && palette() !== 'ng' && !d.dataset.holiday) d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
 export const setLook = (v: 'auto' | 'light' | 'dark') => { localStorage.setItem('look', v); paint() }
+window.addEventListener('omira-holiday', paint)
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint)
 
 // ---------- words and numbers ----------

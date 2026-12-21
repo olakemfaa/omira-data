@@ -768,6 +768,8 @@ test('ringcentral: connects with a JWT, brings in recorded calls, plays them onl
   assert.equal((await app.inject({ method: 'GET', url: `/api/calls/${c.id}/recording`, headers: { host: '127.0.0.1:4780', cookie: va.cookie } })).statusCode >= 400, true, 'someone without access to calls cannot hear it')
   const hook = await app.inject({ method: 'POST', url: '/hooks/ringcentral', headers: { host: '127.0.0.1:4780', 'validation-token': 'v-123', 'content-type': 'application/json' }, payload: '{}' }); assert.equal(hook.statusCode, 200); assert.equal(hook.headers['validation-token'], 'v-123')
   assert.equal((await app.inject({ method: 'POST', url: '/hooks/ringcentral', headers: { host: '127.0.0.1:4780', 'content-type': 'application/json' }, payload: '{"body":{}}' })).statusCode, 401)
+  // The recording job must finish before the temporary database and provider are closed.
+  await settle()
   ok(await req(boss, 'DELETE', '/api/ringcentral')); assert.equal(ok(await req(boss, 'GET', '/api/ringcentral')).connected, false)
   } finally { delete process.env.STORAGE_PAUSED }
 })

@@ -1,0 +1,63 @@
+import { z } from 'zod'
+import { AREAS } from '../shared/schema.ts'
+import { grantsFor, type Actor } from './auth.ts'
+import { AppError, denied } from './config.ts'
+import { all, json, one, saveSetting, setting, update } from './db.ts'
+import type { Route } from './http.ts'
+
+const key = 'executive_admin_id'
+export const executiveId = () => setting<string | null>(key, null)
+
+// Only the main admin can bind the role to an account ID. A matching name,
+// an edited email address or a staff badge never confers this access.
+
+const permissions = AREAS.filter(([area]) => area !== 'Admin').flatMap(([, modules]) => modules)
+const allowed = new Set(permissions.flatMap(k => [k, 'view:' + k]))
+const visible = (u: any) => Object.fromEntries(Object.entries(grantsFor(u)).filter(([k]) => allowed.has(k)))
+const staff = () => all(`SELECT u.id, u.name, u.role, u.grants, s.tier, s.job_title, s.badge
+  FROM users u JOIN staff s ON u.id=s.user_id AND s.deleted_at IS NULL
+  WHERE u.status='active' AND u.role NOT IN ('owner','admin','executive')
+  AND COALESCE(s.status,'')<>'Former' AND COALESCE(s.tier,'') IN ('Agent','Commander','')
+  AND NOT EXISTS (SELECT 1 FROM staff peer WHERE peer.user_id=u.id AND peer.id<>s.id AND peer.deleted_at IS NULL)
+  ORDER BY u.name`)
+const authorize = (a: Actor) => {
+  if (a.role !== 'owner' && a.userId !== executiveId()) throw denied('Only the main admin and the executive admin can manage staff permissions here.')
+}
+const lower = (a: Actor) => {
+  authorize(a)
+  const executive = executiveId()
+  return staff().filter(u => u.id !== a.userId && u.id !== executive)
+}
+
+export function leadershipRoutes(route: Route) {
+  route('GET', '/api/staff-permissions', {}, a => ({
+    rows: lower(a).map(u => ({ ...u, grants: visible(u) })),
+    ...(a.role === 'owner' ? { executiveId: executiveId(), options: all("SELECT id, name, email FROM users WHERE status='active' AND role<>'owner' ORDER BY name") } : {})
+  }))
+  route('PUT', '/api/staff-permissions/executive', { owner: true, about: 'Changed the executive admin', kind: 'admin',
+    body: z.object({ id: z.string().min(1).nullable() }).strict() }, (_a, q) => {
+    const user = q.body.id && one("SELECT id, name FROM users WHERE id=? AND status='active' AND role<>'owner'", q.body.id)
+    if (q.body.id && !user) throw denied('Choose an active team account.')
+    saveSetting(key, user?.id ?? null)
+    q.note({ target: user?.name ?? 'Unassigned' })
+    return { ok: true }
+  })
+  route('PATCH', '/api/staff-permissions/:id', { about: 'Changed staff permissions', kind: 'admin',
+    body: z.object({ changes: z.record(z.string(), z.number().int().min(0).max(4)) }).strict() }, (a, q) => {
+    const user = lower(a).find(u => u.id === q.params.id)
+    if (!user) throw denied('Only lower-level staff accounts can be changed here.')
+    const edits = q.body.changes, fields = Object.keys(edits)
+    if (!fields.length || fields.some(k => !allowed.has(k))) throw denied('Only staff tab permissions can be changed here.')
+    const grants = json<Record<string, number>>(user.grants, {})
+    for (const k of fields) grants[k] = edits[k]
+    for (const k of permissions) {
+      if (grants['view:' + k] !== 1 || grants[k] !== 1) delete grants['view:' + k]
+      if (grants[k] === 0 && k !== 'teamclock') delete grants[k]
+    }
+    if (fields.some(k => k.startsWith('view:') && edits[k] && grants[k] !== 1))
+      throw new AppError(422, 'access', 'Choose a valid view-only level.')
+    update('users', user.id, { grants })
+    q.note({ target: user.name, detail: { changes: edits } })
+    return { grants: visible({ ...user, grants: JSON.stringify(grants) }) }
+  })
+}

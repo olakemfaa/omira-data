@@ -5,8 +5,8 @@ import { IclAccess } from './workspace.tsx'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Copy, Eye, Link2, Mail, MessageCircle, UserPlus } from 'lucide-react'
 import { ACCESS, AREAS, BADGES, DEPARTMENTS, LADDER, MODULES, ROLES, WHOLE, WORDS } from '../../shared/schema.ts'
-import { ago, api, can, copy, go, isAdmin, isOwner, many, oops, refresh, stale, toast, useAct, useGet, useUser, when } from './lib.ts'
-import { Alert, Avatar, Button, Card, Check, Confirm, Dialog, Empty, Field, Load, Pick, RefPick, Seg, Switch, Tag, Text, Wide } from './ui.tsx'
+import { ago, api, can, copy, go, get, isAdmin, isOwner, many, oops, refresh, stale, toast, useAct, useGet, usePage, useUser, when } from './lib.ts'
+import { Alert, Avatar, Badge, Head, Button, Card, Check, Confirm, Dialog, Empty, Field, Load, Pick, RefPick, Seg, Switch, Tag, Text, Wide } from './ui.tsx'
 
 /** Only admins work with accounts. Everyone else on this page sees staff records alone. */
 export const runsTeam = () => isAdmin() && can('team', 2)
@@ -17,7 +17,7 @@ export function InviteBox({ person, onClose }: { person?: any; onClose: () => vo
   const top = <Seg label="Who is it for" value={to} options={[['ng', 'Someone in Nigeria'], ['other', 'Someone else']]} onChange={setTo} />
   return to === 'ng' ? <StaffInvite top={top} onClose={shut} /> : <Invite top={top} owner={isOwner()} onClose={shut} />
 }
-const signedIn = (u: any) => (u.status !== 'active' ? 'Turned off' : u.last_login_at ? `Signed in ${ago(u.last_login_at)}` : 'Never signed in'), levelOf = (u: any) => (u.role === 'owner' ? 'Main admin' : roleName(u.role))
+const signedIn = (u: any) => (u.status !== 'active' ? 'Turned off' : u.last_login_at ? `Signed in ${ago(u.last_login_at)}` : 'Never signed in'), levelOf = (u: any) => (u.role === 'owner' ? 'Main admin' : u.id === get().session?.executiveId ? 'Executive Admin' : roleName(u.role))
 /** The account column in the team list. */
 export const AccountCell = ({ u, onOpen, onInvite }: { u: any; onOpen: () => void; onInvite: () => void }) => u ? <><button className="link" onClick={onOpen}>{levelOf(u)}</button><small className="soft" style={{ display: 'block' }}>{signedIn(u)}</small></> : <button className="link" onClick={onInvite}>Invite</button>
 /** People who can sign in but are not on the Nigerian team, such as the owners. */
@@ -38,11 +38,63 @@ const chosen = (g: Record<string, number>, k: string) => { const at = g[k] ?? 0;
 /** Set a tab to a choice; a tab that has no "their own" moves up to "See everything", and one that is only on or off is turned on. */
 const setTo = (k: string, v: string): Record<string, number> => { if (v === '0') return { [k]: 0, ['view:' + k]: 0 }; if (!choices(k).length) return { [k]: first(k), ['view:' + k]: 0 }; const n = Number(v.replace('v', '')), m = Math.max(n, low(k)); return WORDS[k] ? { [k]: Math.min(m, 4) } : { [k]: m, ['view:' + k]: v === 'v1' && m === 1 ? 1 : 0 } }
 const ALL: [string, string][] = [['0', 'Off'], ...ACCESS]
-function Switches({ g, set, lock, admin, shut }: { g: Record<string, number>; set: (g: Record<string, number>) => void; lock?: boolean; admin?: boolean; shut?: boolean }) {
-  const areas = AREAS.map(([t, k]) => (admin && t === 'Admin' ? [t, ['team', ...k]] : [t, k]) as [string, string[]])
+function Switches({ g, set, lock, admin, shut, staffOnly }: { staffOnly?: boolean; g: Record<string, number>; set: (g: Record<string, number>) => void; lock?: boolean; admin?: boolean; shut?: boolean }) {
+  const areas = AREAS.filter(([area]) => !staffOnly || area !== 'Admin').map(([t, k]) => (admin && t === 'Admin' ? [t, ['team', ...k]] : [t, k]) as [string, string[]])
   const every = areas.flatMap((x) => x[1])
   return <div className="perms">{!lock && <div className="perm perm-all"><b className="grow">Set every tab to</b><div className="perm-pick"><Pick small label="Set every tab to" any="Choose" value="" options={ALL} onChange={(v) => v && set(Object.assign({ ...g }, ...every.map((k) => setTo(k, v))))} /></div></div>}{areas.map(([title, keys]) => { const on = keys.filter((k) => (g[k] ?? 0) > 0).length; return <details key={title} open={shut ? undefined : true}><summary><b className="grow">{title}</b><span className={on ? 'up' : 'faint'}>{on ? `${on} of ${keys.length} on` : 'All off'}</span></summary>{!lock && keys.length > 1 && <div className="perm perm-all"><span className="grow">Set everything in {title} to</span><div className="perm-pick"><Pick small label={`Set everything in ${title} to`} any="Choose" value="" options={ALL} onChange={(v) => v && set(Object.assign({ ...g }, ...keys.map((k) => setTo(k, v))))} /></div></div>}{keys.map((k) => { const label = (MODULES as Record<string, string>)[k]!, at = g[k] ?? 0, C = choices(k), v = chosen(g, k); return <div key={k} className="perm"><Switch label={label} value={at > 0} disabled={lock} onChange={(on) => set({ ...g, ...setTo(k, on ? String(first(k)) : '0') })} />{at > 0 && C.length > 0 && (lock ? <span className="soft">{C.find((c) => c[0] === v)?.[1]}</span> : <div className="perm-pick"><Pick small label={`${label}: how much`} value={v} options={C} onChange={(x) => set({ ...g, ...setTo(k, x) })} /></div>)}</div> })}</details> })}</div>
 }
+const permissionsUrl = '/api/staff-permissions'
+function ExecutiveAssignment({ data, reload }: { data: any; reload: () => Promise<void> }) {
+  const [busy, act] = useAct(), [choice, setChoice] = useState<string | null>(null)
+  const current = data.executiveId ?? '', id = choice ?? current
+  const selected = data.options.find((u: any) => u.id === current)
+  return <Card title="Executive Admin" acts={selected && <Badge userId={current} />}
+    text="Only the main admin can assign this position. It lets one person manage staff permissions without giving them control of admin accounts.">
+    <div className="row wrap">
+      <div className="grow"><Pick label="Executive Admin account" any="Unassigned" value={id}
+        options={data.options.map((u: any) => [u.id, u.name + ' · ' + u.email])} onChange={setChoice} /></div>
+      {current !== id && <Button kind="main" busy={busy} onClick={() => act(async () => {
+        await api('PUT', permissionsUrl + '/executive', { id: id || null })
+        await refresh()
+        await reload()
+        setChoice(null)
+      }, 'Executive Admin updated')}>{id ? 'Assign Executive Admin' : 'Remove access'}</Button>}
+    </div>
+  </Card>
+}
+function StaffGrants({ person, reload }: { person: any; reload: () => Promise<void> }) {
+  const [busy, act] = useAct(), [draft, setDraft] = useState<Record<string, number> | null>(null)
+  const changes = Object.fromEntries(Object.entries(draft ?? {}).filter(([k,v]) => (person.grants[k] ?? 0) !== v))
+  return <Card title={<span className="row wrap">{person.name}<Badge userId={person.id} v={person.badge} /></span>}
+    text={[person.job_title, person.tier].filter(Boolean).join(' · ')}>
+    <Switches g={draft ?? person.grants} set={setDraft} staffOnly shut lock={busy} />
+    {!!Object.keys(changes).length && <div className="row wrap mt">
+      <Button kind="main" busy={busy} onClick={() => act(async () => {
+        await api('PATCH', permissionsUrl + '/' + person.id, { changes })
+        await reload()
+        setDraft(null)
+        stale('/api/team')
+      }, 'Permissions saved for ' + person.name)}>Save permissions</Button>
+      <Button disabled={busy} onClick={() => setDraft(null)}>Cancel</Button>
+    </div>}
+  </Card>
+}
+export function StaffPermissions() {
+  usePage('Staff permissions')
+  const data = useGet(permissionsUrl), [id, select] = useState('')
+  return <div className="page"><Head title="Staff permissions" text="Choose which tabs each staff member can open and what they can do there." />
+    <Load of={data}>{x => {
+      const person = x.rows.find((u: any) => u.id === id)
+      return <div className="stack">
+        {isOwner() && <ExecutiveAssignment data={x} reload={data.reload} />}
+        <Card title="Team member" text="Only active staff below executive level appear here. Admin accounts are excluded.">
+          <Pick label="Team member" any="Choose a team member" value={id} options={x.rows.map((u: any) => [u.id, [u.name, u.job_title].filter(Boolean).join(' · ')])} onChange={select} />
+        </Card>
+        {person && <StaffGrants key={person.id} person={person} reload={data.reload} />}
+      </div>
+    }}</Load></div>
+}
+
 /** The switches on somebody's profile. Each one is saved as soon as it is touched. */
 export function AccessCard({ u, presets, done }: { u: any; presets: any; done: () => void }) {
   const me = useUser(), [g, setG] = useState<Record<string, number>>(u.grants), waiting = useRef(0), line = useRef<Promise<unknown>>(Promise.resolve()), lock = u.role === 'owner' || u.id === me.id || (u.role === 'admin' && !isOwner()), tabs = AREAS.flatMap((x) => x[1]), on = tabs.filter((k) => (g[k] ?? 0) > 0).length; useEffect(() => { if (!waiting.current) setG(u.grants) }, [JSON.stringify(u.grants)])

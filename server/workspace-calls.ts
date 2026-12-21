@@ -18,8 +18,8 @@ export function callProfile(key:string, phone?:string, at?:string, uid?:string|n
     `SELECT c.started_at,c.number,l.phone_norm,c.user_id FROM main.${table} c
       LEFT JOIN main.leads l ON l.id=c.lead_id
       WHERE c.started_at BETWEEN ? AND ? AND c.deleted_at IS NULL AND c.provider_id IS NULL
-      AND c.direction='Outbound' AND (? IS NULL OR c.user_id=? OR c.user_id IS NULL)`,
-    new Date(instant-600000).toISOString(),new Date(instant+600000).toISOString(),uid??null,uid??null)
+      AND c.direction='Outbound' AND c.provider IN ('manual', ?) AND (? IS NULL OR c.user_id=? OR c.user_id IS NULL)`,
+    new Date(instant-600000).toISOString(),new Date(instant+600000).toISOString(),key.startsWith('rc:')?'ringcentral':'zoom',uid??null,uid??null)
     .filter(r=>(r.phone_norm||phoneNorm(r.number??''))===norm)
     .map(r=>({icl:table==='icl_calls',delta:Math.abs(Date.parse(r.started_at)-instant)})))
   candidates.sort((a,b)=>a.delta-b.delta)

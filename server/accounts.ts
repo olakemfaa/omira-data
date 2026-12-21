@@ -1,5 +1,6 @@
 // Signing in, the main admin account, requests for an account, invitations, and each person's access.
 import QRCode from 'qrcode'
+import { executiveId, leadershipRoutes } from './leadership.ts'
 import { workspaceRoutes, profileInfo } from './workspaces.ts'
 import { z } from 'zod'
 import { AppError, config, denied, log, notFound, same } from './config.ts'
@@ -53,7 +54,14 @@ function kin2Problem(x: any): string | null {
 const leftToDo = (u: any) => { if (u.role === 'owner' || u.role === 'admin') return []; const s = one('SELECT * FROM staff WHERE user_id=? AND deleted_at IS NULL', u.id); if (!s || s.status === 'Former' || (s.country && !/nigeria/i.test(s.country))) return []; return [!s.emergency_name || !s.emergency_phone ? 'emergency' : '', !s.address || !s.pinned || !s.lat ? 'address' : '', !s.birthday || !s.telegram || !(s.whatsapp || s.phone) ? 'about' : ''].filter(Boolean) }
 const ownStaff = (a: Actor, id: string) => { const row = one('SELECT * FROM staff WHERE id=? AND deleted_at IS NULL', id); if (!row || (level(a, 'staff') < 2 && a.staffId !== id)) throw notFound('That staff member'); if (level(a, 'staff') < 3 && a.staffId !== id) throw denied(); return row }
 const PICTURE = /\.(png|jpe?g|webp)$/i, PAPER = /\.(pdf|docx?|png|jpe?g|webp|heic)$/i
-const guard = (a: Actor, u: any) => { if (u.role === 'owner' && a.role !== 'owner') throw denied('Only the main admin can change that account.'); if (u.role === 'admin' && a.role !== 'owner' && u.id !== a.userId) throw denied('Only the main admin can change another admin.') }
+const guard = (a: Actor, u: any) => {
+  if (a.role !== 'owner' && a.userId !== u.id) {
+    const executive = executiveId()
+    if (u.id === executive) throw denied('Only the main admin can change the executive admin account.')
+    if (a.userId === executive && (u.role === 'executive' || one("SELECT 1 FROM staff WHERE user_id=? AND tier='Executive' AND deleted_at IS NULL", u.id)))
+      throw denied('Only the main admin can change another executive.')
+  }
+  if (u.role === 'owner' && a.role !== 'owner') throw denied('Only the main admin can change that account.'); if (u.role === 'admin' && a.role !== 'owner' && u.id !== a.userId) throw denied('Only the main admin can change another admin.') }
 export const publicUser = (u: any) => ({ id: u.id, name: u.name, email: u.email, username: u.username, role: u.role, status: u.status, phone: u.phone, avatar: u.avatar, mfa: !!u.mfa_on, created_at: u.created_at, last_login_at: u.last_login_at, zoom_email: u.zoom_email, grants: grantsFor(u), brainOff: json(u.brain_off, []), badge: one('SELECT badge FROM staff WHERE user_id=? AND deleted_at IS NULL', u.id)?.badge ?? (u.role === 'hr' ? 'HR' : null), staff: one('SELECT id, name FROM staff WHERE user_id=? AND deleted_at IS NULL', u.id) ?? null })
 
 const jobTitles = () => { const m = new Map<string, string>(); for (const t of [...setting<string[]>('job_titles', []), ...all("SELECT DISTINCT job_title t FROM staff WHERE deleted_at IS NULL AND job_title IS NOT NULL AND TRIM(job_title)<>''").map((x) => String(x.t).trim())]) if (!m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); return [...m.values()].sort((a, b) => a.localeCompare(b)) }
@@ -61,9 +69,10 @@ export function accountRoutes(route: Route) {
   { const R = rate().rate; if (R) run('UPDATE staff SET pay_ngn=ROUND(pay_usd*?) WHERE pay_ngn IS NULL AND pay_usd>0', R) } // salaries saved in dollars before naira became the salary
   route('GET', '/api/login-quote', { open: true }, () => anyQuote())
   workspaceRoutes(route)
+  leadershipRoutes(route)
   route('GET', '/api/session', { open: true }, (a) => {
     const site = { company: setting('company', 'Omira Staffing'), setup: !hasOwner(), needsCode: config.hosted, requests: setting('allow_requests', true) }; if (!a) return { user: null, site }
-    const u = who(a.userId); return { site, workspace: profileInfo(a), csrf: a.csrf, pushKey: pushKey(), user: { ...publicUser(u), staffId: a.staffId, timezone: u.timezone, prefs: json(u.prefs, {}), todo: leftToDo(u) }, unread: count('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL', a.userId), requests: isAdmin(a) ? count("SELECT COUNT(*) n FROM account_requests WHERE status='pending'") : 0, chat: count('SELECT COUNT(*) n FROM chat_messages m JOIN chat_members b ON b.room_id=m.room_id AND b.user_id=? WHERE m.at>COALESCE(b.read_at,\'\') AND m.user_id<>? AND m.deleted_at IS NULL', a.userId, a.userId) }
+    const u = who(a.userId); return { site, executiveId: executiveId(), workspace: profileInfo(a), csrf: a.csrf, pushKey: pushKey(), user: { ...publicUser(u), staffId: a.staffId, timezone: u.timezone, prefs: json(u.prefs, {}), todo: leftToDo(u) }, unread: count('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL', a.userId), requests: isAdmin(a) ? count("SELECT COUNT(*) n FROM account_requests WHERE status='pending'") : 0, chat: count('SELECT COUNT(*) n FROM chat_messages m JOIN chat_members b ON b.room_id=m.room_id AND b.user_id=? WHERE m.at>COALESCE(b.read_at,\'\') AND m.user_id<>? AND m.deleted_at IS NULL', a.userId, a.userId) }
   })
   route('POST', '/api/setup', { open: true, limit: 10, about: 'Created the main admin account', kind: 'signin', body: z.object({ name: Name, email: Email, password: Pass, code: z.string().max(200).optional() }) }, async (_a, q) => {
     if (hasOwner()) throw new AppError(409, 'done', 'The main admin account already exists. Sign in instead.'); if (config.hosted && (!config.setupCode || !same(q.body.code ?? '', config.setupCode))) throw new AppError(403, 'setup_code', 'That setup code is not correct.')

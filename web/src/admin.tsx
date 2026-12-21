@@ -3,8 +3,8 @@ import { useState } from 'react'
 import { Brain, Check as Tick, Copy, Download, Footprints, Hammer, LoaderCircle, MoreHorizontal, Plug, RefreshCw, RotateCcw, Square, Trash2, Wrench } from 'lucide-react'
 import { roleName } from './accounts.tsx'
 import { changeText } from '../../shared/custom.ts'
-import { ago, api, can, clock, copy, day, download, go, isOwner, many, num, qs, refresh, size, stale, toast, useAct, useDebounced, useGet, useParams, usePage, when } from './lib.ts'
-import { A, Alert, Button, Card, Confirm, Dialog, Empty, Field, Figures, Head, Icon, Load, Menu, Pages, Period, Pick, SearchBox, Seg, Switch, Tabs, Tag, Text, Wide } from './ui.tsx'
+import { ago, api, can, clock, copy, day, download, go, isAdmin, isOwner, many, num, qs, refresh, size, stale, toast, useAct, useDebounced, useGet, useParams, usePage, when } from './lib.ts'
+import { A, Alert, Button, Card, Check, Confirm, Dialog, Empty, Field, Figures, Head, Icon, Load, Menu, Pages, Period, Pick, SearchBox, Seg, Switch, Tabs, Tag, Text, Wide } from './ui.tsx'
 import { Bars, ChartCard, Columns, Line, Ring } from './charts.tsx'
 
 // ---------- Omira Watch ----------
@@ -66,12 +66,45 @@ export function Connections() {
       {owner && <><OpenAI connected={x.ai.openai} done={() => { s.reload(); stale('/api/brain') }} /><Claude on={x.ai.claude} has={x.ai.key} use={x.ai.use} done={() => s.reload()} /><CloudAi c={x.ai.cloud} done={() => s.reload()} /></>}</div></div>}</Load></div>
 }
 const alertBox = (t: string) => void import('./lib.ts').then((m) => m.toast(t))
+function PhoneAccess({ connected }: { connected: boolean }) {
+  const phone = useGet('/api/ringcentral/phone'), [busy, act] = useAct()
+  const [draft, setDraft] = useState<{ enabled: boolean; clientId: string; users: string[] } | null>(null)
+  return <Load of={phone}>{saved => {
+    const { enabled, clientId, users } = draft ?? saved
+    const selected = users.filter((id: string) => saved.callers.some((u: any) => u.id === id))
+    const save = () => act(async () => {
+      phone.put(await api('PUT', '/api/ringcentral/phone', { enabled, clientId, users: selected }))
+      setDraft(null)
+      stale('/api/call', '/api/dialer')
+    }, 'RingCentral phone settings saved')
+    return <div className="stack tight">
+      <h3>Browser calling</h3>
+      <Switch label="Show the RingCentral phone in the dialer" value={enabled} onChange={v => setDraft({ enabled: v, clientId, users })} />
+      <p className="soft">Only selected people get RingCentral in place of their usual phone. Each person signs in to their own extension and allows microphone access.</p>
+      {enabled && <>
+        <Text label="Embeddable client ID" value={clientId} onChange={v => setDraft({ enabled, clientId: v, users })} maxLength={200}
+          help="Leave blank only for a demo. For team use, enter the public client ID of a RingCentral browser app." />
+        {!clientId.trim() && <Alert tone="warn">Demo mode uses RingCentral’s shared app. Calls use the signed-in extension and can incur charges.</Alert>}
+        {!connected && <Alert tone="warn">Connect the recording service below to import and score recorded calls.</Alert>}
+        <b>Who can use the phone ({selected.length})</b>
+        <div className="stack tight" style={{ maxHeight: 220, overflowY: 'auto' }}>
+          {saved.callers.map((u: any) => <Check key={u.id} label={u.name} help={u.email} value={selected.includes(u.id)}
+            onChange={v => setDraft({ enabled, clientId, users: v ? [...selected, u.id] : selected.filter((id: string) => id !== u.id) })} />)}
+          {!saved.callers.length && <p>Give a team member permission to call first.</p>}
+        </div>
+      </>}
+      {draft && <div className="row"><Button kind="main" disabled={enabled && !selected.length} busy={busy} onClick={save}>Save phone settings</Button><Button disabled={busy} onClick={() => setDraft(null)}>Cancel</Button></div>}
+    </div>
+  }}</Load>
+}
+
 function RingCentral({ r, done }: { r: any; done: () => void }) {
   const [v, setV] = useState({ client: r.client ?? '', secret: '', jwt: '' }), [busy, act] = useAct(), [ask, setAsk] = useState(false), edit = can('connections', 4)
-  return <Card title="RingCentral" text="Your team calls from the RingCentral app as usual. Every recorded call then comes in here by itself, filed to the caller and the lead. The AI writes it out, rates it against your script and coaches the caller." acts={<Tag tone={r.connected ? 'good' : 'idle'}>{r.connected ? 'Connected' : 'Not connected'}</Tag>}><div className="stack">
+  return <Card title="RingCentral" text="Your team can call from the dock or the RingCentral app. Recorded calls are filed against the caller and lead. The AI writes it out, rates it against your script and coaches the caller." acts={<Tag tone={r.connected ? 'good' : 'idle'}>{r.connected ? 'Connected' : 'Not connected'}</Tag>}><div className="stack">
     {r.last && <p className="soft">Last check {ago(r.last.at)}: {r.last.calls} new {r.last.calls === 1 ? 'call' : 'calls'}.{r.last.notes?.length ? ` ${r.last.notes[0]}` : ''}</p>}
     {r.connected && r.unmatched > 0 && <Alert tone="warn">{r.unmatched} {r.unmatched === 1 ? 'call is' : 'calls are'} not linked to anyone here. Give each person the same email in the app as in RingCentral, or choose the caller on the call.</Alert>}
     {r.paused && <Alert>Storage is paused, so recordings stay at RingCentral. They still play, download and get rated here. Turn storage on to keep a copy, because RingCentral deletes old recordings after a while.</Alert>}
+    {edit && isAdmin() && <PhoneAccess connected={r.connected} />}
     <h3>1. Turn on call recording</h3><p>In the RingCentral admin portal, open Phone System, Auto-Receptionist or Users, then Call Recording, and turn on automatic recording for outbound and inbound calls of everyone who calls. RingCentral does not keep calls shorter than 30 seconds.</p>
     <h3>2. Make the app in RingCentral</h3><p>Sign in at developers.ringcentral.com with a Super Admin account. Choose Register App, REST API App, Server-only (No UI), and JWT auth flow. Give it these permissions: Read Call Log, Read Call Recording, Read Accounts, and Call Control (for instant updates). Then open Credentials, JWT, and create one for this app. Copy the three values here.</p>
     <div className="stack"><Text label="Client ID" value={v.client} onChange={(client) => setV({ ...v, client })} disabled={!edit} /><Text label="Client secret" type="password" autoComplete="off" placeholder={r.connected ? 'Saved. Type a new one to change it' : ''} value={v.secret} onChange={(secret) => setV({ ...v, secret })} disabled={!edit} /><Text label="JWT" type="password" autoComplete="off" placeholder={r.connected ? 'Saved. Paste a new one to change it' : ''} value={v.jwt} onChange={(jwt) => setV({ ...v, jwt })} disabled={!edit} />

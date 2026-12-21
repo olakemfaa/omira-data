@@ -1,7 +1,9 @@
 // Holiday themes: the whole app takes the holiday's colors, and the dashboard and sign-in page add falling snow, confetti and a greeting.
 // Major holidays show for the week leading up to the day; smaller ones only on the day. Each person can turn them off on their profile.
 import { useEffect, useMemo, useState } from 'react'
-import { X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Gift, HardHat, Lamp, Vote, Flower2, X } from 'lucide-react'
+import { go } from './lib.ts'
 import { Seg, Switch } from './ui.tsx'
 
 type Look = 'snow' | 'confetti' | 'hearts' | 'shamrocks' | 'eggs' | 'leaves' | 'stars' | 'flag' | 'bats' | 'green' | 'moons'
@@ -27,7 +29,7 @@ export function holidays(y: number): Holiday[] {
   return [
     // New Year starts once Christmas is over, so the two never fight over the same days.
     { key: 'newyear', name: 'New Year', greeting: `Happy New Year! Here's to a big ${y}.`, look: 'confetti', major: true, day: day(y, 1, 1), from: day(y - 1, 12, 27), to: day(y, 1, 2) },
-    { key: 'boxingday', name: 'Boxing Day', greeting: 'Happy Boxing Day. Enjoy the rest of the holiday.', look: 'snow', ...one(day(y, 12, 26)) },
+    { key: 'boxingday', name: 'Boxing Day', greeting: 'Happy Boxing Day. Enjoy the rest of the holiday.', look: 'stars', ...one(day(y, 12, 26)) },
     { key: 'christmas', name: 'Christmas', greeting: 'Merry Christmas from all of us.', look: 'snow', ...week(day(y, 12, 25)) },
     { key: 'valentine', name: "Valentine's Day", greeting: "Happy Valentine's Day.", look: 'hearts', ...one(day(y, 2, 14)) },
     { key: 'stpatrick', name: "St. Patrick's Day", greeting: "Happy St. Patrick's Day. May the luck be with every call today.", look: 'shamrocks', ...one(day(y, 3, 17)) },
@@ -49,11 +51,43 @@ export function holidays(y: number): Holiday[] {
 type Prefs = { off: boolean; skip: string[] }
 const PREFS = 'omira.holidays'
 export function holidayPrefs(): Prefs { try { const p = JSON.parse(localStorage.getItem(PREFS) ?? '{}'); return { off: !!p.off, skip: Array.isArray(p.skip) ? p.skip : [] } } catch { return { off: false, skip: [] } } }
-export function saveHolidayPrefs(p: Prefs) { try { localStorage.setItem(PREFS, JSON.stringify(p)) } catch { /* private browsing */ } applyHoliday(); window.dispatchEvent(new Event('omira-holiday')) }
+// Navigation changes location.search. Keep the chosen preview for this tab until
+// explicitly ended, without reloading the app or disconnecting a phone call.
+const PREVIEW = 'omira.holidayPreview'
+const fromUrl = () => new URLSearchParams(location.search).get('holiday')
+function remember(key: string | null) {
+  if (key && holidays(new Date().getFullYear()).some(h => h.key === key)) sessionStorage.setItem(PREVIEW, key)
+  else sessionStorage.removeItem(PREVIEW)
+}
+if (fromUrl()) remember(fromUrl())
+const preview = () => sessionStorage.getItem(PREVIEW)
+const changed = () => window.dispatchEvent(new Event('omira-holiday'))
+export function setPreview(key: string | null) {
+  if (fromUrl()) {
+    const url = new URL(location.href)
+    url.searchParams.delete('holiday')
+    history.replaceState(history.state, '', url)
+  }
+  remember(key)
+  changed()
+}
+export function saveHolidayPrefs(p: Prefs) {
+  try { localStorage.setItem(PREFS, JSON.stringify(p)) } catch { /* private browsing */ }
+  setPreview(null)
+}
+window.addEventListener('popstate', () => { if (fromUrl()) setPreview(fromUrl()) })
+window.addEventListener('storage', e => { if (e.key === PREFS || e.key === 'omira.palette') changed() })
+let today = new Date().toDateString()
+const rollover = () => {
+  const date = new Date().toDateString()
+  if (today !== date) { today = date; changed() }
+}
+window.setInterval(rollover, 60000)
+document.addEventListener('visibilitychange', rollover)
 
 /** The holiday showing today, if any. `?holiday=easter` previews one, even when holiday themes are off. */
 export function holidayNow(now = new Date()): Holiday | null {
-  const pick = new URLSearchParams(location.search).get('holiday'), y = now.getFullYear(), list = [...holidays(y), ...holidays(y + 1)]
+  const pick = preview(), y = now.getFullYear(), list = [...holidays(y), ...holidays(y + 1)]
   if (pick) return list.find((h) => h.key === pick) ?? null
   const p = holidayPrefs(); if (p.off) return null
   const t = day(y, now.getMonth() + 1, now.getDate())
@@ -65,11 +99,26 @@ export function holidayCalendar(now = new Date()) {
   return [...holidays(y), ...holidays(y + 1)].filter((h) => h.to >= t).sort((a, b) => +a.from - +b.from).filter((h) => !seen.has(h.key) && !!seen.add(h.key))
 }
 /** Recolor the whole app for today's holiday. Called whenever the app paints its colors. */
-export function applyHoliday() { const h = holidayNow(), d = document.documentElement; if (h) d.dataset.holiday = h.look; else delete d.dataset.holiday }
+export function applyHoliday() {
+  const h = holidayNow(), d = document.documentElement
+  // A chosen Nigerian palette keeps its colors on calendar holidays. An explicit
+  // preview temporarily shows the entire holiday, including its palette.
+  if (h && (!d.hasAttribute('data-nigerian') || preview())) d.dataset.holiday = h.look
+  else delete d.dataset.holiday
+  if (h) d.dataset.celebration = h.key
+  else delete d.dataset.celebration
+  d.toggleAttribute('data-preview', !!preview())
+}
 
 const SHAPE: Record<Look, { n: number; fall: boolean }> = { snow: { n: 16, fall: true }, confetti: { n: 54, fall: true }, hearts: { n: 22, fall: false }, shamrocks: { n: 24, fall: true }, eggs: { n: 18, fall: false }, leaves: { n: 26, fall: true }, stars: { n: 30, fall: false }, flag: { n: 30, fall: false }, bats: { n: 14, fall: false }, green: { n: 40, fall: true }, moons: { n: 26, fall: false } }
 const rnd = (seed: number) => { const x = Math.sin(seed * 9301 + 49297) * 233280; return x - Math.floor(x) }
-function Piece({ look, i }: { look: Look; i: number }) {
+function Piece({ look, i, holiday }: { look: Look; i: number; holiday: string }) {
+  if (holiday === 'boxingday') return <Gift className="festive-icon" />
+  if (holiday === 'workersday') return <HardHat className="festive-icon" />
+  if (holiday === 'democracy') return <Vote className="festive-icon" />
+  if (holiday === 'nigeria' && i % 2 === 0) return <i className="ng-flag" />
+  if (holiday === 'eidadha' && i % 2 === 0) return <Lamp className="festive-icon" />
+  if (holiday === 'maulud' && i % 2 === 0) return <Flower2 className="festive-icon" />
   switch (look) {
     case 'hearts': return <svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.3 1.8-2.1 3.3-3.3 5.4-3.3 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z" /></svg>
     case 'shamrocks': return <svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.2" /><circle cx="7.2" cy="12.4" r="4.2" /><circle cx="16.8" cy="12.4" r="4.2" /><path d="M11.4 12h1.2l1.4 10h-2z" /></svg>
@@ -88,12 +137,13 @@ function Piece({ look, i }: { look: Look; i: number }) {
 /** The decorations. `place` is the dashboard or the sign-in page. */
 export function Festive({ place }: { place: 'home' | 'login' }) {
   const [tick, setTick] = useState(0); useEffect(() => { const f = () => setTick((n) => n + 1); window.addEventListener('omira-holiday', f); return () => window.removeEventListener('omira-holiday', f) }, [])
-  const h = useMemo(() => holidayNow(), [tick]), key = h ? `omira.holiday.${h.key}.${new Date().getFullYear()}` : '', [hidden, setHidden] = useState(() => { try { return !!key && localStorage.getItem(key) === 'hidden' } catch { return false } })
-  if (!h || hidden) return null
-  const s = SHAPE[h.look], hide = () => { try { localStorage.setItem(key, 'hidden') } catch { /* private browsing */ } setHidden(true) }
+  const h = useMemo(() => holidayNow(), [tick]), key = h ? `omira.holiday.${h.key}.${h.day.getFullYear()}` : ''
+  const hidden = key && localStorage.getItem(key) === 'hidden'
+  if (!h || (hidden && !preview())) return null
+  const s = SHAPE[h.look], hide = () => { if (preview()) { setPreview(null); return } try { localStorage.setItem(key, 'hidden') } catch { /* private browsing */ } setTick(n => n + 1) }
   return <>
-    <div className={`festive ${h.look}${s.fall ? ' fall' : ' float'}`} aria-hidden="true">{Array.from({ length: s.n }, (_, i) => { const r = rnd(i + 1), q = rnd(i + 101), z = rnd(i + 201); return <span key={i} style={{ left: `${(r * 100).toFixed(2)}%`, top: s.fall ? undefined : `${(q * 92).toFixed(2)}%`, animationDuration: `${(s.fall ? (h.look === 'snow' ? 16 + q * 14 : 9 + q * 12) : 5 + q * 5).toFixed(1)}s`, animationDelay: `-${(z * 20).toFixed(1)}s`, ['--s' as any]: (0.5 + z * 0.9).toFixed(2) }}><Piece look={h.look} i={i} /></span> })}</div>
-    {place === 'home' && <div className={`festive-note ${h.look}`} role="status"><b>{h.greeting}</b><button type="button" className="festive-x" aria-label={`Hide the ${h.name} decorations`} onClick={hide}><X size={15} /></button></div>}
+    {createPortal(<div key={h.key} data-effect={h.key} className={`festive ${h.look}${s.fall ? ' fall' : ' float'}`} aria-hidden="true">{Array.from({ length: s.n }, (_, i) => { const r = rnd(i + 1), q = rnd(i + 101), z = rnd(i + 201); return <span key={i} style={{ left: `${(r * 100).toFixed(2)}%`, top: s.fall ? undefined : `${(q * 92).toFixed(2)}%`, animationDuration: `${(s.fall ? (h.look === 'snow' ? 16 + q * 14 : 9 + q * 12) : 5 + q * 5).toFixed(1)}s`, animationDelay: `-${(z * 20).toFixed(1)}s`, ['--s' as any]: (0.5 + z * 0.9).toFixed(2) }}><Piece holiday={h.key} look={h.look} i={i} /></span> })}</div>, document.body)}
+    {place === 'home' && <div className={`festive-note ${h.look}`} role="status"><b>{h.greeting}</b>{preview() ? <button className="link" onClick={hide}>End preview</button> : <button type="button" className="festive-x" aria-label={`Hide the ${h.name} decorations`} onClick={hide}><X size={15} /></button>}</div>}
     {place === 'login' && <span className={`festive-note login ${h.look}`}>{h.greeting}</span>}
   </>
 }
@@ -102,13 +152,19 @@ const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 
 /** Holiday themes on the profile: on or off, every holiday with the days it shows, and a switch for each one. */
 export function HolidaySettings() {
   const [p, setP] = useState(holidayPrefs), now = holidayNow(), list = useMemo(() => holidayCalendar(), [])
+  useEffect(() => {
+    const sync = () => setP(holidayPrefs())
+    window.addEventListener('omira-holiday', sync)
+    return () => window.removeEventListener('omira-holiday', sync)
+  }, [])
   const save = (n: Prefs) => { setP(n); saveHolidayPrefs(n) }
   return <div className="stack holiday-settings">
     <Seg label="Holiday themes" value={p.off ? 'off' : 'on'} options={[['on', 'On, change automatically'], ['off', 'Off']]} onChange={(v) => save({ ...p, off: v === 'off' })} />
-    <p className="soft">{p.off ? 'The app keeps its usual colors on every holiday.' : now ? `Showing now: ${now.name}.` : 'No holiday is showing today.'} Major holidays change the whole app for the week before the day. Smaller ones change it on the day only. This is saved on this device.</p>
+    {preview() && <button type="button" className="link" onClick={() => setPreview(null)}>End preview</button>}
+    <p className="soft">{p.off ? 'The app keeps its usual colors on every holiday.' : now ? `Showing now: ${now.name}.` : 'No holiday is showing today.'} Previews stay on in this tab until you end them. The Nigerian theme keeps its green colors during automatic holidays.</p>
     {!p.off && <details><summary><b>Every holiday and when it shows</b></summary><div className="stack" style={{ marginTop: 8 }}>{list.map((h) => <div key={h.key} className="row wrap" style={{ gap: 8 }}>
       <Switch label={<><b>{h.name}</b><small>{h.major ? `Major: ${fmt(h.from)} to ${fmt(h.to)}` : `Day only: ${fmt(h.day)}`}</small></>} value={!p.skip.includes(h.key)} onChange={(on) => save({ ...p, skip: on ? p.skip.filter((k) => k !== h.key) : [...p.skip, h.key] })} />
-      <a className="link" href={`?holiday=${h.key}`}>Preview</a>
+      <button type="button" className="link" aria-label={`Preview ${h.name}`} onClick={() => { setPreview(h.key); go('/') }}>Preview</button>
     </div>)}</div></details>}
   </div>
 }

@@ -1,0 +1,49 @@
+.privacy-toggle { flex: none }
+.privacy-standalone { position: fixed; top: 12px; right: 14px; z-index: 100 }
+.privacy-standalone .privacy-toggle { background: var(--surface) }
+:root .privacy-toggle[aria-pressed=true], :root[data-theme] .top .privacy-toggle[aria-pressed=true] { color: var(--on-brand); background: var(--brand); box-shadow: none }
+@media (max-width: 480px) { .top .privacy-toggle { width: 34px; height: 38px; min-width: 34px } }
+@media (max-width: 425px) { .top .top-logo, .top .mini-icl { display: none !important } }
+
+/* Use opaque blocks rather than a reversible visual blur. Preserve layout so sharing
+   doesn't move the page. Suppress hover labels, native links, and text selection too. */
+:root[data-private] :where(
+  [data-sensitive], [data-value-mask], [data-column-mask], [data-field-mask],
+  [data-money-mask] > b, [data-money-mask] > small, [data-input-mask] > :not(label,.lab),
+  .money, .pre, pre, .lines, .call-transcript > :not(header), select[data-input-mask], .talk, .said, .me-said, .person-card > small, .maplibregl-map,
+  .manual-number, .manual-dial .list .grow, .chart, .dock-notes, .rc-phone iframe, .zoom-box,
+  a[href^="otpauth:"], a[href^="mailto:"], a[href^="tel:"], a[href*="wa.me/"], a[href*="t.me/"],
+  input:not([type=checkbox],[type=search],[type=radio],[type=range],[type=button],[type=submit]),
+  input[type=search]:not(:placeholder-shown), textarea, [contenteditable=true], [data-private-page] .fig > b, [data-private-page] .fig > small,
+  [data-private-page] tbody td:not(:first-child), [data-private-page] tfoot td,
+  [data-private-page] .list, [data-private-page] .bars, video, canvas, audio, .toasts
+) {
+  filter: brightness(0) invert(.48) !important;
+  background: #808080 !important;
+  color: transparent !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  caret-color: transparent !important;
+}
+:root[data-private] :is([data-sensitive], [data-value-mask], [data-column-mask], [data-field-mask], .money, .pre, pre, .lines, .call-transcript > :not(header), select[data-input-mask], .talk, .said, .me-said, .chart, .maplibregl-map, .manual-number, .rc-phone iframe, .zoom-box, [data-input-mask] > :not(label,.lab)) * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+:root[data-private] :is([data-column-mask], [data-field-mask], [data-sensitive], [data-value-mask]) { border-radius: 5px }
+:root[data-private] :is([data-value-mask], [data-column-mask], [data-sensitive]) .privacy-toggle { visibility: visible !important }
+:root[data-private] .rc-phone iframe, :root[data-private] .zoom-box iframe { visibility: hidden !important }
+
+:root[data-private] body :is(td[data-column-mask], dd[data-field-mask], .fig[data-money-mask] > b) {
+  position: relative; background: none !important; filter: none !important; color: transparent !important; pointer-events: none !important;
+}
+:root[data-private] body :is(td[data-column-mask], dd[data-field-mask], .fig[data-money-mask] > b) * { visibility: hidden !important }
+:root[data-private] body :is(td[data-column-mask], dd[data-field-mask], .fig[data-money-mask] > b)::after {
+  content: "••••••"; position: absolute; inset: 0; display: flex; align-items: center;
+  padding: 0 8px; font-size: 14px; letter-spacing: .08em; color: var(--soft); line-height: 1;
+}
+:root[data-private] .fig[data-money-mask] > b::after { font-size: 20px; padding: 0 }
+:root[data-private] .fig[data-money-mask] > small { visibility: hidden }

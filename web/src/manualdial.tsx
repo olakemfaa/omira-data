@@ -1,0 +1,55 @@
+import { useRef, useState } from 'react'
+import { Delete, Phone, PhoneCall } from 'lucide-react'
+import { ago, useAct, useGet, usePage } from './lib.ts'
+import { Button, Card, Empty, Head, Load, Tag } from './ui.tsx'
+import { usePrivacy } from './privacy.tsx'
+import { callNow } from './phone.tsx'
+import { openPhone } from './ringcentral.tsx'
+
+type Recent = { id: string; number: string; title: string; started_at: string; ended_at: string | null; outcome: string | null }
+const letters = ['', '', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ']
+
+export default function ManualDial() {
+  usePage('Manual dial')
+  const d = useGet('/api/call/recent', 15), [busy, act] = useAct(), [number, setNumber] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const digits = number.replace(/\D/g, '')
+  const hidden = usePrivacy()
+  const valid = !hidden && /^\+?[\d(). -]+$/.test(number) && (number.startsWith('+') ? /^[1-9]\d{6,14}$/.test(digits) : /^(1)?\d{10}$/.test(digits))
+  const select = (value: string) => { setNumber(value); input.current?.focus() }
+  return <div className="page">
+    <Head title="Manual dial" text="Call a number without a campaign." />
+    <Load of={d}>{({ provider, recent }) => <div className="manual-dial">
+      <Card title="Dial pad" acts={provider === 'ringcentral'
+        ? <Button kind="plain" size="small" icon={PhoneCall} onClick={openPhone}>Open RingCentral</Button>
+        : <Tag tone="idle">{provider === 'zoom' ? 'Zoom Phone' : 'Device phone'}</Tag>}>
+        <form className="stack" onSubmit={e => {
+          e.preventDefault()
+          if (valid && !busy) void act(() => callNow({ number }))
+        }}>
+          {hidden && <p className="soft">Show sensitive information to dial a number.</p>}
+          <div className="manual-number">
+            <input className="in" aria-label="Phone number" ref={input} disabled={hidden} type="tel" autoComplete="off" placeholder="Enter or paste a number" maxLength={40}
+              value={number} onChange={e => setNumber(e.target.value.trimStart())} />
+            {number && <button type="button" className="link" onClick={() => select('')}>Clear</button>}
+          </div>
+          <small className="soft">Use 10 digits for the US or Canada. For other countries, start with + and the country code.</small>
+          <div className="manual-keys">
+            {['1','2','3','4','5','6','7','8','9','+','0'].map(key =>
+              <button type="button" className="btn" key={key} aria-label={key} disabled={hidden || (key === '+' ? !!number : digits.length >= 15)}
+                onClick={() => setNumber(n => n + key)}>{key}<small aria-hidden>{letters[Number(key)]}</small></button>)}
+            <button type="button" className="btn" aria-label="Delete last digit" disabled={!number} onClick={() => setNumber(n => n.slice(0,-1))}><Delete size={21} /></button>
+          </div>
+          <Button wide size="big" type="submit" kind="main" icon={Phone} disabled={!valid} busy={busy}>Call</Button>
+        </form>
+      </Card>
+      <Card title="Your recent calls" text="Select a number to put it on the dial pad.">
+        {recent.length ? <div className="list">{recent.map((c: Recent) =>
+          <button key={c.id} onClick={() => select(c.number)}>
+            <span className="grow">{c.title || c.number}<small>{c.title !== c.number && c.number + ' · '}{ago(c.started_at)}</small></span>
+            {c.outcome && <Tag v={c.outcome} />}
+          </button>)}</div> : <Empty icon={PhoneCall} title="No recent calls" text="The last six numbers you call will appear here." />}
+      </Card>
+    </div>}</Load>
+  </div>
+}
