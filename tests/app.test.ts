@@ -240,6 +240,17 @@ test('lead scraper: a company with offices in many states is marked as national,
   assert.equal(isNational(spreadOf([{ site: 'x', state: 'NY', phone: '1', town: '', nk: 'a' }]).get('x')), false)
   run("DELETE FROM found WHERE find_id IN ('nat-a','nat-b')"); ok(await req(boss, 'DELETE', '/api/r/leads/' + lead))
 })
+test('data sheets: bookkeepers get their own industry, and the business search keeps to the chosen filters', async () => {
+  const { bookkeeperIndustry } = await import('../server/labels.ts')
+  const mk = async (name: string, state: string, industry: string) => { const id = ok(await req(boss, 'POST', '/api/sheets', { name, state })).id; run('UPDATE sheets SET industry=? WHERE id=?', industry, id); const lead = ok(await req(boss, 'POST', '/api/r/leads', { business_name: `Ledgerwise Test ${name}`, sheet_id: id })).row.id; run('UPDATE leads SET industry=? WHERE id=?', industry, lead); return { id, lead } }
+  const bk = await mk('Bookkeeper (AK)', 'AK', 'Accounting'), acc = await mk('Accounting Firm (AK)', 'AK', 'Accounting'), pr = await mk('Print Shop (CA)', 'CA', 'Print shop'), before = one('SELECT COUNT(*) n FROM leads')!.n
+  run("DELETE FROM settings WHERE key='bookkeeper_industry_v1'"); assert.equal(bookkeeperIndustry(), 1); assert.equal(bookkeeperIndustry(), 0, 'runs once')
+  assert.deepEqual([bk, acc, pr].map((x) => one('SELECT industry FROM sheets WHERE id=?', x.id)!.industry), ['Bookkeeper', 'Accounting', 'Print shop']); assert.deepEqual([bk, acc].map((x) => one('SELECT industry FROM leads WHERE id=?', x.lead)!.industry), ['Bookkeeper', 'Accounting']); assert.equal(one('SELECT COUNT(*) n FROM leads')!.n, before, 'no row added or removed')
+  const kinds = ok(await req(boss, 'GET', '/api/sheets')).rows.map((s: any) => s.industry); assert.ok(kinds.includes('Bookkeeper') && kinds.includes('Accounting'))
+  const hit = async (o: Record<string, string>) => ok(await req(boss, 'GET', '/api/lead-search?' + new URLSearchParams({ q: 'Ledgerwise Test', ...o }))).rows.map((r: any) => r.id).sort()
+  assert.deepEqual(await hit({}), [bk.lead, acc.lead, pr.lead].sort()); assert.deepEqual(await hit({ industry: 'Accounting' }), [acc.lead]); assert.deepEqual(await hit({ industry: 'Bookkeeper' }), [bk.lead]); assert.deepEqual(await hit({ state: 'CA' }), [pr.lead]); assert.deepEqual(await hit({ state: 'CA', industry: 'Accounting' }), [])
+  for (const x of [bk, acc, pr]) { run('DELETE FROM leads WHERE id=?', x.lead); run('DELETE FROM sheets WHERE id=?', x.id) }
+})
 integration('lead scraper: builds a data sheet from local directories', async () => {
   // A whole search against two small made-up directories, with no internet.
   const { DuckDBInstance } = await import('@duckdb/node-api'), { mkdirSync } = await import('node:fs'), box = join(dir, 'finder'); mkdirSync(box, { recursive: true }); const db = await DuckDBInstance.create(':memory:'), c = await db.connect(), P = (f: string) => join(box, f).replace(/\\/g, '/')

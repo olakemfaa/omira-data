@@ -1,5 +1,5 @@
 // Every data sheet is named the same way: Type of Business (STATE). Whatever somebody types is put into that shape.
-import { all, one, update } from './db.ts'
+import { all, now, one, run, tx, update } from './db.ts'
 import { KINDS, readAsk, STATES, type Kind } from './kinds.ts'
 
 const CODE = new Map(Object.entries(STATES).map(([c, n]) => [n.toLowerCase(), c])); CODE.set('washington dc', 'DC').set('washington, dc', 'DC').set('washington d.c.', 'DC').set('washington, d.c.', 'DC')
@@ -42,6 +42,14 @@ export function sheetName(raw: string, state?: any, o: { sure?: boolean; states?
 }
 /** Sheets of the same type share one industry, so the industry filter shows them together. */
 export function sameIndustry(name: string, fallback: string | null, not = ''): string | null { const t = readName(name).type, n = new Map<string, number>(); for (const s of all("SELECT name, industry FROM sheets WHERE deleted_at IS NULL AND industry IS NOT NULL AND industry<>'' AND id<>?", not)) if (readName(s.name).type === t) n.set(s.industry, (n.get(s.industry) ?? 0) + 1); return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? fallback }
+/** Once (Ola, 2026-12-21): the bookkeeper sheets were filed under Accounting, so the industry filter had no Bookkeeper. Only the industry label of those
+ *  sheets and their rows changes; no row is added, removed or merged, and Accounting keeps every other sheet. */
+export function bookkeeperIndustry() {
+  if (one("SELECT 1 x FROM settings WHERE key='bookkeeper_industry_v1'")) return 0
+  const ids = all("SELECT id, name FROM sheets WHERE industry='Accounting'").filter((s) => readName(s.name).type === 'Bookkeeper').map((s) => s.id as string)
+  tx(() => { for (const id of ids) { run("UPDATE sheets SET industry='Bookkeeper' WHERE id=?", id); run("UPDATE leads SET industry='Bookkeeper' WHERE sheet_id=? AND industry='Accounting'", id) } run("INSERT OR REPLACE INTO settings (key, value) VALUES ('bookkeeper_industry_v1', ?)", JSON.stringify({ at: now(), sheets: ids.length })) })
+  return ids.length
+}
 /** Runs when the app starts, so a sheet that came in another way is named properly too. */
 export function tidySheets() {
   let n = 0; for (const s of all('SELECT * FROM sheets WHERE deleted_at IS NULL ORDER BY created_at')) { const many = readName(s.name).states, r = sheetName(s.name, s.state, { sure: true, not: s.id, ...(many.length > 1 && !s.state ? { states: many } : {}) }); if (r.name !== s.name || (r.state ?? null) !== (s.state ?? null)) { update('sheets', s.id, { name: r.name, state: r.state }); n++ } } return n
