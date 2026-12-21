@@ -141,6 +141,22 @@ test('a business already in the sheet gets the new details, and nothing is lost'
     mc.scoreLeads(); assert.equal(db.one('SELECT email_score FROM leads WHERE id=?', stuck)!.email_score, 0) // and stays drained on the next pass
     db.run("UPDATE leads SET dm_name='   ', dm_score=NULL WHERE id=?", stuck) // a name that is only spaces is unscorable too
     mc.scoreLeads(); assert.equal(db.one('SELECT dm_score FROM leads WHERE id=?', stuck)!.dm_score, 0)
+    // A corrected email is sent to Mailstream again; an old send with no recorded email is left alone (no mass re-send).
+    const { unsent } = await import('../server/mailstream.ts')
+    const ms = { id: db.uuid(), name: 'Mail Test (NJ)', state: 'NJ', industry: 'Gyms' }; db.insert('sheets', { ...ms, created_at: db.now(), updated_at: db.now() })
+    const mids = addRows(null, ms,[{ business_name: 'A Gym', phone: '6095550101', town: 'Newark', email: 'a@agym.test' }, { business_name: 'B Gym', phone: '6095550102', town: 'Newark', email: 'b@bgym.test' }, { business_name: 'C Gym', phone: '6095550103', town: 'Newark', email: 'c@cgym.test' }]).ids as string[]
+    const [a, b, c] = mids
+    assert.equal(unsent(ms.id).length, 3) // none sent yet → all three waiting
+    db.run('INSERT INTO mail_sent (lead_id, import_id, email) VALUES (?,?,?)', a, 'imp1', 'a@agym.test') // A sent at its current email
+    db.run('INSERT INTO mail_sent (lead_id, import_id, email) VALUES (?,?,?)', b, 'imp1', 'old-b@bgym.test') // B sent at an email since corrected
+    db.run('INSERT INTO mail_sent (lead_id, import_id, email) VALUES (?,?,?)', c, 'imp1', null) // C sent before emails were recorded
+    const todo = new Set(unsent(ms.id).map((r: any) => r.id))
+    assert.ok(!todo.has(a), 'A: same email, not re-sent')
+    assert.ok(todo.has(b), 'B: corrected email, re-sent')
+    assert.ok(!todo.has(c), 'C: legacy row with no recorded email, left alone')
+    // Once B is re-recorded at its current email, it drains and is not sent in an endless loop.
+    db.run('UPDATE mail_sent SET email=? WHERE lead_id=?', 'b@bgym.test', b)
+    assert.ok(!new Set(unsent(ms.id).map((r: any) => r.id)).has(b), 'B drains after being re-recorded')
   } finally { await app.close() }
 })
 
