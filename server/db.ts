@@ -89,6 +89,9 @@ export function database() {
     d.exec('CREATE INDEX IF NOT EXISTS clock_user ON clock(user_id, started_at)')
     // The nationwide chain check counts each website across every search (national.ts).
     d.exec('CREATE INDEX IF NOT EXISTS found_site ON found(site)')
+    // The finder dashboard and each search page count found rows per search over and over. Without this,
+    // every "... WHERE find_id=?" count scanned the whole found table, so the polling froze the server.
+    d.exec('CREATE INDEX IF NOT EXISTS found_find ON found(find_id)')
     for (const r of RESOURCES) {
       d.exec(`CREATE TABLE IF NOT EXISTS ${r.key} (id TEXT PRIMARY KEY, created_at TEXT, updated_at TEXT, created_by TEXT, deleted_at TEXT)`); const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name))
       for (const f of r.fields) if (!have.has(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); for (const x of EXTRA[r.key] ?? []) if (!have.has(x.split(' ')[0]!)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${x}`)
