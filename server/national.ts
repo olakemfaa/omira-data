@@ -29,8 +29,9 @@ export const nationalWhy = (s: Spread) => `National company: ${s.places} locatio
 
 /** Runs after a search. Gives this search's rows their website and name keys, then marks every national company it finds, in this search and in earlier ones. */
 export function checkNational(findId: string): { sites: number; marked: number; flagged: number } {
-  const mine = all<{ k: number; website: string; business_name: string }>('SELECT k, website, business_name FROM found WHERE find_id=?', findId)
-  tx(() => { for (const r of mine) run('UPDATE found SET site=?, nk=? WHERE find_id=? AND k=?', siteKeyOf(r.website), nameKeyOf(r.business_name), findId, r.k) })
+  // The keys are saved with each row; only rows whose website the deeper dive changed are written again, so a big search finishes without a pause.
+  const mine = all<{ k: number; website: string; business_name: string; site: string | null; nk: string | null }>('SELECT k, website, business_name, site, nk FROM found WHERE find_id=?', findId)
+  tx(() => { for (const r of mine) { const s = siteKeyOf(r.website), n = nameKeyOf(r.business_name); if (s !== r.site || n !== r.nk) run('UPDATE found SET site=?, nk=? WHERE find_id=? AND k=?', s, n, findId, r.k) } })
   const sites = [...new Set(mine.map((r) => siteKeyOf(r.website)).filter(Boolean))], found: string[] = []
   for (let i = 0; i < sites.length; i += 400) { const part = sites.slice(i, i + 400), spread = spreadOf(all<Seen>(`SELECT site, state, phone, town, nk FROM found WHERE site IN (${part.map(() => '?').join(',')})`, ...part)); for (const [s, x] of spread) if (isNational(x)) found.push(s) }
   let marked = 0, flagged = 0; const at = now(), day = at.slice(0, 10)
@@ -46,8 +47,8 @@ export function checkNational(findId: string): { sites: number; marked: number; 
 }
 
 /** Once, in small steps: earlier searches get their website and name keys, so the next search can count them. One search at a time, so the site never waits. */
-export function fillKeys(findId: string) {
-  const rows = all<{ k: number; website: string; business_name: string }>('SELECT k, website, business_name FROM found WHERE find_id=? AND site IS NULL', findId)
+export function fillKeys(findId: string, step = 1500) {
+  const rows = all<{ k: number; website: string; business_name: string }>('SELECT k, website, business_name FROM found WHERE find_id=? AND site IS NULL LIMIT ?', findId, step)
   tx(() => { for (const r of rows) run('UPDATE found SET site=?, nk=? WHERE find_id=? AND k=?', siteKeyOf(r.website), nameKeyOf(r.business_name), findId, r.k) })
   return rows.length
 }
