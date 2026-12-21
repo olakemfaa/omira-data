@@ -134,6 +134,13 @@ test('a business already in the sheet gets the new details, and nothing is lost'
     const g = addRows(null, sheet, [{ business_name: 'Guess Test Gym', phone: '6095550003', town: 'Camden', website: 'https://guessgym.test', dm_name: 'Mia', notes: 'Contact: Mia Ross.' }]).ids[0]!
     assert.ok(mc.makeGuesses() >= 1); const gl = db.one('SELECT email, email_others, guess FROM leads WHERE id=?', g)!
     assert.equal(gl.email ?? null, null); assert.equal(gl.guess, 'done'); assert.match(gl.email_others, /mia\.ross@guessgym\.test \(Guessed from the DM's name, not checked\)/)
+    // A set-but-unscorable field drains instead of being rewritten on every pass (which pinned the event loop).
+    const stuck = addRows(null, sheet, [{ business_name: 'No At Gym', phone: '6095550004', town: 'Camden' }]).ids[0]!
+    db.run("UPDATE leads SET email='see our website', email_score=NULL, dm_name=NULL, dm_score=NULL WHERE id=?", stuck) // email has no "@": unscorable
+    mc.scoreLeads(); assert.equal(db.one('SELECT email_score FROM leads WHERE id=?', stuck)!.email_score, 0) // floored to 0, so the row no longer matches the to-score query
+    mc.scoreLeads(); assert.equal(db.one('SELECT email_score FROM leads WHERE id=?', stuck)!.email_score, 0) // and stays drained on the next pass
+    db.run("UPDATE leads SET dm_name='   ', dm_score=NULL WHERE id=?", stuck) // a name that is only spaces is unscorable too
+    mc.scoreLeads(); assert.equal(db.one('SELECT dm_score FROM leads WHERE id=?', stuck)!.dm_score, 0)
   } finally { await app.close() }
 })
 

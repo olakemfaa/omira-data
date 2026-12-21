@@ -50,7 +50,15 @@ export function leadScores(l: any) { const L = learned(), p = fullName(l); retur
 /** Gives every sheet row that has none yet its scores, a few thousand at a time. */
 export function scoreLeads(max = 5000) {
   const rows = all("SELECT id, email, email_from, website, dm_name, dm_title, dm_from, notes, email_status FROM leads WHERE deleted_at IS NULL AND ((email IS NOT NULL AND email<>'' AND email_score IS NULL) OR (dm_name IS NOT NULL AND dm_name<>'' AND dm_score IS NULL)) LIMIT ?", max)
-  tx(() => { for (const l of rows) { const s = leadScores(l); run('UPDATE leads SET email_score=?, dm_score=? WHERE id=?', s.email_score, s.dm_score, l.id) } }); return rows.length
+  tx(() => { for (const l of rows) { const s = leadScores(l)
+    // A row is picked while its email (or dm_name) is set but the matching score is still null. A value
+    // that cannot be scored — an email with no "@", a name that is only spaces — scores null, so without
+    // a floor the row is picked and rewritten on every pass, for good, pinning the event loop. Store 0
+    // for a set-but-unscorable field so it drains. (A truly empty field keeps null; its clause, which
+    // needs the field non-empty, already cannot re-match, so null there is harmless.)
+    const email_score = s.email_score ?? (l.email != null && String(l.email) !== '' ? 0 : null)
+    const dm_score = s.dm_score ?? (l.dm_name != null && String(l.dm_name) !== '' ? 0 : null)
+    run('UPDATE leads SET email_score=?, dm_score=? WHERE id=?', email_score, dm_score, l.id) } }); return rows.length
 }
 /** Joins readable lists, one entry per address, never losing one. */
 export function joinText(old: any, add: string) { const l = String(old ?? '').split('; ').filter(Boolean), keys = new Set(l.map((x) => x.split(' (')[0]!.toLowerCase())); for (const x of add.split('; ').filter(Boolean)) { const k = x.split(' (')[0]!.toLowerCase(); if (!keys.has(k)) { keys.add(k); l.push(x) } } return l.join('; ') }
@@ -58,7 +66,7 @@ export function joinText(old: any, add: string) { const l = String(old ?? '').sp
 // ---------- the background mailbox check ----------
 type State = { can: boolean | null; at: string | null; why?: string; /** Asking mail servers about guessed addresses waits for Ola's yes: guesses are still made and kept, just not asked about. */ guesses?: boolean }
 const askGuesses = () => !!setting<State>('mailcheck', { can: null, at: null }).guesses
-let busy = false, timer: NodeJS.Timeout | null = null, stopped = false
+let busy = false, timer: NodeJS.Timeout | null = null, stopped = false, lastPrep = 0
 const opts = () => ({ helo: 'omiradata.com', from: 'check@omiradata.com', ms: 40_000 })
 /** Whether this server may talk to other mail servers. Asked again every six hours when the answer was no. */
 async function allowed(): Promise<boolean> {
@@ -107,7 +115,9 @@ export async function round(o: { port?: number; hosts?: string[] } = {}) {
 export function makeGuesses() { let n = 0; for (const j of pick()) if (j.guesses.length) { save({ ...j, found: [], leads: [] }, {}); n += j.guesses.length } return n }
 async function tick() {
   if (busy || stopped) return; busy = true; let wait = 20_000
-  try { scoreLeads(1500); makeGuesses(); if (await allowed()) { const n = await round(); if (n) wait = 5000 } else wait = 10 * 60_000 } catch (e) { log('error', 'mailbox check', { error: String(e).slice(0, 300) }) } finally { busy = false; if (!stopped) timer = setTimeout(tick, wait).unref() }
+  // Scoring and guessing are housekeeping, not urgent: run them at most once a minute, so they cannot
+  // pin the single event-loop thread when a mail round keeps rescheduling every few seconds.
+  try { if (Date.now() - lastPrep > 60_000) { lastPrep = Date.now(); scoreLeads(1500); makeGuesses() } if (await allowed()) { const n = await round(); if (n) wait = 5000 } else wait = 10 * 60_000 } catch (e) { log('error', 'mailbox check', { error: String(e).slice(0, 300) }) } finally { busy = false; if (!stopped) timer = setTimeout(tick, wait).unref() }
 }
 export const stopMailcheck = () => { stopped = true; if (timer) clearTimeout(timer) }
 
