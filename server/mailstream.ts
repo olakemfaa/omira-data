@@ -47,10 +47,13 @@ async function pair(l: Link, lists: List[], sheets: Sheet[], say: (m: string) =>
   const known = new Map(all('SELECT sheet_id, list_id, state FROM mail_sheets').map((x) => [x.sheet_id, x])); for (const s of sheets) { const k = known.get(s.id); if (k?.list_id) take(s, lists.find((x) => x.id === k.list_id)) }
   for (const s of sheets) take(s, lists.find((x) => !used.has(x.id) && plain(x.name) === plain(s.name)))
   const left = sheets.filter((s) => s.n && !there.has(s.id)), free = lists.filter((x) => !used.has(x.id) && x.n), near = (s: Sheet, x: List) => x.n >= s.n * 0.5 && x.n <= s.n * 1.5 + 5, seen = new Map<string, any[]>(); if (!left.length || !free.length) return there
-  say('Comparing the businesses in both apps'); const hits: { s: Sheet; x: List; share: number }[] = []
-  for (const s of left) { const f = free.filter((x) => near(s, x)); if (!f.length) continue; const emails = new Set<string>(), phones = new Set<string>(), names = new Set<string>(); for (const r of rowsOf(s.id)) { const e = firstEmail(r.email), p = phoneNorm(r.phone ?? ''); if (e) emails.add(e); if (p.length === 10) phones.add(p); if (r.business_name) names.add(plain(r.business_name) + '|' + plain(r.town ?? '')) }
-    for (const x of f) { if (!seen.has(x.id)) seen.set(x.id, (await get(`/api/contacts?list=${x.id}&limit=200&sort=company`, l)).items); const c = seen.get(x.id)!; if (c.length) hits.push({ s, x, share: c.filter((y) => (y.email && emails.has(String(y.email).toLowerCase())) || (y.phone && phones.has(phoneNorm(y.phone))) || names.has(plain(y.company ?? '') + '|' + plain(y.city ?? ''))).length / c.length }) } }
-  for (const h of hits.filter((h) => h.share >= 0.7).sort((a, b) => b.share - a.share || Math.abs(a.s.n - a.x.n) - Math.abs(b.s.n - b.x.n))) take(h.s, h.x)
+  // Matching a sheet to a list by its businesses only tidies where leads land. If Mailstream stumbles while comparing, leave these sheets to go to a list of their own rather than stop the whole sync.
+  try {
+    say('Comparing the businesses in both apps'); const hits: { s: Sheet; x: List; share: number }[] = []
+    for (const s of left) { const f = free.filter((x) => near(s, x)); if (!f.length) continue; const emails = new Set<string>(), phones = new Set<string>(), names = new Set<string>(); for (const r of rowsOf(s.id)) { const e = firstEmail(r.email), p = phoneNorm(r.phone ?? ''); if (e) emails.add(e); if (p.length === 10) phones.add(p); if (r.business_name) names.add(plain(r.business_name) + '|' + plain(r.town ?? '')) }
+      for (const x of f) { if (!seen.has(x.id)) seen.set(x.id, (await get(`/api/contacts?list=${x.id}&limit=200&sort=company`, l)).items); const c = seen.get(x.id)!; if (c.length) hits.push({ s, x, share: c.filter((y) => (y.email && emails.has(String(y.email).toLowerCase())) || (y.phone && phones.has(phoneNorm(y.phone))) || names.has(plain(y.company ?? '') + '|' + plain(y.city ?? ''))).length / c.length }) } }
+    for (const h of hits.filter((h) => h.share >= 0.7).sort((a, b) => b.share - a.share || Math.abs(a.s.n - a.x.n) - Math.abs(b.s.n - b.x.n))) take(h.s, h.x)
+  } catch { /* smart matching is optional; carry on with the lists we already paired by id and name */ }
   return there
 }
 
