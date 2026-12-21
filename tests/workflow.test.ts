@@ -37,6 +37,16 @@ test('sheet imports and subsequent lead conversions reconcile with each drilldow
   assert.equal(preview.counts['Missing number'],1)
   assert.equal(one('SELECT COUNT(*) n FROM lead_leases').n,0)
 })
+test('duplicate checks use a phone lookup per row and keep numbers on different sheets independent',async()=>{
+  const {duplicate}=await import('../server/call-work.ts')
+  const {all}=await import('../server/db.ts')
+  const plan=all(`EXPLAIN QUERY PLAN SELECT l.id FROM leads l WHERE l.sheet_id=? AND l.deleted_at IS NULL AND NOT ${duplicate}`,sheet)
+  assert.ok(plan.some(p=>/SEARCH z USING .*leads_phone/.test(p.detail)),JSON.stringify(plan))
+  insert('leads',{id:uuid(),sheet_id:uuid(),row_no:-1,business_name:'Elsewhere',phone_norm:'5550100'})
+  const pre=await request('GET','/api/dialer/readiness/'+campaign+'?bucket=Repeats')
+  assert.equal(pre.rows.length,1)
+  assert.notEqual(pre.rows[0].id,lead)
+})
 test('retry, duplicate, explicit installment and changed receipt',async()=>{
   const id=uuid()
   insert('staff',{id,name:'Demo',status:'Working',pay_usd:25,created_at:now(),updated_at:now()})

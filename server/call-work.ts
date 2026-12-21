@@ -13,10 +13,12 @@ export function openNow(c:any, state:string, time=DateTime.now()) {
   return local.weekday <= 5 && hour >= (c.from_hour || '09:00') && hour < (c.to_hour || '17:00')
 }
 // Same-number rows remain on the sheet. Only the first active copy enters the ordinary queue.
-export const duplicate = `EXISTS (SELECT 1 FROM leads z WHERE z.phone_norm=l.phone_norm AND z.sheet_id=l.sheet_id AND z.deleted_at IS NULL AND (COALESCE(z.row_no,0),z.id)<(COALESCE(l.row_no,0),l.id))`
+// Keep the correlated lookup on leads_phone. Unary + disqualifies the sheet
+// index here (also through the icL view), avoiding a sheet scan per phone.
+export const duplicate = `EXISTS (SELECT 1 FROM leads z WHERE z.phone_norm=l.phone_norm AND +z.sheet_id=l.sheet_id AND z.deleted_at IS NULL AND (COALESCE(z.row_no,0),z.id)<(COALESCE(l.row_no,0),l.id))`
 export const reserved = `EXISTS (SELECT 1 FROM leads p JOIN followups f ON f.lead_id=p.id WHERE p.phone_norm=l.phone_norm AND p.deleted_at IS NULL AND f.status='Open' AND f.deleted_at IS NULL)`
 export const occupied = `EXISTS (SELECT 1 FROM leads p JOIN lead_leases k ON k.lead_id=p.id WHERE p.phone_norm=l.phone_norm AND k.until>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
-export const blocked = 'EXISTS (SELECT 1 FROM leads z WHERE z.phone_norm=l.phone_norm AND z.do_not_call=1)'
+export const blocked = `EXISTS (SELECT 1 FROM leads z WHERE COALESCE(l.phone_norm,'')<>'' AND z.phone_norm=l.phone_norm AND z.do_not_call=1)`
 export const eligible = `l.stage NOT IN ('Won','Lost','Meeting booked','Proposal sent','Negotiation') AND COALESCE(l.attempts,0)<?`
 export function available(closer:string, at:string, minutes=30, omit='') {
   return !one(`SELECT 1 FROM meetings WHERE closer_id=? AND deleted_at IS NULL AND id<>?
@@ -69,14 +71,14 @@ export function callWork(route:Route) {
     const rows=all(`SELECT f.id,f.owner_id,f.due_at,f.reason,f.notes,u.name owner,l.business_name,
       (SELECT notes FROM calls WHERE lead_id=l.id AND deleted_at IS NULL AND notes<>'' ORDER BY started_at DESC LIMIT 1) recent
       FROM followups f JOIN leads l ON l.id=f.lead_id LEFT JOIN users u ON u.id=f.owner_id
-      WHERE f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=? AND l.deleted_at IS NULL AND NOT ${blocked}
+      WHERE f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=? AND l.deleted_at IS NULL AND COALESCE(l.do_not_call,0)=0 AND COALESCE(l.phone_norm,'')<>'' AND NOT ${blocked}
       ORDER BY f.due_at LIMIT 100`,now())
     return {rows,people:setters()}
   })
   route('POST','/api/coverage/:id',{about:'Handed off overdue callback',body:z.object({owner:z.string().nullable(),to:z.string()})},(a,q)=>tx(()=>{
     if(!canCover(a) || !setters().some(u=>u.id===q.body.to)) throw denied()
     const f=one(`SELECT f.* FROM followups f JOIN leads l ON l.id=f.lead_id WHERE f.id=? AND f.status='Open'
-      AND f.deleted_at IS NULL AND f.due_at<=? AND l.deleted_at IS NULL AND NOT ${occupied} AND NOT ${blocked}
+      AND f.deleted_at IS NULL AND f.due_at<=? AND l.deleted_at IS NULL AND COALESCE(l.do_not_call,0)=0 AND COALESCE(l.phone_norm,'')<>'' AND NOT ${occupied} AND NOT ${blocked}
       AND NOT EXISTS(SELECT 1 FROM dial_sessions d WHERE d.lead_id=l.id AND d.ended_at IS NULL AND d.state IN ('dialing','talking','wrapping'))`,q.params.id,now())
     if(!f || f.owner_id!==q.body.owner || f.owner_id===q.body.to) throw fail('This callback is in use or has changed. Refresh the queue.')
     update('followups',f.id,{owner_id:q.body.to,updated_at:now()})

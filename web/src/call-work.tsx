@@ -17,8 +17,11 @@ export function Readiness({id}:{id:string}){
 }
 export function Coverage(){
   const d=useGet('/api/coverage',60), [busy,act]=useAct(), [to,setTo]=useState<Record<string,string>>({})
-  if(!d.data?.rows?.length) return null
+  if(d.error) return <Card>Could not load overdue callbacks. <Button size="small" onClick={d.reload}>Retry</Button></Card>
+  if(!d.data?.people) return null
   return <Card><details><summary>Hand off overdue callbacks ({d.data.rows.length})</summary>
+    <div className="row between">{!d.data.rows.length && <small>No overdue callbacks to hand off.</small>}
+      <Button size="small" busy={d.busy} onClick={d.reload}>Refresh callbacks</Button></div>
     <ul className="list">{d.data.rows.map((f:any)=><li key={f.id} className="wrap">
       <span className="grow"><b>{f.business_name}</b> · {f.owner || 'Unassigned'} · {when(f.due_at)}
         <small data-sensitive>{[f.reason,f.notes,f.recent].filter(Boolean).join(' · ')}</small></span>
