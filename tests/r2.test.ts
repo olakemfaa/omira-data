@@ -98,6 +98,19 @@ test('restore brings a file back from R2, and eviction stands down while it runs
   try { await r2.evict(0); assert.equal(existsSync(files.pathOf(h)), true, 'eviction does not remove what a restore just brought back') } finally { delete process.env.STORAGE_RESTORE }
 })
 
+test('a large file and a large backup are streamed up whole, not held in memory', async () => {
+  process.env.R2_STREAM_OVER = '100' // anything over 100 bytes takes the streaming path, so a small test file exercises it
+  try {
+    const b = Buffer.from('%PDF streamed ' + uuid() + ' ' + 'x'.repeat(1000))
+    files.store({ name: 'streamed.pdf', data: b }, { resource: 'staff', recordId: 'x' })
+    await until(() => r2.known(r2.fileKey(sha(b))))
+    assert.deepEqual(kept.get(r2.fileKey(sha(b))), b, 'the streamed file in R2 matches byte for byte')
+    rmSync(files.pathOf(sha(b))); await files.local(sha(b)); assert.deepEqual(readFileSync(files.pathOf(sha(b))), b, 'and it comes back whole')
+    const k = createBackup(); await r2.sweep()
+    assert.deepEqual(kept.get(`backups/${k.file.split(/[\\/]/).pop()}`), readFileSync(k.file), 'the streamed backup in R2 matches byte for byte')
+  } finally { delete process.env.R2_STREAM_OVER }
+})
+
 test('R2_OFF turns storage off even when the keys are set', () => {
   process.env.R2_OFF = '1'; try { assert.equal(r2.r2On(), false) } finally { delete process.env.R2_OFF }
   assert.equal(r2.r2On(), true)
