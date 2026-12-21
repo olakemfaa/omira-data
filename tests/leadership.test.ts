@@ -102,6 +102,40 @@ test('private preferences persist, use safe defaults and respect executive revoc
   assert.equal((await req(executive,'GET','/api/session')).user.prefs.personal.executive,false)
 })
 
+test('paired appearance is owner-only, applies once and preserves independent choices', async () => {
+  const enable = path + '/executive-appearance', pair = { executiveId: executive.id }
+  await req(owner,'PUT',path+'/executive',{id:executive.id})
+  const profile = async (me: typeof owner) => (await req(me,'GET','/api/session')).user.prefs
+  const configure = (me: typeof owner, personal: object) => req(me,'PATCH','/api/me',{prefs:{personal}})
+  for (const who of [owner,executive]) await req(who,'PATCH','/api/me',{prefs:{welcomed:true}})
+  await configure(owner,{accent:'Rose',art:'Waves',executive:false})
+  await configure(executive,{name:'Test',cover:'Woven',executive:false})
+  const other = await profile(junior)
+  for (const who of [admin,executive,junior]) await req(who,'PUT',enable,pair,403)
+  await req(owner,'PUT',enable,{executiveId:junior.id},403)
+  await req(owner,'PUT',enable,{...pair,role:'owner'},422)
+  assert.equal((await profile(owner)).personal.executive,false)
+  assert.equal((await req(owner,'PUT',enable,pair)).enabled,2)
+  const a = await profile(owner), b = await profile(executive)
+  assert.ok(a.personal.executive && b.personal.executive && a.welcomed && b.welcomed)
+  assert.equal(a.personal.executiveAccent,'Champagne gold')
+  assert.equal(a.personal.art,'Waves')
+  assert.equal(b.personal.cover,'Woven')
+  assert.equal(b.personal.name,'Test')
+  assert.deepEqual(await profile(junior),other)
+  await configure(owner,{...a.personal,executiveAccent:'Emerald'})
+  await configure(executive,{...b.personal,executiveAccent:'Lavender'})
+  assert.equal((await profile(owner)).personal.executiveAccent,'Emerald')
+  assert.equal((await profile(executive)).personal.executiveAccent,'Lavender')
+  await configure(owner,{...a.personal,executive:false})
+  assert.equal((await profile(owner)).personal.accent,'Rose')
+  assert.equal((await profile(owner)).personal.executive,false)
+  assert.equal((await profile(executive)).personal.executive,true)
+  await req(owner,'PUT',path+'/executive',{id:null})
+  await req(owner,'PUT',enable,pair,403)
+  assert.equal((await profile(executive)).personal.executive,false)
+})
+
 test('both read levels show public photos and keep staff data scoped to self', async () => {
   const id = one('SELECT id FROM staff WHERE user_id=?', senior.id).id
   update('staff',id,{address:'Secret lane',phone:'1111111111',pay_ngn:72811,emergency_name:'Private contact',photo:'demo-photo'})

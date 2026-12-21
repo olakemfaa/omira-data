@@ -10,7 +10,7 @@
 .personal-hero[data-light=afternoon] { --phase:#624315 }
 .personal-hero[data-light=night] { --phase:#172953 }
 :root .personal-hero.hero[data-gold], :root[data-theme] .top .me-pill:has([data-gold]), .personal-moment[data-gold] {
-  background-color:#0d0d0e; color:#fff; box-shadow:inset 0 1px 0 #fff2, 0 0 0 1px #e7be7966, 0 15px 38px -24px #e7be7955;
+  background-color:#0d0d0e; color:#fff; box-shadow:inset 0 1px 0 #fff2, 0 0 0 1px color-mix(in srgb,var(--personal,#eac683) 45%,transparent), 0 15px 38px -24px color-mix(in srgb,var(--personal,#eac683) 35%,transparent);
 }
 .hero.personal-hero .personal-art, .personal-cover .personal-art {
   color:var(--personal); position:absolute; inset:0 0 0 auto; width:55%; max-width:550px; height:100%; z-index:0;

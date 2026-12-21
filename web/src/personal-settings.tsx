@@ -13,6 +13,7 @@ export function PersonalSettings() {
 function Editor({ close }: { close: () => void }) {
   const u = useUser(), executive = u.role === 'owner' || u.id === get().session?.executiveId
   const [p, set] = useState(mine), [part, tab] = useState('look'), [busy, act] = useAct()
+  const accent = p.executive ? 'executiveAccent' : 'accent'
   const change = (k: keyof Personal) => (v: string | boolean) => set(prev => ({...prev,[k]:v}))
   const choose = (k: keyof typeof options, label: string) => <Field label={label}>{id => <Pick id={id} label={label} value={p[k]} options={options[k]} onChange={change(k)} />}</Field>
   const toggle = (k: keyof Personal, label: string) => <Switch label={label} value={!!p[k]} onChange={change(k)}/>
@@ -31,10 +32,10 @@ function Editor({ close }: { close: () => void }) {
       <Hero draft={p} today={p.executive ? u.role === 'owner' ? 'Main admin' : 'Executive Admin' : 'Dashboard preview'} />
       <Seg label="Personalization" options={[[ 'look','Style'],['home','Home'],['events','Moments'],['sound','Sounds']]} value={part} onChange={tab}/>
       {part === 'look' && <>
-        {executive && <div className="gold-switch">{toggle('executive','Executive appearance')}<p>Black glass, champagne gold and a private {u.role === 'owner' ? 'crown' : 'diamond'} emblem. Choose Original artwork for the matching design.</p></div>}
+        {executive && <div className="gold-switch">{toggle('executive','Executive appearance')}<p>Black glass, your accent and a private {u.role === 'owner' ? 'crown' : 'diamond'} emblem. Choose Original artwork for the matching design.</p></div>}
         <Text label="Preferred name" maxLength={32} placeholder={u.name.split(' ')[0]} value={p.name} onChange={change('name')}/>
-        {!p.executive && <div><b>Accent</b><div className="swatches">{Object.entries(accents).map(([name,color]) =>
-          <button type="button" key={name} title={name} aria-label={name} aria-pressed={p.accent === name} onClick={() => change('accent')(name)} style={{background:color}}/>)}</div><small>{p.accent}</small></div>}
+        <div><b>{p.executive ? 'Executive accent' : 'Accent'}</b><div className="swatches">{options[accent].map(name =>
+          <button type="button" key={name} title={name} aria-label={name} aria-pressed={p[accent] === name} onClick={() => change(accent)(name)} style={{background:accents[name as keyof typeof accents]}}/>)}</div><small>{p[accent]}</small></div>
         <div className="grid2">{choose('frame','Avatar border')}{choose('cover','Profile cover')}</div>
         <Cover draft={p}/>
       </>}

@@ -18,7 +18,7 @@ const collections: Record<string,string[]> = {
   'Faith-based': ['Walk by faith, one decision at a time.', 'Begin with gratitude. Work with grace.', 'Let your work be an act of service.']
 }
 export function tint(p: Personal) {
-  return { '--personal': accents[(p.executive ? 'Champagne gold' : p.accent) as keyof typeof accents] } as CSSProperties
+  return { '--personal': accents[(p.executive ? p.executiveAccent : p.accent) as keyof typeof accents] } as CSSProperties
 }
 function useClock(zone?: string | null) {
   const [, tick] = useState(0)

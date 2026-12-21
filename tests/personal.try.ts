@@ -14,9 +14,10 @@ const url = await app.listen({host:'127.0.0.1', port:0})
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true})
 try {
   const errors: string[] = []
+  const assistant = createUser({ role:'member', email:uuid()+'@example.test', name:'Demo assistant', hash:'unused' })
+  saveSetting('executive_admin_id',assistant)
   for (const role of ['owner','assistant','hr','member'] as const) {
-    const id = createUser({ role:role === 'assistant' ? 'member' : role, email:uuid()+'@example.test', name:'Demo '+role, hash:'unused' })
-    if (role === 'assistant') saveSetting('executive_admin_id',id)
+    const id = role === 'assistant' ? assistant : createUser({ role, email:uuid()+'@example.test', name:'Demo '+role, hash:'unused' })
     if (role === 'member') update('users',id,{ grants:{ staff:2 } })
     insert('staff',{ id:uuid(),user_id:id,name:'Demo '+role, status:'Working', created_at:now(),updated_at:now(), country:'Nigeria', pay_ngn:431820, address:'Private '+role, birthday:'1990-05-04' })
     const session = openSession(id)
@@ -47,6 +48,11 @@ try {
       await page.locator('.personal-editor').waitFor({state:'hidden'})
     }
     try {
+      if (role === 'owner') {
+        await page.goto(url+'/team/permissions')
+        await button('Enable executive appearance for both').click()
+        await page.getByText('Executive appearance enabled for both accounts.').waitFor()
+      }
       await page.goto(url+'/me')
       await button('Personalize').click()
       await page.locator('.personal-editor').waitFor()
@@ -54,7 +60,9 @@ try {
       assert.equal(await field('Executive appearance').count(),executive?1:0)
       assert.equal(await field('Preferred name').inputValue(),'')
       if (executive) {
-        await field('Executive appearance').check()
+        assert.ok(await field('Executive appearance').isChecked())
+        assert.equal(await button('Champagne gold').getAttribute('aria-pressed'),'true')
+        await button(role === 'owner' ? 'Emerald' : 'Lavender').click()
         await field('Preferred name').fill(role === 'owner' ? 'Ayo' : 'Toni')
         await select('Avatar border','Metallic')
         await select('Profile cover','Waves')
@@ -86,6 +94,7 @@ try {
         await page.locator('.personal-moment').waitFor()
         await page.goto(url+'/')
         await page.locator('.personal-hero[data-gold] .tenure').waitFor()
+        assert.equal(await page.locator('.personal-hero').evaluate(el => getComputedStyle(el).getPropertyValue('--personal').trim()),role==='owner'?'#66dfaf':'#c7abff')
         assert.match(await page.locator('.personal-hero').innerText(),/3 years/)
         assert.match(await page.locator('.personal-hero h1').innerText(),/Happy birthday/)
         assert.equal(await page.locator('.personal-art').first().getAttribute('data-scene'),role==='owner'?'Lagos bridge':'Arc')

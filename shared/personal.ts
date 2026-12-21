@@ -3,6 +3,7 @@ export const tones = ['Silent', 'Chime', 'Glass', 'Ripple', 'Soft bell']
 const art = ['Lagos bridge', 'Waves', 'Woven', 'Mountains', 'Architecture']
 export const options = {
   accent: Object.keys(accents),
+  executiveAccent: Object.keys(accents).filter(name => name !== 'Standard'),
   frame: ['Standard','Minimal', 'Metallic', 'Gradient', 'Glow'],
   art: ['Original', ...art],
   cover: ['None', ...art],

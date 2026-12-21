@@ -55,6 +55,7 @@ function ExecutiveAssignment({ data, reload }: { data: any; reload: () => Promis
   const [busy, act] = useAct(), [choice, setChoice] = useState<string | null>(null)
   const current = data.executiveId ?? '', id = choice ?? current
   const selected = data.options.find((u: any) => u.id === current)
+  const [enabledFor, enabled] = useState('')
   return <Card title="Executive Admin" acts={selected && <Badge userId={current} />}
     text="Only the main admin can assign this position. It lets one person manage staff permissions without giving them control of admin accounts.">
     <div className="row wrap">
@@ -67,6 +68,16 @@ function ExecutiveAssignment({ data, reload }: { data: any; reload: () => Promis
         setChoice(null)
       }, 'Executive Admin updated')}>{id ? 'Assign Executive Admin' : 'Remove access'}</Button>}
     </div>
+    {selected && current === id && <div className="stack mt">
+      <p className="soft">You and {selected.name} can each customize or turn off the executive look in Profile → Personalize. Your other settings stay the same.</p>
+      {enabledFor === current ? <p role="status">Executive appearance enabled for both accounts.</p> :
+        <div><Button disabled={busy} onClick={() => act(async () => {
+          const result = await api('PUT', permissionsUrl + '/executive-appearance', { executiveId: current })
+          if (result.enabled !== 2) throw new Error('Could not confirm both accounts.')
+          enabled(current)
+          await refresh()
+        })}>Enable executive appearance for both</Button></div>}
+    </div>}
   </Card>
 }
 function StaffGrants({ person, reload }: { person: any; reload: () => Promise<void> }) {

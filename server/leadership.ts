@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { AREAS } from '../shared/schema.ts'
 import { grantsFor, type Actor } from './auth.ts'
 import { AppError, denied } from './config.ts'
-import { all, json, one, saveSetting, setting, update } from './db.ts'
+import { all, json, one, saveSetting, setting, tx, update } from './db.ts'
 import type { Route } from './http.ts'
 
 const key = 'executive_admin_id'
@@ -55,6 +55,22 @@ export function leadershipRoutes(route: Route) {
     q.note({ target: user?.name ?? 'Unassigned' })
     return { ok: true }
   })
+  // Only the visual switch is shared. Neither person can read or copy the other's personal settings.
+  route('PUT', '/api/staff-permissions/executive-appearance', { owner: true, about: 'Enabled executive appearance for both accounts', kind: 'tools',
+    body: z.object({ executiveId: z.string().min(1) }).strict() }, (a, q) => tx(() => {
+    const id = q.body.executiveId
+    if (id !== executiveId() || id === a.userId) throw denied('The Executive Admin has changed. Refresh and check the account.')
+    const users = all("SELECT id, role, prefs FROM users WHERE status='active' AND id IN (?,?)", a.userId, id)
+    if (users.length !== 2 || users.some(u => (u.id === a.userId) !== (u.role === 'owner'))) throw denied('Both accounts must be active.')
+    for (const u of users) {
+      const prefs = json<any>(u.prefs ?? '{}', null)
+      if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) throw new AppError(409, 'prefs', 'Could not safely update the appearance.')
+      const next = JSON.stringify({ ...prefs, personal: { ...prefs.personal, executive: true } })
+      if (next.length > 40_000) throw new AppError(413, 'too_big', 'Too many preferences.')
+      update('users', u.id, { prefs: next })
+    }
+    return { enabled: users.length }
+  }))
   route('PATCH', '/api/staff-permissions/:id', { about: 'Changed staff permissions', kind: 'admin',
     body: z.object({ changes: z.record(z.string(), z.number().int().min(0).max(4)) }).strict() }, (a, q) => {
     const user = lower(a).find(u => u.id === q.params.id)
