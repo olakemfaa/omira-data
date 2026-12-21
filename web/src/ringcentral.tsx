@@ -112,6 +112,25 @@ export function RingCentralWindow({ clientId, shown, details, minimize, showDeta
     }
     let ending: { id: string; resolve: () => void; reject: (error: Error) => void } | undefined
     let lastEnded: string | undefined
+    const missed = new Map<string, number>()
+    // End one phone session: drop its line and, when it is the Omira outbound dial,
+    // file the result exactly as rc-call-end-notify does. Idempotent (guards on the
+    // live session), so the sync safety net below and a real end event never double-file.
+    const endSession = (id: string, direction: string) => {
+      if (!sessions.has(id)) return
+      sessions.delete(id)
+      missed.delete(id)
+      // An inbound, manually dialed or unrelated call must never finish an Omira lead.
+      if (outbound?.session === id && !/^in/i.test(direction)) {
+        const dial = outbound
+        lastEnded = dial.id
+        outbound = undefined
+        // The pending Omira action owns this result. Don't also auto-file
+        // "No answer" or move to another lead before its result is saved.
+        if (ending?.id === dial.id) { ending.resolve(); ending = undefined }
+        else steps = steps.then(() => fileStep(dial, dial.answered ? 'ended' : 'missed')).catch(oops)
+      }
+    }
     const available = () => loggedIn && ready && browser && !offline && !outbound && !sessions.size
     const refresh = () => {
       useLines.setState({ lines: [...sessions.values()] })
@@ -193,31 +212,43 @@ export function RingCentralWindow({ clientId, shown, details, minimize, showDeta
           else sessions.set(id, { ...line, held: type === 'rc-call-hold-notify' })
         } else if (type === 'rc-control-call-error') {
           toast('RingCentral could not perform that action. Check the call and try again.', { bad: true })
-        } else if (id && (type === 'rc-call-start-notify' || type === 'rc-call-end-notify')) {
-          const ended = type === 'rc-call-end-notify'
-          if (ended) sessions.delete(id)
-          else track(id, call, 'Connected')
+        } else if (id && type === 'rc-call-end-notify') {
+          endSession(id, String(call.direction ?? ''))
+        } else if (id && type === 'rc-call-start-notify') {
+          track(id, call, 'Connected')
           // An inbound, manually dialed or unrelated call must never finish an Omira lead.
-          if (outbound?.session === id && !/^in/i.test(call.direction) && (ended || !outbound.answered)) {
+          if (outbound?.session === id && !/^in/i.test(call.direction) && !outbound.answered) {
+            outbound.answered = true
             const dial = outbound
-            const step = ended ? dial.answered ? 'ended' : 'missed' : 'connected'
-            if (ended) {
-              lastEnded = dial.id
-              outbound = undefined
-            } else dial.answered = true
-            // The pending Omira action owns this result. Don't also auto-file
-            // "No answer" or move to another lead before its result is saved.
-            if (ended && ending?.id === dial.id) {
-              ending.resolve()
-              ending = undefined
-            } else steps = steps.then(() => fileStep(dial, step)).catch(oops)
+            steps = steps.then(() => fileStep(dial, 'connected')).catch(oops)
+          }
+        } else if (type === 'rc-webphone-sessions-sync') {
+          // Safety net for a call that ends on the RingCentral side. The browser phone
+          // drops the session, but rc-call-end-notify does not always reach us, so the
+          // dock would otherwise stay "Call in progress" and block the next dial. This is
+          // RingCentral's own list of live browser calls; clear any tracked session it no
+          // longer lists. Two misses in a row are required, so a reply that raced a
+          // brand-new call can never end it by mistake.
+          const live = new Set((Array.isArray(data.calls) ? data.calls : []).map((c: any) => String(c?.id ?? c?.callId ?? '')))
+          for (const sid of [...sessions.keys()]) {
+            if (live.has(sid)) { missed.delete(sid); continue }
+            const n = (missed.get(sid) ?? 0) + 1
+            if (n >= 2) endSession(sid, 'out')
+            else missed.set(sid, n)
           }
         } else return
       }
       refresh()
     }
     addEventListener('message', receive)
+    // While a call is up, ask the browser phone for its live call list every few
+    // seconds. The reply (handled above) recovers the dock if an end event was missed.
+    const reconcile = setInterval(() => {
+      if (!(sessions.size || outbound?.session) || !browser || offline) return
+      frame.current?.contentWindow?.postMessage({ type: 'rc-adapter-webphone-sessions-sync' }, ORIGIN)
+    }, 2500)
     return () => {
+      clearInterval(reconcile)
       clearTimeout(timer)
       ending?.reject(new Error('RingCentral disconnected before confirming the hangup.'))
       useLines.setState({ lines: [] })

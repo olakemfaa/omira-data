@@ -50,7 +50,15 @@ export function leadScores(l: any) { const L = learned(), p = fullName(l); retur
 /** Gives every sheet row that has none yet its scores, a few thousand at a time. */
 export function scoreLeads(max = 5000) {
   const rows = all("SELECT id, email, email_from, website, dm_name, dm_title, dm_from, notes, email_status FROM leads WHERE deleted_at IS NULL AND ((email IS NOT NULL AND email<>'' AND email_score IS NULL) OR (dm_name IS NOT NULL AND dm_name<>'' AND dm_score IS NULL)) LIMIT ?", max)
-  tx(() => { for (const l of rows) { const s = leadScores(l); run('UPDATE leads SET email_score=?, dm_score=? WHERE id=?', s.email_score, s.dm_score, l.id) } }); return rows.length
+  tx(() => { for (const l of rows) { const s = leadScores(l)
+    // A row is picked while its email (or dm_name) is set but the matching score is still null. A value
+    // that cannot be scored — an email with no "@", a name that is only spaces — scores null, so without
+    // a floor the row is picked and rewritten on every pass, for good, pinning the event loop. Store 0
+    // for a set-but-unscorable field so it drains. (A truly empty field keeps null; its clause, which
+    // needs the field non-empty, already cannot re-match, so null there is harmless.)
+    const email_score = s.email_score ?? (l.email != null && String(l.email) !== '' ? 0 : null)
+    const dm_score = s.dm_score ?? (l.dm_name != null && String(l.dm_name) !== '' ? 0 : null)
+    run('UPDATE leads SET email_score=?, dm_score=? WHERE id=?', email_score, dm_score, l.id) } }); return rows.length
 }
 /** Joins readable lists, one entry per address, never losing one. */
 export function joinText(old: any, add: string) { const l = String(old ?? '').split('; ').filter(Boolean), keys = new Set(l.map((x) => x.split(' (')[0]!.toLowerCase())); for (const x of add.split('; ').filter(Boolean)) { const k = x.split(' (')[0]!.toLowerCase(); if (!keys.has(k)) { keys.add(k); l.push(x) } } return l.join('; ') }
@@ -58,7 +66,7 @@ export function joinText(old: any, add: string) { const l = String(old ?? '').sp
 // ---------- the background mailbox check ----------
 type State = { can: boolean | null; at: string | null; why?: string; /** Asking mail servers about guessed addresses waits for Ola's yes: guesses are still made and kept, just not asked about. */ guesses?: boolean }
 const askGuesses = () => !!setting<State>('mailcheck', { can: null, at: null }).guesses
-let busy = false, timer: NodeJS.Timeout | null = null, stopped = false
+let busy = false, timer: NodeJS.Timeout | null = null, stopped = false, lastPrep = 0
 const opts = () => ({ helo: 'omiradata.com', from: 'check@omiradata.com', ms: 40_000 })
 /** Whether this server may talk to other mail servers. Asked again every six hours when the answer was no. */
 async function allowed(): Promise<boolean> {
@@ -67,12 +75,14 @@ async function allowed(): Promise<boolean> {
 }
 type Job = { domain: string; found: { id: string; k: number; emails: string[] }[]; leads: { id: string; email: string; was: string }[]; guesses: { where: 'found' | 'leads'; id: string; k?: number; tries: string[] }[] }
 const site = (w: string) => { const h = siteHost(w); return h && !SOCIAL.test(h) && !FREE.test(h) && /\.[a-z]{2,}$/.test(h) ? h : '' }
-/** Picks what to check next: newest searches first, then the sheets. */
+/** Picks what to check next: a batch from the scraper's results, then the sheets. The batch is taken
+ * straight off each partial index, in its own order, not by search date — joining the whole backlog to
+ * finds and sorting it by date just to take the newest few scanned every unchecked row and froze the app. */
 export function pick(): Job[] {
   const by = new Map<string, Job>(), job = (d: string) => { let j = by.get(d); if (!j) by.set(d, (j = { domain: d, found: [], leads: [], guesses: [] })); return j }
-  for (const r of all('SELECT f.find_id, f.k, f.cands FROM found f JOIN finds d ON d.id=f.find_id WHERE f.mail_todo=1 ORDER BY d.created_at DESC LIMIT 300')) { const l = (json<Cand[]>(r.cands, [])).filter((c) => c.t === 'email' && !c.check && (c.from !== GUESSED || askGuesses())).map((c) => c.v.toLowerCase()); if (!l.length) { run('UPDATE found SET mail_todo=0 WHERE find_id=? AND k=?', r.find_id, r.k); continue } const per = new Map<string, string[]>(); for (const e of new Set(l)) { const d = e.split('@')[1]!; per.set(d, [...(per.get(d) ?? []), e]) } for (const [d, es] of per) job(d).found.push({ id: r.find_id, k: r.k, emails: es }) }
+  for (const r of all("SELECT find_id, k, cands FROM found WHERE mail_todo=1 LIMIT 300")) { const l = (json<Cand[]>(r.cands, [])).filter((c) => c.t === 'email' && !c.check && (c.from !== GUESSED || askGuesses())).map((c) => c.v.toLowerCase()); if (!l.length) { run('UPDATE found SET mail_todo=0 WHERE find_id=? AND k=?', r.find_id, r.k); continue } const per = new Map<string, string[]>(); for (const e of new Set(l)) { const d = e.split('@')[1]!; per.set(d, [...(per.get(d) ?? []), e]) } for (const [d, es] of per) job(d).found.push({ id: r.find_id, k: r.k, emails: es }) }
   for (const r of all("SELECT id, email FROM leads WHERE deleted_at IS NULL AND email IS NOT NULL AND email<>'' AND (email_status IS NULL OR email_status='') LIMIT 300")) { const e = String(r.email).toLowerCase().split(/[\s,;]+/)[0]!; if (e.includes('@')) job(e.split('@')[1]!).leads.push({ id: r.id, email: e, was: r.email }) }
-  for (const r of all("SELECT f.find_id, f.k, f.cands, f.website FROM found f JOIN finds d ON d.id=f.find_id WHERE f.guess IS NULL AND f.person<>'' AND f.website<>'' ORDER BY d.created_at DESC LIMIT 150")) { const d = site(r.website), people = [...new Set(json<Cand[]>(r.cands, []).filter((c) => c.t === 'person').map((c) => c.v))].slice(0, 3); if (!d || !people.length) { run("UPDATE found SET guess='skip' WHERE find_id=? AND k=?", r.find_id, r.k); continue } job(d).guesses.push({ where: 'found', id: r.find_id, k: r.k, tries: [...new Set(people.flatMap((p) => guessEmails(p, d)))].slice(0, 12) }) }
+  for (const r of all("SELECT find_id, k, cands, website FROM found WHERE guess IS NULL AND person<>'' AND website<>'' LIMIT 150")) { const d = site(r.website), people = [...new Set(json<Cand[]>(r.cands, []).filter((c) => c.t === 'person').map((c) => c.v))].slice(0, 3); if (!d || !people.length) { run("UPDATE found SET guess='skip' WHERE find_id=? AND k=?", r.find_id, r.k); continue } job(d).guesses.push({ where: 'found', id: r.find_id, k: r.k, tries: [...new Set(people.flatMap((p) => guessEmails(p, d)))].slice(0, 12) }) }
   for (const r of all("SELECT id, dm_name, notes, website FROM leads WHERE deleted_at IS NULL AND guess IS NULL AND dm_name IS NOT NULL AND dm_name<>'' AND website IS NOT NULL AND website<>'' LIMIT 150")) { const d = site(r.website); if (!d) { run("UPDATE leads SET guess='skip' WHERE id=?", r.id); continue } job(d).guesses.push({ where: 'leads', id: r.id, tries: guessEmails(fullName(r), d) }) }
   return [...by.values()]
 }
@@ -107,7 +117,9 @@ export async function round(o: { port?: number; hosts?: string[] } = {}) {
 export function makeGuesses() { let n = 0; for (const j of pick()) if (j.guesses.length) { save({ ...j, found: [], leads: [] }, {}); n += j.guesses.length } return n }
 async function tick() {
   if (busy || stopped) return; busy = true; let wait = 20_000
-  try { scoreLeads(1500); makeGuesses(); if (await allowed()) { const n = await round(); if (n) wait = 5000 } else wait = 10 * 60_000 } catch (e) { log('error', 'mailbox check', { error: String(e).slice(0, 300) }) } finally { busy = false; if (!stopped) timer = setTimeout(tick, wait).unref() }
+  // Scoring and guessing are housekeeping, not urgent: run them at most once a minute, so they cannot
+  // pin the single event-loop thread when a mail round keeps rescheduling every few seconds.
+  try { if (Date.now() - lastPrep > 60_000) { lastPrep = Date.now(); scoreLeads(1500); makeGuesses() } if (await allowed()) { const n = await round(); if (n) wait = 5000 } else wait = 10 * 60_000 } catch (e) { log('error', 'mailbox check', { error: String(e).slice(0, 300) }) } finally { busy = false; if (!stopped) timer = setTimeout(tick, wait).unref() }
 }
 export const stopMailcheck = () => { stopped = true; if (timer) clearTimeout(timer) }
 
