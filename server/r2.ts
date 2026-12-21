@@ -4,7 +4,7 @@
 // STORAGE_PAUSED=1 stops every new file: nothing can be added to the app and nothing is sent to R2, while stored files still open from R2.
 // R2_OFF=1 turns R2 off even while the keys are set: files are kept only on this server's own disk. Run restoreAll first so nothing is left only in R2.
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -19,6 +19,11 @@ export const storagePaused = () => env.STORAGE_PAUSED === '1'
 export const pausedError = () => new AppError(503, 'storage_paused', 'Adding files is turned off for now. Stored files can still be opened, but new ones cannot be added until an admin turns storage back on.')
 let client: AwsClient | null = null
 const aws = () => (client ??= new AwsClient({ accessKeyId: S.id, secretAccessKey: S.secret, service: 's3', region: 'auto' }))
+// A second client that does not retry on its own: a stream can only be read once, so a streamed upload is retried here, reopening the file each time.
+let bigClient: AwsClient | null = null
+const awsBig = () => (bigClient ??= new AwsClient({ accessKeyId: S.id, secretAccessKey: S.secret, service: 's3', region: 'auto', retries: 0 }))
+/** A file at or below this many bytes is sent in one piece held in memory; a larger one is streamed from disk, so a big backup never has to sit in memory all at once. */
+const streamOver = () => Number(env.R2_STREAM_OVER) || 8 * 1024 * 1024
 const url = (key: string) => `${S.endpoint}/${S.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`
 export const fileKey = (h: string) => `files/${h.slice(0, 2)}/${h}`
 const localPath = (h: string) => join(config.filesDir, h.slice(0, 2), h)
@@ -48,10 +53,34 @@ async function putObject(key: string, body: Buffer, type = 'application/octet-st
   remember(key, body.length)
 }
 
-/** Puts one stored file in R2, unless it is there already. The file is checked against its own name first, so a damaged copy is never sent. */
+/** Streams a file on disk up to R2 without ever holding it all in memory, then asks R2 for it back to be sure it arrived whole.
+ * A fresh read of the file each try, because a stream, once read, cannot be read again. */
+async function putStream(key: string, path: string, size: number, type = 'application/octet-stream') {
+  let last: unknown
+  for (let i = 0; i < 4; i++) {
+    try {
+      const body = Readable.toWeb(createReadStream(path)) as unknown as ReadableStream
+      const r = await awsBig().fetch(url(key), { method: 'PUT', body, duplex: 'half', headers: { 'content-type': type, 'content-length': String(size) } } as RequestInit)
+      if (r.status < 500) {
+        if (!r.ok) throw new Error(`R2 refused ${key}: ${r.status} ${(await r.text()).slice(0, 200)}`)
+        await r.body?.cancel()
+        const h = await send('HEAD', key); if (!h.ok || Number(h.headers.get('content-length')) !== size) throw new Error(`The R2 copy of ${key} does not match`)
+        remember(key, size); return
+      }
+      last = new Error(`R2 answered ${r.status}`); await r.body?.cancel()
+    } catch (e) { last = e }
+    await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i))
+  }
+  throw last
+}
+
+/** Puts one stored file in R2, unless it is there already. A small file is checked against its own name first, so a damaged copy is never sent;
+ * a large file is streamed up without that check (it was checked when it was stored, and it is checked again whole on the way back down). */
 export async function pushFile(h: string) {
   if (!r2On() || storagePaused() || !HASH.test(h) || known(fileKey(h))) return false
   const p = localPath(h); if (!existsSync(p)) return false
+  const size = statSync(p).size
+  if (size > streamOver()) { await putStream(fileKey(h), p, size); return true }
   const data = readFileSync(p); if (createHash('sha256').update(data).digest('hex') !== h) { log('warn', 'r2: a stored file does not match its name, so it was not sent', { file: h }); return false }
   await putObject(fileKey(h), data); return true
 }
@@ -77,7 +106,13 @@ export function pullFile(h: string) {
   return p
 }
 
-export async function pushBackup(file: string) { const key = `backups/${basename(file)}`; if (!r2On() || storagePaused() || known(key) || !existsSync(file)) return false; await putObject(key, readFileSync(file)); return true }
+export async function pushBackup(file: string) {
+  const key = `backups/${basename(file)}`; if (!r2On() || storagePaused() || known(key) || !existsSync(file)) return false
+  const size = statSync(file).size
+  if (size > streamOver()) await putStream(key, file, size)
+  else await putObject(key, readFileSync(file))
+  return true
+}
 
 const stored = () => { const d = config.filesDir; return existsSync(d) ? readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => readdirSync(join(d, e.name)).filter((n) => HASH.test(n))) : [] }
 const backups = () => (existsSync(config.backupsDir) ? readdirSync(config.backupsDir).filter((f) => f.endsWith('.omirabackup')).map((f) => join(config.backupsDir, f)) : [])
