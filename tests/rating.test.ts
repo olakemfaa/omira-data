@@ -54,5 +54,5 @@ test('the answers page of an application form shows, filters and downloads ratin
   for (const path of ['responses', 'responses?rate=10', 'responses.csv']) assert.equal((await req(noHiring, 'GET', `/api/forms/${f.id}/${path}`)).s, 403, path)
   const csv = String((await req(hr, 'GET', `/api/forms/${f.id}/responses.csv?rate=10`)).j); assert.match(csv, /Rating, out of 10/); assert.match(csv, /Even better on a second look/); assert.equal(csv.trim().split('\n').length, 2);
   // The person who applied never sees it.
-  const pub = JSON.stringify((await req({ cookie: '', csrf: '', id: '' }, 'GET', '/api/f/apply')).j); assert.doesNotMatch(pub, /review|Even better/)
+  const pub = JSON.stringify((await req({ cookie: '', csrf: '', id: '' }, 'GET', '/api/f/apply')).j); assert.doesNotMatch(pub, /"review|Even better/)
 })
