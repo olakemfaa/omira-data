@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import Papa from 'papaparse'
 import readXlsx from 'read-excel-file/node'
-import { AppError, notFound } from './config.ts'
+import { AppError, config, notFound } from './config.ts'
 import { all, count, insert, json, now, one, run, saveSetting, setting, tx, update, uuid } from './db.ts'
 import { level, need, type Actor } from './auth.ts'
 import { csv, sendFile, type Route } from './http.ts'
@@ -11,6 +11,7 @@ import { locate, rowZone } from './geo.ts'
 import { isSplit, zoneName, zonesIn } from '../shared/zones.ts'
 import { joinText } from './mailcheck.ts'
 import { keysOf } from './samebusiness.ts'
+import { keptZones } from './foundcount.ts'
 import { bookkeeperIndustry, sameIndustry, scraperFor, sheetName, stateCode, tidySheets } from './labels.ts'
 const R = () => resOf('leads')
 export const COLS = ['business_name', 'phone', 'town', 'state', 'zip_code', 'email', 'dm_name', 'website', 'instagram', 'facebook', 'linkedin', 'curator_name', 'address', 'dm_title', 'industry', 'notes', 'email_from', 'dm_from'] as const
@@ -45,7 +46,8 @@ export function addRows(a: Actor | null, sheet: any, rows: Record<string, any>[]
 const sheetRow = (id: string) => { const s = one('SELECT * FROM sheets WHERE id=? AND deleted_at IS NULL', id); if (!s) throw notFound('That data sheet'); return s }
 const SUMS = ['total', 'phones', 'emails', 'dms', 'called', 'leads', 'booked', 'flagged'], addUp = (Z: any[]) => Object.fromEntries(SUMS.map((k) => [k, Z.reduce((n, z) => n + (z[k] ?? 0), 0)]))
 /** How many businesses of each sheet keep each time, the biggest first. Only the states with two times are looked at row by row. */
-export function sheetZones(id?: string): Map<string, any[]> {
+export const sheetZones = (id?: string) => keptZones(countZones, id)
+export function countZones(id?: string): Map<string, any[]> {
   const split = all(`SELECT DISTINCT state FROM leads WHERE state IS NOT NULL${id ? ' AND sheet_id=?' : ''}`, ...(id ? [id] : [])).map((x) => x.state as string).filter((s) => isSplit(s)), key = split.length ? `CASE WHEN l.state IN (${split.map(() => '?').join(',')}) THEN tz_of(l.state,l.zip_code,l.town) ELSE '=' || COALESCE(l.state,'') END` : "'=' || COALESCE(l.state,'')", out = new Map<string, Map<string, any>>(), sums = SUMS
   for (const r of all(`SELECT l.sheet_id id, ${key} z, COUNT(*) total, SUM(l.phone_norm<>'') phones, SUM(l.email IS NOT NULL AND l.email<>'') emails, SUM(l.dm_name IS NOT NULL AND l.dm_name<>'') dms, SUM(l.attempts>0) called, SUM(l.lead_at IS NOT NULL) leads, SUM(l.stage IN ('Meeting booked','Proposal sent','Negotiation','Won')) booked, SUM(l.flag IS NOT NULL AND l.flag<>'') flagged FROM leads l WHERE l.deleted_at IS NULL AND ${id ? 'l.sheet_id=?' : 'l.sheet_id IS NOT NULL'} GROUP BY 1, 2`, ...split, ...(id ? [id] : []))) {
     const tz = String(r.z).startsWith('=') ? rowZone({ state: r.z.slice(1) }) : r.z, m = out.get(r.id) ?? new Map(), o = m.get(tz) ?? { tz, ...Object.fromEntries(sums.map((k) => [k, 0])) }; for (const k of sums) o[k] += Number(r[k] ?? 0); m.set(tz, o); out.set(r.id, m)
@@ -53,6 +55,7 @@ export function sheetZones(id?: string): Map<string, any[]> {
   return new Map([...out].map(([k, m]) => [k, [...m.values()].sort((a, b) => b.total - a.total)]))
 }
 export function sheetRoutes(route: Route) {
+  if (!config.test) setTimeout(() => { try { sheetZones() } catch { /* counted when somebody opens the page */ } }, 3000).unref()
   const N = { needs: ['sheets', 2] as ['sheets', 2] }, W = { needs: ['sheets', 3] as ['sheets', 3] }, Full = { needs: ['sheets', 4] as ['sheets', 4] }, Info = z.object({ name: z.string().trim().min(2).max(120), state: z.string().trim().max(40).nullish(), industry: z.string().trim().max(80).nullish(), notes: z.string().max(2000).nullish(), pinned: z.boolean().optional() })
   tidySheets(); bookkeeperIndustry()
   route('GET', '/api/sheets', N, () => { const Z = sheetZones(); return { rows: all(`SELECT s.*, (SELECT d.state FROM finds d WHERE d.sheet_id=s.id AND d.merged IS NULL ORDER BY d.created_at DESC LIMIT 1) updating FROM sheets s WHERE s.deleted_at IS NULL ORDER BY s.pinned DESC, s.state, s.name`).map((s) => ({ ...s, ...addUp(Z.get(s.id) ?? []), zones: Z.get(s.id) ?? zonesIn(s.state).slice(0, 1).map((tz) => ({ tz, total: 0 })), can_update: !!scraperFor(s) })) } })

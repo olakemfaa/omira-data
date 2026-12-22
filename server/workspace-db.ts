@@ -2,6 +2,7 @@
 // shadows the independent business tables. Omira keeps its existing tables and indexes.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { zoneSql } from './geo.ts'
+import { watchFound } from './foundcount.ts'
 import { DatabaseSync } from 'node:sqlite'
 
 export const workspace = new AsyncLocalStorage<'omira' | 'icl'>()
@@ -63,7 +64,7 @@ export function prepareWorkspace(d: DatabaseSync) {
 export function openWorkspace(file: string) {
   const d = new DatabaseSync(file)
   try {
-    d.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-16000;'); zoneSql(d)
+    d.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-16000;'); zoneSql(d); watchFound(d)
     for (const table of independent) {
       const cols = columns(d,table), key = cols.filter(c => c.pk).map(c => quote(c.name) + '=OLD.' + quote(c.name)).join(' AND ')
       d.exec(`CREATE TEMP VIEW ${table} AS SELECT * FROM main.icl_${table};

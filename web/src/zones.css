@@ -8,6 +8,9 @@
 @media (max-width: 1400px) { .my-clock span { display: none } .my-clock { padding: 0 12px } }
 @media (max-width: 1300px) and (min-width: 901px) { .top .hide-s > .btn.small { width: 52px; padding: 0; gap: 0; font-size: 0; justify-content: center } }
 @media (max-width: 1160px) and (min-width: 901px) { .top .btn.small.main { width: 52px; padding: 0; gap: 0; font-size: 0; justify-content: center } }
+@media (max-width: 1100px) and (min-width: 901px) { .top { gap: 4px } .top .icon, .top .top-back { width: 44px; height: 44px } .top .btn.small, .top .btn.small.main, .top .hide-s > .btn.small, .top .install-top, .top .find { min-height: 44px; height: 44px; width: 44px; min-width: 44px; padding: 0; justify-content: center } .top .find { font-size: 0; gap: 0; flex: none } .my-clock { height: 44px } }
+@media (max-width: 1010px) and (min-width: 901px) { .top > :has(> .my-clock) { display: none !important } }
+@media (max-width: 940px) and (min-width: 901px) { .top { gap: 2px } }
 @media (max-width: 900px) { .top > :has(> .my-clock) { display: none !important } }
 .sheets-table td:first-child { min-width: 190px }
 
@@ -23,8 +26,11 @@
 .zone-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r3); overflow: clip; margin-bottom: 14px }
 .stack > .zone-bar { margin-bottom: 0 }
 .zb { display: grid; gap: 3px; align-content: start; padding: 14px 18px 13px; background: var(--surface); text-align: left; min-width: 0 } button.zb:hover { background: var(--hover) } button.zb[aria-pressed='true'] { background: var(--picked); box-shadow: inset 0 0 0 2px var(--brand-text) }
-.zb-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px } .zb-top b { font-size: 14.5px; font-weight: 600 } .zb-time { font: 700 26px/1.15 var(--head); font-variant-numeric: tabular-nums } .zb small { color: var(--soft); font-size: 13px } .zb .link { font-size: 13px }
+.zb-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; min-height: 24px } .zb-top b { font-size: 14.5px; font-weight: 600; white-space: nowrap } .zb-time { font: 700 26px/1.15 var(--head); font-variant-numeric: tabular-nums } .zb small { color: var(--soft); font-size: 13px } .zb .link { font-size: 13px }
 .zb-me { background: var(--sunk) }
+.zone-bar.many { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) } .zone-bar.many .zb { padding: 11px 16px } .zone-bar.many .zb-time { font-size: 21px } .zone-bar.many > .zb-me { grid-column-end: -1 }
+@media (min-width: 1161px) { .zone-bar.many:has(> :nth-child(8):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)) } }
+@media (min-width: 901px) and (max-width: 1160px) { .zone-bar.many:has(> :nth-child(8):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
 :root[data-theme='dark'] .zone-bar { background: #1c1c1f; border-color: #1c1c1f } :root[data-theme='dark'] .zb { background: #0c0c0d } :root[data-theme='dark'] .zb-me { background: #141416 } :root[data-theme='dark'] button.zb[aria-pressed='true'] { background: var(--picked) }
 
 .when2 { display: inline-block } .when2 > span { white-space: nowrap } .when2 small { display: block; color: var(--soft); white-space: nowrap }
@@ -32,6 +38,6 @@
 .times-two { display: grid; gap: 2px; padding: 12px 14px; border-radius: var(--r2); background: var(--sunk) } .times-two div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap } .times-two span { color: var(--soft) }
 
 @media (max-width: 900px) {
-  .zone-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 16px } .zone-bar > :last-child:nth-child(odd) { grid-column: 1 / -1 }
+  .zone-bar, .zone-bar.many { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 16px } .zone-bar > :last-child:nth-child(odd) { grid-column: 1 / -1 }
   .zb { padding: 11px 13px } .zb-time { font-size: 21px } .zb-top { flex-wrap: wrap; gap: 3px 8px } .zb-top b { font-size: 13.5px } .zb small, .zb .link { font-size: 12.5px }
 }

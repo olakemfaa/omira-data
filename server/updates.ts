@@ -5,6 +5,7 @@ import { all, insert, json, now, one, run, update, uuid } from './db.ts'
 import { csv, sendFile, type Route } from './http.ts'
 import { log, notFound } from './config.ts'
 import { notify } from './notify.ts'
+import { countsOf } from './foundcount.ts'
 
 export type Kind = 'added' | 'filled' | 'phone' | 'closed' | 'missing'
 /** What each kind of change is called on the report. */
@@ -48,7 +49,7 @@ export function lists() {
   const R = all("SELECT * FROM update_runs WHERE kind='list' AND (done_at IS NULL OR done_at>?) ORDER BY created_at DESC LIMIT 5", new Date(Date.now() - 2 * 864e5).toISOString()); if (!R.length) return []
   const took = one("SELECT AVG(s) s, COUNT(*) n FROM (SELECT seconds+COALESCE(json_extract(deep,'$.seconds'),0) s FROM finds WHERE state='Done' AND seconds>0 ORDER BY finished_at DESC LIMIT 30)")!
   return R.map((r) => {
-    const items = all('SELECT f.id, f.title, f.state, f.site_done, f.site_total, f.sheet_id, f.merged, s.name sheet, (SELECT COUNT(*) FROM found x WHERE x.find_id=f.id) found FROM finds f LEFT JOIN sheets s ON s.id=f.sheet_id AND s.deleted_at IS NULL WHERE f.run_id=? ORDER BY f.created_at, f.rowid', r.id).map(({ merged, ...x }) => { const m = json<any>(merged, null); return { ...x, over: !!m, error: m?.error ?? null, added: m?.added ?? null, same: m?.same ?? null, filled: m?.filled ?? null } })
+    const items = all('SELECT f.id, f.title, f.state, f.site_done, f.site_total, f.sheet_id, f.merged, s.name sheet FROM finds f LEFT JOIN sheets s ON s.id=f.sheet_id AND s.deleted_at IS NULL WHERE f.run_id=? ORDER BY f.created_at, f.rowid', r.id).map(({ merged, ...x }) => { const m = json<any>(merged, null); return { ...x, found: countsOf(x.id).total, over: !!m, error: m?.error ?? null, added: m?.added ?? null, same: m?.same ?? null, filled: m?.filled ?? null } })
     const over = items.filter((x) => x.over), left = items.length - over.length, sum = (k: string) => over.reduce((n, x: any) => n + Number(x[k] ?? 0), 0)
     return { id: r.id, title: r.title, at: r.created_at, done_at: r.done_at, n: items.length, done: over.filter((x) => !x.error).length, failed: over.filter((x) => x.error).length, waiting: items.filter((x) => !x.over && x.state === 'Waiting').length, left, added: sum('added'), same: sum('same'), found: items.reduce((n, x: any) => n + Number(x.found), 0), minutes: left && Number(took.n) >= 5 ? Math.max(1, Math.round((left * Number(took.s)) / 4 / 60)) : null, items }
   })

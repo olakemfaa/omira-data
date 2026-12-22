@@ -3,6 +3,7 @@ import { inIcl, openWorkspace, prepareWorkspace } from './workspace-db.ts'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { config } from './config.ts'
 import { zoneSql } from './geo.ts'
+import { forgetFound, watchFound } from './foundcount.ts'
 import { RESOURCES, type FieldType } from '../shared/schema.ts'
 
 let db: DatabaseSync | null = null, icl: DatabaseSync | null = null
@@ -122,7 +123,7 @@ export function database() {
     prepareWorkspace(d)
     d.exec('COMMIT')
   } catch (e) { d.exec('ROLLBACK'); d.close(); throw e }
-  db = d; return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : d
+  watchFound(d); db = d; return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : d
 }
 /** Lead quality out of 100, kept by the database itself so every way a business is added or changed keeps it right: confirmed 25, phone 20, a usable email 10 (20 when it is sure), a decision maker's name 20, website 10, address 5. */
 export const QUALITY = (x = '') => `(CASE WHEN COALESCE(${x}flag,'')='' THEN 25 ELSE 0 END + CASE WHEN COALESCE(${x}phone,'')<>'' THEN 20 ELSE 0 END + CASE WHEN COALESCE(${x}email,'')<>'' AND COALESCE(${x}email_status,'') NOT IN ('Mailbox does not exist','Bounced','bad','bounced') THEN (CASE WHEN ${x}email_score>=70 OR ${x}email_status IN ('Server accepts it','ok') THEN 20 ELSE 10 END) ELSE 0 END + CASE WHEN COALESCE(${x}dm_name,'')<>'' THEN 20 ELSE 0 END + CASE WHEN COALESCE(${x}website,'')<>'' THEN 10 ELSE 0 END + CASE WHEN COALESCE(${x}address,'')<>'' THEN 5 ELSE 0 END)`
@@ -182,7 +183,7 @@ function payGrants(d: DatabaseSync) {
 }
 /** Adds a column for every field that has none yet. Nothing is ever removed. */
 export function addColumns() { const d = db ?? (database(), db!); let added = 0; for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) { d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); added++ } } if (added) { prepareWorkspace(d); icl?.close(); icl = null; cache.clear(); cachedFor = null } }
-export function closeDb() { icl?.close(); icl = null; db?.close(); db = null; cache.clear(); cachedFor = null }
+export function closeDb() { forgetFound(); icl?.close(); icl = null; db?.close(); db = null; cache.clear(); cachedFor = null }
 export const now = () => new Date().toISOString()
 export const uuid = () => crypto.randomUUID()
 type V = SQLInputValue | undefined | boolean | object

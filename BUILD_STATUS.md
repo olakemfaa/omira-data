@@ -268,3 +268,9 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Fire (`POST /api/staff/:id/fire`) sets Former, the end date, and turns the account off in one step. Bring back is `/rehire`. Both are for admins, never on the owner or yourself.
 - There is no Payroll page. `/money/payroll` goes to `/r/staff_payments`, the payment tracker. Payments are typed in naira; dollars are worked out for the profit figures.
 - Browser check: `npm run build`, then `node tests/team.try.ts` (SHOTS=folder saves pictures).
+
+## Counts kept in memory (December 22, 2026)
+
+- `server/foundcount.ts` remembers what each search found and the zones of each data sheet. Database triggers on both connections say which search or sheet changed, and only that one is counted again. Nothing is remembered inside a change that may be undone. The icL workspace counts for itself.
+- If a new column of `leads` is ever added to those counts, add it to the `leads_seen_update` trigger too. `tests/counts.test.ts` compares the remembered counts with the database after every kind of change.
+- A search that cannot start is marked Failed (a deeper dive goes back to Done) and never stops the app.
