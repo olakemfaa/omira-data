@@ -41,11 +41,6 @@ export function ClockHost() {
     <p className="center"><b style={{ font: '800 34px/1 var(--head)' }}>{ngTime(new Date().toISOString())}</b><span className="soft" style={{ display: 'block' }}>Nigeria time{x?.due && into ? `. You start at ${ngTime(x.due)}` : ''}</span></p>{behind > (x?.grace ?? 5) && <Alert tone="warn">You are late. HR is told when you clock in.</Alert>}
     {L.length > 1 && <Pick label="Who are you working for?" any="Who are you working for?" value={client} options={L.map((c: any) => [c.id, c.name])} onChange={setClient} />}<Shot need={into} onPick={setPic} />{!into && <><p className="faint center">A picture is optional when you clock out.</p><Text label="What did you finish today? (optional)" long value={note} onChange={setNote} /></>}</div>}</Load></Dialog>
 }
-/** Your own clock: in, on a break, out. The same one shows on the team page, the dashboard and the work log. */
-export function ClockCard() {
-  const d = useGet<any>(clocks() ? '/api/team-clock/me' : null, 60), k = d.data?.open, [busy, act] = useAct(); useTick(!!k); if (!clocks()) return null
-  const to = (x: string, said: string) => act(async () => { await api('POST', `/api/team-clock/${x}`, {}); stale(...FRESH) }, said)
-  return <Card><Load of={d} h={76}>{(x) => <div className="row wrap" style={{ gap: 18, justifyContent: 'space-between' }}>{k ? <div className="row wrap" style={{ gap: 16 }}>{k.photo && <img className="shot-mini" src={`/api/files/${k.photo}`} alt="" />}<b role="timer" style={{ font: '800 40px/1 var(--head)' }}>{clock(worked(k))}</b><div><b>{k.break_at ? 'On a break' : 'You are clocked in'}</b><p className="soft">{k.break_at ? `Since ${ngTime(k.break_at)}` : `Since ${ngTime(k.started_at)}${k.late ? `, ${late(k.late)}` : ''}`}</p></div></div>
-    : <div><h2 style={{ fontSize: 22 }}>You are clocked out</h2><p className="soft">{x.due ? `You start at ${ngTime(x.due)} Nigeria time.` : 'Take a picture to clock in. The time is added for you.'}</p></div>}
-    <div className="row wrap">{!k ? <Button kind="main" size="big" icon={LogIn} onClick={() => askClock('in')}>Clock in</Button> : <>{k.break_at ? <Button size="big" icon={Play} busy={busy} onClick={() => to('back', 'Welcome back')}>Back to work</Button> : <Button size="big" icon={Coffee} busy={busy} onClick={() => to('break', 'Enjoy your break')}>Take a break</Button>}<Button kind="main" size="big" icon={LogOut} onClick={() => askClock('out')}>Clock out</Button></>}</div></div>}</Load></Card>
-}
+/** The self clock-in/out card is retired: the time clock still runs behind the scenes, but staff no
+ * longer clock themselves in or out, so this shows nothing wherever it used to appear. */
+export function ClockCard() { return null }

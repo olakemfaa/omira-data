@@ -5,7 +5,7 @@ import { api, clock, day, download, fromInput, go, many, num, qs, stale, time, t
 import { A, Alert, Avatar, Button, Card, Dialog, Empty, Figures, Head, Icon, Load, Period, Pick, Tag, Text, Wide, type Fig } from './ui.tsx'
 import { bothTime, bothWhen } from './zones.tsx'
 import { Bars, ChartCard, Columns, Funnel, Line, Ring } from './charts.tsx'
-import { askClock, useTick } from './clockcard.tsx'
+import { useTick } from './clockcard.tsx'
 import { CallButton } from './phone.tsx'
 
 const FRESH = ['/api/hub', '/api/dashboard', '/api/dialer', '/api/call', '/api/setting', '/api/r/worklogs']
@@ -16,16 +16,15 @@ const done = (t: any): Fig[] => [{ label: 'Dials', value: num(t.dials), note: t.
 const ran = (k: any) => Math.max(0, (Date.parse(k.break_at ?? new Date().toISOString()) - Date.parse(k.started_at)) / 1000 - (k.break_seconds ?? 0))
 
 /** The clock of an appointment setter. The same one shows in the hub and on the dashboard. */
-export function SetterClock({ shift, unfinished = 0, goal }: { shift: any; unfinished?: number; goal?: any }) {
-  const [busy, act] = useAct(), [out, setOut] = useState(false), [note, setNote] = useState(''), [last, setLast] = useState<any>(null), k = shift; useTick(!!k)
-  const to = (x: string, body: any = {}, said?: string) => act(async () => { const r = await api('POST', `/api/hub/clock/${x}`, body); stale(...FRESH); if (x === 'out') setLast(r.done?.[0] ?? null) }, said)
+export function SetterClock({ shift, goal }: { shift: any; unfinished?: number; goal?: any }) {
+  const k = shift; useTick(!!k)
+  // The clock in/out/break buttons are gone: the shift opens by itself on the first call and closes by
+  // itself, so a setter just starts calling. The timer and goal still show while the shift is running.
   return <section className="card"><div className="row wrap" style={{ gap: 20, justifyContent: 'space-between' }}>
-    {k ? <div className="row wrap" style={{ gap: 18 }}><b role="timer" style={{ font: '800 44px/1 var(--head)' }}>{clock(ran(k))}</b><div><b>{k.break_at ? 'On a break' : 'Clocked in'}</b><p className="soft">{k.break_at ? `Since ${time(k.break_at)}` : `Since ${time(k.started_at)}${k.rest ? `, ${hours(k.rest)} on breaks` : ''}`}</p></div></div>
-      : <div><h2 style={{ fontSize: 24 }}>You are clocked out</h2><p className="soft">Clock in and your calls start counting for today.</p></div>}
-    <div className="row wrap">{!k ? <Button kind="main" size="big" icon={LogIn} busy={busy} onClick={() => askClock('in')}>Clock in</Button> : <>{k.break_at ? <Button kind="main" size="big" icon={Play} busy={busy} onClick={() => to('back', {}, 'Welcome back')}>Back to work</Button> : <><Button kind="main" size="big" icon={PhoneCall} onClick={() => go('/sales/dialer')}>Start calling</Button><Button size="big" icon={Coffee} busy={busy} onClick={() => to('break')}>Take a break</Button></>}<Button size="big" icon={LogOut} onClick={() => setOut(true)}>Clock out</Button></>}</div></div>
-    {goal && <div className="mt"><div className="row wrap" style={{ justifyContent: 'space-between' }}><span><b>{goal.met ? 'Daily goal met' : 'Daily goal'}</b> <span className="soft">{goal.reason}</span></span><span className="soft">{num(goal.dials)} of {num(goal.target)} dials, {many(goal.bookings, 'meeting')}</span></div><div className="bar" style={{ height: 12, marginTop: 8 }} aria-label={`${goal.dials} of ${goal.target} dials`}><i style={{ transform: `scaleX(${goal.met ? 1 : Math.min(1, goal.dials / goal.target)})` }} /></div></div>}
-    {out && k && <Dialog title="Clock out" text={`You worked ${hours(ran(k))}${k.rest ? ` and took ${hours(k.rest)} of breaks` : ''}.`} onClose={() => setOut(false)} foot={<><Button onClick={() => setOut(false)}>Keep working</Button><Button kind="main" icon={LogOut} busy={busy} onClick={async () => { if (await to('out', { note: note.trim() || undefined })) { setOut(false); setNote('') } }}>Clock out</Button></>}><div className="stack"><Figures items={done(k)} />{unfinished > 0 && <Alert tone="warn">{unfinished === 1 ? 'One call still has no result. You can clock out now. It is added to this shift when it gets one.' : `${unfinished} calls still have no result. You can clock out now. They are added to this shift when they get one.`}</Alert>}<Text label="Anything your manager should know?" long value={note} onChange={setNote} /></div></Dialog>}
-    {last && <Dialog title="Your day is saved" text={`${time(last.started_at)} to ${time(last.ended_at)}, ${hours(last.worked)} worked.`} onClose={() => setLast(null)} foot={<><Button onClick={() => { setLast(null); go('/sales/log') }}>See my daily log</Button><Button kind="main" onClick={() => setLast(null)}>Done</Button></>}><Figures items={done(last)} /></Dialog>}</section>
+    {k ? <div className="row wrap" style={{ gap: 18 }}><b role="timer" style={{ font: '800 44px/1 var(--head)' }}>{clock(ran(k))}</b><div><b>{k.break_at ? 'On a break' : 'On the clock'}</b><p className="soft">{k.break_at ? `Since ${time(k.break_at)}` : `Since ${time(k.started_at)}${k.rest ? `, ${hours(k.rest)} on breaks` : ''}`}</p></div></div>
+      : <div><h2 style={{ fontSize: 24 }}>Ready when you are</h2><p className="soft">Your day starts the moment you begin calling, and your hours are tracked for you.</p></div>}
+    <div className="row wrap"><Button kind="main" size="big" icon={PhoneCall} onClick={() => go('/sales/dialer')}>Start calling</Button></div></div>
+    {goal && <div className="mt"><div className="row wrap" style={{ justifyContent: 'space-between' }}><span><b>{goal.met ? 'Daily goal met' : 'Daily goal'}</b> <span className="soft">{goal.reason}</span></span><span className="soft">{num(goal.dials)} of {num(goal.target)} dials, {many(goal.bookings, 'meeting')}</span></div><div className="bar" style={{ height: 12, marginTop: 8 }} aria-label={`${goal.dials} of ${goal.target} dials`}><i style={{ transform: `scaleX(${goal.met ? 1 : Math.min(1, goal.dials / goal.target)})` }} /></div></div>}</section>
 }
 export function DashClock() { const d = useGet<any>('/api/hub/clock', 60); return <Load of={d} h={90}>{(x) => <SetterClock shift={x.shift} />}</Load> }
 
