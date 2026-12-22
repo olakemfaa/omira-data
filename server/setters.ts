@@ -1,6 +1,7 @@
 // Appointment setters: reminders nobody can miss (the scoreboard is in setterstats.ts),
 // and commissions paid on meetings that were held (₦15,000 to the setter who booked it, ₦5,000 to the setter leader).
 import { z } from 'zod'
+import { PAID_NGN } from './commissionpaid.ts'
 import { AppError, notFound } from './config.ts'
 import { all, count, insert, json, now, one, run, saveSetting, setting, tx, update, uuid } from './db.ts'
 import { level, peopleWith, type Actor } from './auth.ts'
@@ -115,33 +116,36 @@ export function setterRoutes(route: Route) {
 
   // ---------- commissions ----------
   /** Commissions that were paid. Each person gets one entry in the payment tracker for each month they earned it in, with the screenshot of the payment on it. */
-  const payOut = (a: Actor, ids: string[], o: { paid_on: string; note?: string; shots?: Map<string, { name: string; data: Buffer }> }) => {
+  const payOut = (a: Actor, ids: string[], o: { paid_on: string; note?: string; /** What each person was really paid, when it is not the amount they earned. */ amounts?: Record<string, number>; shots?: Map<string, { name: string; data: Buffer }> }) => {
     const want = [...new Set(ids)], rows = all(`SELECT c.*, u.name person FROM commissions c LEFT JOIN users u ON u.id=c.user_id WHERE c.deleted_at IS NULL AND c.id IN (${want.map(() => '?').join(',')}) ORDER BY c.held_on`, ...want)
     if (rows.length !== want.length) throw new AppError(409, 'changed', 'These commissions have changed. Reload the page and try again.'); if (rows.some((r) => r.status === 'Paid')) throw new AppError(409, 'paid', 'One of these is already marked paid. Reload the page and try again.')
     const groups = new Map<string, any[]>(); for (const r of rows) { const k = r.user_id + '|' + r.month; groups.set(k, [...(groups.get(k) ?? []), r]) }
-    return tx(() => [...groups.values()].map((L) => { const { user_id, month, person } = L[0], amount = L.reduce((n, r) => n + Number(r.amount), 0), staff = one('SELECT id, name FROM staff WHERE user_id=? AND deleted_at IS NULL', user_id), led = L.filter((r) => r.kind === 'Setter leader').length, held = L.length - led
+    // Somebody paid a different amount for two months at once: each month gets its share, and the last one the rest, so it adds up exactly.
+    const sum = (l: any[]) => l.reduce((n, r) => n + Number(r.amount), 0), left = new Map<string, { paid: number; earned: number }>(); for (const [u, n] of Object.entries(o.amounts ?? {})) { const l = rows.filter((r) => r.user_id === u); if (l.length) left.set(u, { paid: n, earned: sum(l) }) }
+    const naira = (n: number) => '₦' + n.toLocaleString('en-US')
+    return tx(() => [...groups.values()].map((L) => { const { user_id, month, person } = L[0], earned = sum(L), x = left.get(user_id), amount = !x ? earned : x.earned === earned ? x.paid : Math.round((x.paid * earned) / x.earned); if (x) { x.paid -= amount; x.earned -= earned } const staff = one('SELECT id, name FROM staff WHERE user_id=? AND deleted_at IS NULL', user_id), led = L.filter((r) => r.kind === 'Setter leader').length, held = L.length - led
       const what = [held ? `${held} held ${held === 1 ? 'meeting' : 'meetings'}` : '', led ? `leader share on ${led}` : ''].filter(Boolean).join(' and '), names = L.map((r) => r.title).filter(Boolean)
-      const p = save({ ...a, grants: { ...a.grants, staff_payments: 3 } }, byKey.staff_payments!, { paid_on: o.paid_on, ...(staff ? { staff_id: staff.id } : {}), recipient: staff?.name ?? person ?? 'Unknown', category: 'Commission', amount_ngn: amount, period: month, notes: [`Commission for ${what}${names.length ? ': ' + names.slice(0, 12).join(', ') + (names.length > 12 ? ` and ${names.length - 12} more` : '') : ''}.`, o.note].filter(Boolean).join('\n') })
+      const p = save({ ...a, grants: { ...a.grants, staff_payments: 3 } }, byKey.staff_payments!, { paid_on: o.paid_on, ...(staff ? { staff_id: staff.id } : {}), recipient: staff?.name ?? person ?? 'Unknown', category: 'Commission', amount_ngn: amount, period: month, notes: [`Commission for ${what}${names.length ? ': ' + names.slice(0, 12).join(', ') + (names.length > 12 ? ` and ${names.length - 12} more` : '') : ''}.`, amount !== earned && `Paid ${naira(amount)}, which is ${naira(Math.abs(amount - earned))} ${amount > earned ? 'more' : 'less'} than the commission of ${naira(earned)}.`, o.note].filter(Boolean).join('\n') })
       const shot = o.shots?.get(user_id); if (shot) store(shot, { resource: 'staff_payments', recordId: p.id, by: a.userId })
-      const t = now(); for (const r of L) run("UPDATE commissions SET status='Paid', paid_at=?, paid_by=?, payment_id=?, note=NULL WHERE id=?", t, a.userId, p.id, r.id); return { id: p.id as string, person: p.recipient as string, amount, month: month as string, shot: !!shot } }))
+      const t = now(); for (const r of L) run("UPDATE commissions SET status='Paid', paid_at=?, paid_by=?, payment_id=?, note=NULL WHERE id=?", t, a.userId, p.id, r.id); return { id: p.id as string, person: p.recipient as string, amount, earned, month: month as string, shot: !!shot } }))
   }
   /** Marked unpaid again: the entry in the payment tracker goes away with it, or gets smaller when it also paid for others. */
-  const payBack = (a: Actor, ids: string[]) => tx(() => { for (const id of new Set(ids)) { const r = one("SELECT * FROM commissions WHERE id=? AND deleted_at IS NULL AND status='Paid'", id); if (!r) continue
+  const payBack = (a: Actor, ids: string[]) => tx(() => { for (const id of new Set(ids)) { const r = one(`SELECT c.*, ${PAID_NGN} real FROM commissions c WHERE c.id=? AND c.deleted_at IS NULL AND c.status='Paid'`, id); if (!r) continue
     const p = r.payment_id ? one('SELECT * FROM staff_payments WHERE id=? AND deleted_at IS NULL', r.payment_id) : null, others = p ? count("SELECT COUNT(*) n FROM commissions WHERE payment_id=? AND id<>? AND status='Paid' AND deleted_at IS NULL", p.id, id) : 0, t = now()
     run("UPDATE commissions SET status='Unpaid', paid_at=NULL, paid_by=NULL, payment_id=NULL WHERE id=?", id); if (!p) continue
     if (!others) { update('staff_payments', p.id, { deleted_at: t, updated_at: t }); keepHistory(a, 'staff_payments', p.id, 'deleted', {}) }
-    else { const left = Math.max(0, Number(p.amount_ngn) - Number(r.amount)), usd = p.rate ? Math.round((left / p.rate) * 100) / 100 : p.amount_usd; update('staff_payments', p.id, { amount_ngn: left, amount_usd: usd, updated_at: t }); keepHistory(a, 'staff_payments', p.id, 'changed', { amount_ngn: [p.amount_ngn, left] }) } } })
+    else { const left = Math.max(0, Math.round(Number(p.amount_ngn) - Number(r.real))), usd = p.rate ? Math.round((left / p.rate) * 100) / 100 : p.amount_usd; update('staff_payments', p.id, { amount_ngn: left, amount_usd: usd, updated_at: t }); keepHistory(a, 'staff_payments', p.id, 'changed', { amount_ngn: [p.amount_ngn, left] }) } } })
   const SHOTS = /\.(png|jpe?g|webp|heic|pdf)$/i, shotOk = (f: any) => { if (!SHOTS.test(f.name)) throw new AppError(415, 'file_type', 'Attach a picture or a PDF of the payment.'); return f }
   const C = (a: Actor) => (level(a, 'commissions') >= 2 ? { sql: '1=1', p: [] as any[] } : { sql: 'c.user_id=?', p: [a.userId] })
   route('GET', '/api/commissions', { needs: ['commissions', 1] }, (a, q) => {
     const w = C(a), mo = /^\d{4}-\d\d$/.test(q.query.month ?? '') ? q.query.month! : local().toFormat('yyyy-MM'), base = `FROM commissions c LEFT JOIN users u ON u.id=c.user_id LEFT JOIN users k ON k.id=c.marked_by LEFT JOIN users pb ON pb.id=c.paid_by WHERE c.deleted_at IS NULL AND ${w.sql}`
-    const rows = all(`SELECT c.*, u.name person, k.name marked, pb.name payer, (SELECT COUNT(*) FROM files f WHERE f.resource='staff_payments' AND f.record_id=c.payment_id AND f.deleted_at IS NULL) shots ${base} AND c.month=? ORDER BY c.held_on DESC, c.created_at DESC`, ...w.p, mo)
-    const people = all(`SELECT c.user_id id, u.name, SUM(c.amount) earned, SUM(CASE WHEN c.status='Paid' THEN c.amount ELSE 0 END) paid, SUM(CASE WHEN c.status='Unpaid' THEN c.amount ELSE 0 END) unpaid, SUM(c.kind='Booked the meeting') held, SUM(c.kind='Setter leader') led FROM commissions c LEFT JOIN users u ON u.id=c.user_id WHERE c.deleted_at IS NULL AND ${w.sql} AND c.month=? GROUP BY c.user_id ORDER BY earned DESC`, ...w.p, mo)
-    const months = all(`SELECT c.month k, SUM(c.amount) earned, SUM(CASE WHEN c.status='Paid' THEN c.amount ELSE 0 END) paid, SUM(c.kind='Booked the meeting') held FROM commissions c WHERE c.deleted_at IS NULL AND ${w.sql} GROUP BY c.month ORDER BY c.month DESC LIMIT 12`, ...w.p).reverse()
+    const rows = all(`SELECT c.*, ROUND(${PAID_NGN}) real, u.name person, k.name marked, pb.name payer, (SELECT COUNT(*) FROM files f WHERE f.resource='staff_payments' AND f.record_id=c.payment_id AND f.deleted_at IS NULL) shots ${base} AND c.month=? ORDER BY c.held_on DESC, c.created_at DESC`, ...w.p, mo)
+    const people = all(`SELECT c.user_id id, u.name, SUM(c.amount) earned, ROUND(SUM(${PAID_NGN})) paid, SUM(CASE WHEN c.status='Paid' THEN c.amount ELSE 0 END) settled, SUM(CASE WHEN c.status='Unpaid' THEN c.amount ELSE 0 END) unpaid, SUM(c.kind='Booked the meeting') held, SUM(c.kind='Setter leader') led FROM commissions c LEFT JOIN users u ON u.id=c.user_id WHERE c.deleted_at IS NULL AND ${w.sql} AND c.month=? GROUP BY c.user_id ORDER BY earned DESC`, ...w.p, mo)
+    const months = all(`SELECT c.month k, SUM(c.amount) earned, ROUND(SUM(${PAID_NGN})) paid, SUM(c.kind='Booked the meeting') held FROM commissions c WHERE c.deleted_at IS NULL AND ${w.sql} GROUP BY c.month ORDER BY c.month DESC LIMIT 12`, ...w.p).reverse()
     const owed = Number(one(`SELECT COALESCE(SUM(c.amount),0) n FROM commissions c WHERE c.deleted_at IS NULL AND c.status='Unpaid' AND ${w.sql}`, ...w.p)?.n ?? 0), ever = Number(one(`SELECT COALESCE(SUM(c.amount),0) n FROM commissions c WHERE c.deleted_at IS NULL AND ${w.sql}`, ...w.p)?.n ?? 0)
     const r = payRules(), staff = all("SELECT u.id, u.name, s.badge FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL WHERE u.status='active' AND (u.role IN ('setter','sales_manager') OR s.badge=?) ORDER BY u.name", LEADER_BADGE)
     const history=q.query.source==='all'||q.query.source==='owed'
-    const source=history?all(`SELECT c.*,u.name person ${base} ${q.query.source==='owed'?"AND c.status='Unpaid'":''} ORDER BY c.held_on DESC`,...w.p):undefined
+    const source=history?all(`SELECT c.*,ROUND(${PAID_NGN}) real,u.name person ${base} ${q.query.source==='owed'?"AND c.status='Unpaid'":''} ORDER BY c.held_on DESC`,...w.p):undefined
     return { asOf:now(),source,month: mo, rows, people, months, owed, ever, all: level(a, 'commissions') >= 2, rules: { ...r, leaderName: r.leaderId ? one('SELECT name FROM users WHERE id=?', r.leaderId)?.name ?? null : null, staff }, canPay: level(a, 'commissions') >= 3, canSet: level(a, 'commissions') >= 4 }
   })
   route('POST', '/api/commissions/pay', { needs: ['commissions', 3], about: 'Marked commissions paid', kind: 'money', body: z.object({ ids: z.array(z.string()).min(1).max(500), paid: z.boolean() }) }, (a, q) => {
@@ -152,9 +156,10 @@ export function setterRoutes(route: Route) {
   route('POST', '/api/commissions/payout', { needs: ['commissions', 3], about: 'Paid commissions', kind: 'money' }, async (a, q) => {
     const { files, fields } = await q.files(), ids = z.array(z.string()).min(1).max(500).safeParse(json(fields.ids, [])); if (!ids.success) throw new AppError(422, 'missing', 'Choose the commissions you paid.')
     const on = String(fields.paid_on ?? ''); if (!/^\d{4}-\d\d-\d\d$/.test(on) || !DateTime.fromISO(on).isValid) throw new AppError(422, 'date', 'Choose the day it was paid.'); if (on > today()) throw new AppError(422, 'date', 'The day it was paid cannot be in the future.')
+    const amounts = z.record(z.string(), z.number().int().min(1).max(50_000_000)).safeParse(json(fields.amounts, {})); if (!amounts.success) throw new AppError(422, 'amount', 'Enter the amount you paid, in whole naira.')
     const shots = new Map(files.filter((f: any) => String(f.field).startsWith('shot:')).map((f: any) => [String(f.field).slice(5), shotOk(f)])), who = all(`SELECT DISTINCT c.user_id id, u.name FROM commissions c LEFT JOIN users u ON u.id=c.user_id WHERE c.id IN (${ids.data.map(() => '?').join(',')})`, ...ids.data), gap = who.filter((w) => !shots.has(w.id))
     if (gap.length && fields.later !== '1') throw new AppError(422, 'screenshot', `Attach the screenshot of the payment to ${gap.map((w) => w.name).join(' and ')}.`)
-    const payments = payOut(a, ids.data, { paid_on: on, note: String(fields.note ?? '').trim().slice(0, 1000), shots })
+    const payments = payOut(a, ids.data, { paid_on: on, note: String(fields.note ?? '').trim().slice(0, 1000), amounts: amounts.data, shots })
     q.note({ action: `Paid ${ids.data.length} ${ids.data.length === 1 ? 'commission' : 'commissions'}`, target: payments.map((p) => p.person).join(', '), link: '/r/staff_payments/' + payments[0]!.id, detail: { payments } }); return { payments }
   })
   // A screenshot that was not there on the day. It goes on the entry in the payment tracker.

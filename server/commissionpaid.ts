@@ -1,0 +1,2 @@
+/** What was really paid for a commission `c`, in naira: its share of the entry in the payment tracker, which can be more or less than the commission itself. 0 while it is unpaid. */
+export const PAID_NGN = `(CASE WHEN c.status='Paid' THEN COALESCE((SELECT p.amount_ngn * 1.0 * c.amount / NULLIF((SELECT SUM(o.amount) FROM commissions o WHERE o.payment_id=p.id AND o.status='Paid' AND o.deleted_at IS NULL), 0) FROM staff_payments p WHERE p.id=c.payment_id AND p.deleted_at IS NULL AND p.amount_ngn IS NOT NULL), c.amount) ELSE 0 END)`

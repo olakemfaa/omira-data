@@ -2,6 +2,11 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Paying a commission asks for the amount · December 22, 2026 (Claude)
+
+- Ola: they sometimes pay a little more or less than the commission. Pay now asks "Did you pay Ada ₦15,000?": yes, or the amount really paid. The screenshot is still asked for in the same box.
+- The payment tracker gets the amount really paid, with a line saying how much more or less it was. The commission counts as fully paid either way. "Paid" everywhere, and what calling costs, use the real amount: `PAID_NGN` in `commissionpaid.ts` works it out from the tracker entry, so correcting the entry there corrects the totals.
+
 ## Gym searches without rec centers and franchises · December 22, 2026 (Claude)
 
 - Ola asked for every gym in the U.S. The first gym searches had about 1 in 10 names that are not a gym business: city recreation centers, school, hotel and apartment gyms, homeowners' associations, sports leagues, and gym franchises.

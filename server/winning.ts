@@ -1,6 +1,7 @@
 // Winning lists: which sheet, industry, state, time of day, script or person turns calls into meetings and clients, and what each one costs.
 // Everything is counted from the calls themselves, so a result that is corrected later is right here too.
 import { all, json, one } from './db.ts'
+import { PAID_NGN } from './commissionpaid.ts'
 import { level, type Actor } from './auth.ts'
 import { csv, sendFile, type Route } from './http.ts'
 import { rowZone } from './geo.ts'
@@ -57,11 +58,11 @@ const VIEWS: { key: string; label: string; one: string; get: (r: Row) => string 
   { key: 'quality', label: 'Lead quality', one: 'quality', get: (r) => r.quality, order: ['Strong', 'Good', 'Fair', 'Weak'] },
   { key: 'name', label: 'Owner name known before', one: 'answer', get: (r) => (r.hasName === null ? null : r.hasName ? 'Name known' : 'No name yet'), order: ['Name known', 'No name yet'] },
 ]
-/** What calling cost in that time: the setters' salaries for those days and the commissions they earned. */
+/** What calling cost in that time: the setters' salaries for those days and their commissions: what was really paid, or what is still owed. */
 function costOf(s: Span) {
   const fx = rate().rate, ids = setterIds(), staff = all("SELECT * FROM staff WHERE deleted_at IS NULL AND user_id IS NOT NULL").filter((x) => ids.has(x.user_id)), to = [s.toDay, today()].sort()[0]!, first = one("SELECT MIN(started_at) t FROM calls WHERE deleted_at IS NULL AND confirmed_at IS NOT NULL")?.t, from = [s.fromDay, first ? local(first).toISODate()! : to].sort()[1]!
   const pay = staff.reduce((n, x) => { const a = [from, x.start_date || from].sort()[1]!, b = x.status === 'Former' && x.end_date && x.end_date < to ? x.end_date : to; if (x.status === 'Former' && !x.end_date) return n; const days = Math.round(DateTime.fromISO(b).diff(DateTime.fromISO(a), 'days').days) + 1; return days > 0 ? n + (monthlyPay(x).usd * 12 * days) / 365 : n }, 0)
-  const naira = Number(one('SELECT COALESCE(SUM(amount),0) n FROM commissions WHERE deleted_at IS NULL AND held_on>=? AND held_on<=?', s.fromDay, s.toDay)!.n), bonus = fx ? naira / fx : 0
+  const naira = Number(one(`SELECT COALESCE(SUM(CASE WHEN c.status='Paid' THEN ${PAID_NGN} ELSE c.amount END),0) n FROM commissions c WHERE c.deleted_at IS NULL AND c.held_on>=? AND c.held_on<=?`, s.fromDay, s.toDay)!.n), bonus = fx ? naira / fx : 0
   return { salaries: Math.round(pay * 100) / 100, commissions: Math.round(bonus * 100) / 100, total: Math.round((pay + bonus) * 100) / 100, noPay: staff.filter((x) => !x.pay_ngn && !x.pay_usd).length, setters: staff.length }
 }
 const rates = (n: Sums, cost: number | null, all_: number) => { const c = cost === null ? null : all_ ? (cost * n.dials) / all_ : 0; return { ...n, connect: pct(n.spoken, n.dials), book: pct(n.booked, n.dials), talkBook: pct(n.booked, n.spoken), show: pct(n.held, n.held + n.missed), perMeeting: n.booked ? Math.round((n.dials / n.booked) * 10) / 10 : null, cost: c === null ? null : Math.round(c * 100) / 100, costBooked: c === null || !n.booked ? null : Math.round((c / n.booked) * 100) / 100, costHeld: c === null || !n.held ? null : Math.round((c / n.held) * 100) / 100, costClient: c === null || !n.won ? null : Math.round((c / n.won) * 100) / 100 } }
