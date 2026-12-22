@@ -1,7 +1,7 @@
 // The appointment setter hub: clock in, see the day, clock out. Managers see the whole team. The daily log keeps every day.
 import { useState, type ReactNode } from 'react'
-import { CalendarCheck, Coffee, Download, LogIn, LogOut, Pencil, PhoneCall, Play } from 'lucide-react'
-import { api, clock, day, download, fromInput, go, many, num, qs, stale, time, toInput, useAct, useGet, useParams, usePage, useUser, when } from './lib.ts'
+import { BookOpen, CalendarCheck, Coffee, Download, LogIn, LogOut, Pencil, PhoneCall, Play } from 'lucide-react'
+import { api, can, clock, day, download, fromInput, go, many, num, qs, stale, time, toInput, useAct, useGet, useParams, usePage, useUser, when } from './lib.ts'
 import { A, Alert, Avatar, Button, Card, Dialog, Empty, Figures, Head, Icon, Load, Period, Pick, Tag, Text, Wide, type Fig } from './ui.tsx'
 import { bothTime, bothWhen } from './zones.tsx'
 import { Bars, ChartCard, Columns, Funnel, Line, Ring } from './charts.tsx'
@@ -56,7 +56,7 @@ function Crew({ x }: { x: any }) {
 }
 export function Hub() {
   const u = useUser(), own = u.role === 'setter', d = useGet<any>('/api/hub', 20); usePage('Setter hub')
-  return <div className="page"><Head title={own ? `Hello, ${u.name.split(' ')[0]}` : 'Setter hub'} text={own ? 'Your calls, callbacks and meetings for today.' : 'Who is calling now, and how the day is going.'} /><Load of={d}>{(x) => (x.setter ? <Mine x={x} /> : <Crew x={x} />)}</Load></div>
+  return <div className="page"><Head title={own ? `Hello, ${u.name.split(' ')[0]}` : 'Setter hub'} text={own ? 'Your calls, callbacks and meetings for today.' : 'Who is calling now, and how the day is going.'}>{can('guide', 1) && <Button icon={BookOpen} onClick={() => go('/sales/guide')}>First-day guide</Button>}</Head><Load of={d}>{(x) => (x.setter ? <Mine x={x} /> : <Crew x={x} />)}</Load></div>
 }
 
 export function DailyLog() {

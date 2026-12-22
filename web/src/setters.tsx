@@ -1,14 +1,15 @@
 // Appointment setters: the bar of things that cannot wait (on every page), Held / Not held on meetings,
 // and commissions on held meetings. The scoreboard is in setterstats.tsx.
 import { useState, type ReactNode } from 'react'
-import { AlarmClock, CalendarCheck, CalendarClock, Check as Tick, Phone, PhoneCall, Trophy, Users, X } from 'lucide-react'
+import { AlarmClock, CalendarCheck, CalendarClock, Check as Tick, ChevronDown, Phone, PhoneCall, Trophy, Users, X } from 'lucide-react'
 import { gradeOf } from '../../shared/schema.ts'
-import { api, can, day, go, many, monthName, ngn, num, oops, stale, time, todayIso, useAct, useGet, useParams, usePage, when } from './lib.ts'
+import { api, can, day, go, many, monthName, ngn, num, oops, stale, time, todayIso, useAct, useGet, useParams, usePage, useWide, when } from './lib.ts'
 import { A, Alert, Avatar, Button, Card, Confirm, Dialog, Empty, Figures, Head, Load, Pick, Tag, Text, Wide } from './ui.tsx'
 import { bothTime, bothWhen } from './zones.tsx'
 import { Bars, ChartCard, Columns } from './charts.tsx'
 import { Receipt, usePasted } from './receipt.tsx'
 import { callNow } from './phone.tsx'
+import { AskHost, askNext, ConfirmMeeting, MeetingConfirm, MeetingNext, NextStepForm } from './nextstep.tsx'
 
 const soon = (iso: string) => { const m = Math.round((Date.parse(iso) - Date.now()) / 60_000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} hr ${m % 60 ? `${m % 60} min` : ''}`.trim() }
 const refreshAll = () => stale('/api/alerts', '/api/dashboard', '/api/r/meetings', '/api/hub', '/api/scoreboard', '/api/commissions')
@@ -18,17 +19,17 @@ export function Quality({ n }: { n: any }) { const g = gradeOf(n); if (!g) retur
 
 /** Held / Not held, for any meeting that has started. */
 export function HeldButtons({ m, small }: { m: any; small?: boolean }) {
-  const [busy, act] = useAct(), say = (held: boolean) => act(async () => { await api('POST', `/api/meetings/${m.id}/result`, { held }); refreshAll() }, held ? 'Marked held' : 'Marked not held')
+  const [busy, act] = useAct(), say = (held: boolean) => act(async () => { const r = await api('POST', `/api/meetings/${m.id}/result`, { held }); if (r?.ask) askNext(m); refreshAll() }, held ? 'Marked held' : 'Marked not held')
   return <span className="row" style={{ gap: 8 }}><Button size={small ? 'small' : undefined} kind="main" icon={Tick} busy={busy} onClick={() => say(true)}>Held</Button><Button size={small ? 'small' : undefined} icon={X} busy={busy} onClick={() => say(false)}>Not held</Button></span>
 }
 
 /** On an open meeting: whether it was held, which pays the commission. */
 export function MeetingResult({ row, reload }: { row: any; reload: () => void }) {
-  const [busy, act] = useAct(), started = Date.parse(row.starts_at) <= Date.now(), say = (held: boolean) => act(async () => { await api('POST', `/api/meetings/${row.id}/result`, { held }); refreshAll(); reload() }, held ? 'Marked held' : 'Marked not held')
-  if (row.status === 'Held') return <section className="card row wrap" style={{ gap: 12, alignItems: 'center' }}><CalendarCheck size={20} style={{ color: 'var(--good)' }} /><b className="grow">This meeting was held. The commissions are added.</b><Button size="small" busy={busy} onClick={() => say(false)}>Change to not held</Button></section>
+  const [busy, act] = useAct(), started = Date.parse(row.starts_at) <= Date.now(), say = (held: boolean) => act(async () => { const r = await api('POST', `/api/meetings/${row.id}/result`, { held }); if (r?.ask) askNext(row); refreshAll(); reload() }, held ? 'Marked held' : 'Marked not held')
+  if (row.status === 'Held') return <><MeetingNext row={row} reload={reload} /><section className="card row wrap" style={{ gap: 12, alignItems: 'center' }}><CalendarCheck size={20} style={{ color: 'var(--good)' }} /><b className="grow">This meeting was held. The commissions are added.</b><Button size="small" busy={busy} onClick={() => say(false)}>Change to not held</Button></section></>
   if (row.status === 'Not held') return <section className="card row wrap" style={{ gap: 12, alignItems: 'center' }}><X size={20} style={{ color: 'var(--bad)' }} /><b className="grow">This meeting was not held.</b><Button size="small" busy={busy} onClick={() => say(true)}>Change to held</Button></section>
   if (['Canceled', 'Rescheduled'].includes(row.status)) return null
-  return <section className={`card row wrap ${started ? 'ask-held' : ''}`} style={{ gap: 12, alignItems: 'center' }}>{started ? <><CalendarClock size={20} /><b className="grow">Was this meeting held?<small className="soft" style={{ display: 'block', fontWeight: 400 }}>Held adds ₦ commission for the setter who booked it and the setter leader.</small></b><Button kind="main" icon={Tick} busy={busy} onClick={() => say(true)}>Held</Button><Button icon={X} busy={busy} onClick={() => say(false)}>Not held</Button></> : <><CalendarClock size={20} className="soft" /><span className="grow soft">Starts {soon(row.starts_at)}. When it has happened, say here whether it was held.</span></>}</section>
+  return <>{!started && <MeetingConfirm row={row} reload={reload} />}<section className={`card row wrap ${started ? 'ask-held' : ''}`} style={{ gap: 12, alignItems: 'center' }}>{started ? <><CalendarClock size={20} /><b className="grow">Was this meeting held?<small className="soft" style={{ display: 'block', fontWeight: 400 }}>Held adds ₦ commission for the setter who booked it and the setter leader.</small></b><Button kind="main" icon={Tick} busy={busy} onClick={() => say(true)}>Held</Button><Button icon={X} busy={busy} onClick={() => say(false)}>Not held</Button></> : <><CalendarClock size={20} className="soft" /><span className="grow soft">Starts {soon(row.starts_at)}. When it has happened, say here whether it was held.</span></>}</section></>
 }
 
 /** The X on a message in the bar. */
@@ -43,21 +44,32 @@ function CallRow({ c, n = 1, due, onClose }: { c: any; n?: number; due: boolean;
 }
 
 /** The bar on every page: late callbacks, meetings about to start, meetings waiting for a result, and (for leaders) the team's late callbacks. Each can be closed, and comes back only for something new. An appointment setter's own ones have no X: they stay until they are done. */
-export function AlertBar() {
-  const on = can('followups', 1) || can('meetings', 1), d = useGet<any>(on ? '/api/alerts' : null, 30), x = d.data
+export function AlertBar() { return <><AlertRows /><AskHost /></> }
+function AlertRows() {
+  const [all, setAll] = useState(false), [confirm, setConfirm] = useState<any>(null), [next, setNext] = useState<any>(null)
+  const on = can('followups', 1) || can('meetings', 1), d = useGet<any>(on ? '/api/alerts' : null, 30), x = d.data, wide = useWide(760)
   if (!x) return null
-  const now = Date.now(), due = x.callbacks.filter((c: any) => Date.parse(c.due_at) <= now), next = x.callbacks.filter((c: any) => Date.parse(c.due_at) > now), close = x.meetings.filter((m: any) => Date.parse(m.starts_at) - now <= 60 * 60_000)
-  const shut = (kind: string, ids: string[] = []) => (x.hold && kind !== 'team' ? undefined : () => void api('POST', '/api/alerts/close', { kind, ids }).then(d.put).catch(oops)), called = due.filter((c: any) => c.call), todo = due.filter((c: any) => !c.call), left = Math.max(todo.length, x.late - called.length)
-  const rows: ReactNode[] = []
+  const now = Date.now(), due = x.callbacks.filter((c: any) => Date.parse(c.due_at) <= now), later = x.callbacks.filter((c: any) => Date.parse(c.due_at) > now), close = x.meetings.filter((m: any) => Date.parse(m.starts_at) - now <= 60 * 60_000)
+  const shut = (kind: string, ids: string[] = []) => (x.hold && !['team', 'confirm', 'nextstep'].includes(kind) ? undefined : () => void api('POST', '/api/alerts/close', { kind, ids }).then(d.put).catch(oops)), called = due.filter((c: any) => c.call), todo = due.filter((c: any) => !c.call), left = Math.max(todo.length, x.late - called.length)
+  const rows: ReactNode[] = [], names: string[] = []
   for (const c of called) rows.push(<div key={c.id} className="must-row warn press"><button type="button" className="must-press" onClick={() => (c.call === 'dialer' ? go('/sales/dialer') : dispatchEvent(new Event('call-open')))}><PhoneCall size={19} /><span className="grow"><b>You called {c.business_name ?? 'a lead'}. What happened?</b><small>This callback is finished when the call has a result.</small></span><span className="btn small main">Finish the call</span></button><Shut onClose={shut('callbacks', [c.id])} /></div>)
   if (todo.length) rows.push(<CallRow key="due" c={todo.find((c: any) => c.phone && c.lead_id) ?? todo[0]} n={left} due onClose={shut('callbacks')} />)
-  for (const c of next.filter((c: any) => !c.call).slice(0, 2)) rows.push(<CallRow key={c.id} c={c} due={false} onClose={shut('callbacks', [c.id])} />)
+  names.push(...[called.length && 'a call to finish', todo.length && many(left, 'callback')].filter(Boolean) as string[]); const must = x.hold ? rows.length : 0
+  for (const c of later.filter((c: any) => !c.call).slice(0, 2)) rows.push(<CallRow key={c.id} c={c} due={false} onClose={shut('callbacks', [c.id])} />)
   for (const m of close) rows.push(<div key={m.id} className={`must-row ${Date.parse(m.starts_at) - now <= 15 * 60_000 ? 'bad' : 'warn'}`}><CalendarClock size={19} /><span className="grow"><b>Meeting {Date.parse(m.starts_at) <= now ? 'now' : `at ${time(m.starts_at)}, ${soon(m.starts_at)}`}: {m.title}</b><small>{[m.contact_name && `With ${m.contact_name}`, bothTime(m.starts_at, m.tz)].filter(Boolean).join('. ')}</small></span>{m.link && <a className="btn small main" href={m.link} target="_blank" rel="noopener noreferrer">Join</a>}<A className="link" to={`/r/meetings/${m.id}`}>Open</A><Shut onClose={shut('meeting', [m.id])} /></div>)
   for (const m of x.unsure.slice(0, 3)) rows.push(<div key={m.id} className="must-row info"><CalendarCheck size={19} /><span className="grow"><b>Was the meeting with {m.contact_name || m.title} held?</b><small>{m.title}, {when(m.starts_at)}. Your answer pays the commission.</small></span><HeldButtons m={m} small /><Shut onClose={shut('unsure', [m.id])} /></div>)
   if (x.unsure.length > 3) rows.push(<div key="more" className="must-row info"><CalendarCheck size={19} /><span className="grow"><b>{num(x.unsure.length - 3)} more meetings need held or not held</b></span><A className="link" to="/sales/calendar?view=list&f.status=Scheduled">See them</A><Shut onClose={shut('unsure', x.unsure.slice(3).map((m: any) => m.id))} /></div>)
   for (const t of x.team.slice(0, 3)) rows.push(<div key={'t' + t.id} className="must-row warn"><Users size={19} /><span className="grow"><b>{t.name} has {num(t.n)} late {t.n === 1 ? 'callback' : 'callbacks'}</b><small>The oldest was due {when(t.oldest)}.</small></span><A className="link" to={`/r/followups?f.status=Open${t.id ? `&f.owner_id=${t.id}` : ''}`}>See them</A><Shut onClose={shut('team', [t.id ?? ''])} /></div>)
-  if (!rows.length) return null
-  return <section className="must" aria-label="Needs doing now" role="region">{rows}</section>
+  const Cf = x.confirm ?? [], Ns = x.nextstep ?? []
+  for (const m of Cf.slice(0, 2)) rows.push(<div key={'c' + m.id} className="must-row info"><CalendarCheck size={19} /><span className="grow"><b>Confirm the meeting with {m.contact_name || m.title}</b><small>{m.title}, {bothWhen(m.starts_at, m.tz)}. The message is ready.</small></span><button type="button" className="btn small main" onClick={() => setConfirm(m)}>Confirm it</button><Shut onClose={shut('confirm', [m.id])} /></div>)
+  if (Cf.length > 2) rows.push(<div key="cmore" className="must-row info"><CalendarCheck size={19} /><span className="grow"><b>{num(Cf.length - 2)} more meetings to confirm</b></span><A className="link" to="/sales/calendar?view=list&f.status=Scheduled">See them</A><Shut onClose={shut('confirm', Cf.slice(2).map((m: any) => m.id))} /></div>)
+  for (const m of Ns.slice(0, 2)) rows.push(<div key={'n' + m.id} className="must-row warn"><CalendarClock size={19} /><span className="grow"><b>What is the next step with {m.contact_name || m.title}?</b><small>{m.title} was held {when(m.starts_at)}. Log the call back date, or what was agreed.</small></span><button type="button" className="btn small main" onClick={() => setNext(m)}>Write it down</button><Shut onClose={shut('nextstep', [m.id])} /></div>)
+  if (Ns.length > 2) rows.push(<div key="nmore" className="must-row warn"><CalendarClock size={19} /><span className="grow"><b>{num(Ns.length - 2)} more held meetings need a next step</b></span><A className="link" to="/sales/calendar?view=list&f.status=Held">See them</A><Shut onClose={shut('nextstep', Ns.slice(2).map((m: any) => m.id))} /></div>)
+  const asks = <>{confirm && <ConfirmMeeting m={confirm} onClose={() => setConfirm(null)} />}{next && <NextStepForm m={next} onClose={() => setNext(null)} />}</>
+  if (!rows.length) return asks
+  // On a phone several messages would push the page away, so they fold into one line. A setter's own callback never folds.
+  const say = [...(must ? [] : names), close.length && (close.length === 1 ? 'a meeting soon' : many(close.length, 'meeting') + ' soon'), later.length && 'a callback coming up', x.unsure.length && (x.unsure.length === 1 ? 'a meeting result' : many(x.unsure.length, 'meeting result')), Cf.length && (Cf.length === 1 ? 'a meeting to confirm' : Cf.length + ' meetings to confirm'), Ns.length && (Ns.length === 1 ? 'a next step' : many(Ns.length, 'next step')), x.team.length && 'late team callbacks'].filter(Boolean) as string[], rest = rows.length - must, fold = !wide && !all && rest > 1
+  return <section className="must" aria-label="Needs doing now" role="region">{fold ? rows.slice(0, must) : rows}{fold && <button type="button" className="must-row must-fold warn" aria-expanded={false} onClick={() => setAll(true)}><AlarmClock size={18} /><span className="grow"><b>{num(rest)} things need you</b><small>{say.slice(0, 3).join(', ')}{say.length > 3 ? ' and more' : ''}</small></span><ChevronDown size={18} /></button>}{!wide && all && rest > 1 && <button type="button" className="link must-less" onClick={() => setAll(false)}>Show less</button>}{asks}</section>
 }
 
 /** Every meeting today, on the dashboard. */

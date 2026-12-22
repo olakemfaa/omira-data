@@ -10,7 +10,7 @@ export function Readiness({id}:{id:string}){
   return <Load of={d}>{x=><div className="stack">
     <div className="row between"><b>Campaign readiness</b><Button size="small" onClick={d.reload}>Refresh counts</Button></div>
     <small className="soft">Sheet only. Promised callbacks are assigned separately and come first.</small>
-    <div className="chips">{['Callable','Repeats','Missing number','Do not call','Outside hours','Assigned','Resting or excluded'].map(k=>
+    <div className="chips">{['Callable','Repeats','Missing number','Do not call','Outside hours','Assigned','Known from another sheet','Resting or excluded'].map(k=>
       <button className="chip" key={k} aria-pressed={k===bucket} onClick={()=>{pick(k===bucket?'':k);setPage(0)}}>{k} · {x.counts[k]||0}</button>)}</div>
     {bucket && <><ul className="list">{x.rows.map((r:any)=><li key={r.id}>{r.business_name}</li>)}</ul>
       <div className="row"><Button size="small" disabled={!page} onClick={()=>setPage(page-1)}>Previous</Button>

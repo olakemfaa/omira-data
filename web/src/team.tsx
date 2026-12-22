@@ -1,7 +1,7 @@
 import { useDraft } from './drafts.tsx'
 // Applications, staff details with pay in naira, daily reports, and choosing who calls a campaign.
 import { lazy, Suspense, useRef, useState } from 'react'
-import { BookOpenCheck, ChartColumn, Camera, ClipboardList, Copy, FileCheck2, Link2, Mail, MessageCircle, Phone, Sparkles, UserPlus } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpenCheck, ChartColumn, Camera, ClipboardList, Copy, FileCheck2, Link2, Mail, MessageCircle, Phone, Sparkles, UserPlus, X } from 'lucide-react'
 import { BADGES, HIRING_STAGES, RELATIONS } from '../../shared/schema.ts'
 import { api, can, copy, day, go, refresh, size, isOwner, ngn, num, stale, todayIso, usd, useAct, useApp, useGet, useParams, usePage, useUser } from './lib.ts'
 import { A, Alert, Avatar, Button, Card, Field, Figures, Head, Icon, Load, Pick, RefPick, Seg, Text } from './ui.tsx'
@@ -74,7 +74,13 @@ function Callers({ row, reload }: { row: any; reload: () => void }) {
   const p = useGet<any>('/api/people'), [busy, act] = useAct(), who: string[] = Array.isArray(row.setters) ? row.setters : [], edit = can('campaigns', 3), put = (setters: string[]) => act(async () => { await api('PATCH', `/api/r/campaigns/${row.id}`, { setters }); reload(); stale('/api/dialer') }, 'Saved')
   return <Card title="Who calls this campaign" text={who.length ? undefined : 'Nobody is chosen, so everyone who can use the dialer may call it.'}><div className="chips">{(p.data?.rows ?? []).filter((x: any) => who.includes(x.id) || ['owner', 'admin', 'setter', 'sales_manager'].includes(x.role)).map((x: any) => <button key={x.id} className="chip" disabled={!edit || busy} aria-pressed={who.includes(x.id)} onClick={() => put(who.includes(x.id) ? who.filter((y) => y !== x.id) : [...who, x.id])}>{x.name}</button>)}</div></Card>
 }
-export const Campaigns = ({ id }: { id?: string }) => <Records resource="campaigns" id={id} text="A data sheet, a script and the hours when calls are allowed. The dialer runs on these." extra={(row, reload) => <Callers row={row} reload={reload} />} />
+/** One campaign can call from several sheets, one after the other. The first one is the sheet on the campaign itself. */
+function CampaignSheets({ row, reload }: { row: any; reload: () => void }) {
+  const [busy, act] = useAct(), [n, setN] = useState(0), edit = can('campaigns', 3), all = useGet<any>(can('sheets', 1) || edit ? '/api/r/sheets?size=200&counts=0&sort=name' : null), have: string[] = Array.isArray(row.sheets) && row.sheets.length ? row.sheets : row.sheet_id ? [row.sheet_id] : [], name = (id: string) => (id === row.sheet_id ? row.sheet_id__name : null) ?? all.data?.rows.find((s: any) => s.id === id)?.name ?? 'A sheet'
+  const put = (sheets: string[]) => act(async () => { await api('PATCH', `/api/r/campaigns/${row.id}`, { sheets }); setN(n + 1); reload(); stale('/api/dialer') }, 'Saved'), move = (i: number, d: number) => { const L = [...have]; const [x] = L.splice(i, 1); L.splice(i + d, 0, x!); return put(L) }
+  return <Card title={have.length > 1 ? `Calls from ${have.length} sheets` : 'Calls from one sheet'} text="It calls the first sheet, then the next one. A business that is on two sheets is called once."><ul className="list">{have.map((id, i) => <li key={id}><b className="faint">{i + 1}</b><span className="grow cut"><A className="link" to={`/data/${id}`}>{name(id)}</A></span>{edit && have.length > 1 && <><Icon small icon={ArrowUp} label={`Call ${name(id)} earlier`} disabled={busy || !i} onClick={() => void move(i, -1)} /><Icon small icon={ArrowDown} label={`Call ${name(id)} later`} disabled={busy || i === have.length - 1} onClick={() => void move(i, 1)} /><Icon small icon={X} label={`Take ${name(id)} off`} disabled={busy} onClick={() => void put(have.filter((x) => x !== id))} /></>}</li>)}</ul>{edit && <Field label="Add a sheet">{(id) => <RefPick key={n} id={id} of="sheets" any="Choose a sheet" value={null} onChange={(x) => x && !have.includes(x) && void put([...have, x])} />}</Field>}</Card>
+}
+export const Campaigns = ({ id }: { id?: string }) => <Records resource="campaigns" id={id} text="A data sheet, a script and the hours when calls are allowed. The dialer runs on these." extra={(row, reload) => <><CampaignSheets row={row} reload={reload} /><Callers row={row} reload={reload} /></>} />
 
 // ---------- daily reports ----------
 export function Reports({ id }: { id?: string }) {
