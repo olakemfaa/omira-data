@@ -582,11 +582,12 @@ test('reading an application: every answer, things worth checking, and other tim
 
 integration('mailstream: one press sends every business with an email that is not there yet, and only those', async () => {
   // A stand-in for Mailstream with one list already in it.
-  const lists: any[] = [{ id: 'L1', name: 'Synctest Bakers (CT)', n: 2 }], imports = new Map<string, any>(), started: any[] = []; let on = true
+  const lists: any[] = [{ id: 'L1', name: 'Synctest Bakers (CT)', n: 2 }], imports = new Map<string, any>(), started: any[] = [], omiraStates: any[] = []; let on = true, pend: any = null
   const mail = createServer((q, r) => { const parts: Buffer[] = []; q.on('data', (d) => parts.push(d)); q.on('end', () => { const body = Buffer.concat(parts).toString('utf8'), send = (o: any, s = 200, h = {}) => { r.writeHead(s, { 'content-type': 'application/json', ...h }); r.end(JSON.stringify(o)) }, u = q.url!, id = u.split('/')[3] ?? ''
     if (u === '/api/login') return JSON.parse(body).password === 'right one' ? send({ ok: true, csrf: 'c1' }, 200, { 'set-cookie': 'icl_mail_session=tok1; Path=/; HttpOnly' }) : send({ error: { code: 'wrong', message: 'That email and password do not match.' } }, 401)
     if (!on || q.headers.cookie !== 'icl_mail_session=tok1' || (q.method !== 'GET' && q.headers['x-csrf'] !== 'c1')) return send({ error: { code: 'signed_out', message: 'Please sign in.' } }, 401)
     if (u === '/api/session') return send({ signedIn: true, can: ['leads', 'records'], workspace: { id: 'W1', name: 'Omira Staffing' }, workspaces: [{ id: 'W1', name: 'Omira Staffing' }] }); if (u === '/api/contacts/facets') return send({ lists }); if (u.startsWith('/api/contacts?')) return send({ items: [] })
+    if (u === '/api/omira/next') { const r = pend; pend = null; return send(r) }; if (u.startsWith('/api/omira/sync/')) { omiraStates.push({ id: u.split('/')[4], ...JSON.parse(body) }); return send({ ok: true }) }
     if (u === '/api/imports') { const rows = body.split('\uFEFF')[1]!.split('\r\n--')[0]!.split('\r\n').length - 1, i = { id: 'I' + (imports.size + 1), total: rows, state: 'uploaded', body }; imports.set(i.id, i); return send(i) }
     if (u.endsWith('/start')) { const i = imports.get(id), o = JSON.parse(body); started.push(o); let l = lists.find((x) => x.id === o.listId); if (l) l.n += i.total; else { l = { id: 'N' + started.length, name: o.listName, n: i.total }; lists.push(l) } Object.assign(i, { state: 'done', done: i.total, list: l, list_id: l.id, created: i.total, merged: 0, duplicate: 0, invalid: 0, suppressed: 0 }); return send({ listId: l.id }) }
     if (u.startsWith('/api/imports/')) return imports.has(id) ? send(imports.get(id)) : send({ error: { message: 'Not found' } }, 404); return send({ ok: true }) }) })
@@ -603,6 +604,12 @@ integration('mailstream: one press sends every business with an email that is no
     const n = started.length; d = await go(); assert.equal(d.runs[0].sent, 0); assert.equal(started.length, n, 'a second press sends nothing')
     // A business added to a sheet later goes to that sheet's list, alone.
     insert('leads', { id: uuid(), sheet_id: b, business_name: 'Synctest Florists Late', email: 'late@florists.test', created_at: t, updated_at: t }); const fl = S(b).list_name; d = await go(); assert.equal(d.runs[0].sent, 1); const late = [...imports.values()].at(-1); assert.equal(late.total, 1); assert.match(late.body, /late@florists\.test/); assert.equal(started.at(-1).listId, lists.find((x) => x.name === fl).id); assert.equal(lists.filter((x) => x.name === fl).length, 1, 'no second list')
+    // icL Mailstream's Sync button: we poll, see the request, run the ordinary push, and report working then done. No request → no work.
+    const { pollOmira } = await import('../server/mailstream.ts'), was = started.length
+    insert('leads', { id: uuid(), sheet_id: b, business_name: 'Synctest Florists Pressed', email: 'pressed@florists.test', created_at: t, updated_at: t })
+    pend = { id: 'SYNC1' }; await pollOmira(); await jobs.settle()
+    assert.deepEqual(omiraStates.map((x) => x.state), ['working', 'done']); assert.equal(omiraStates[0].id, 'SYNC1'); assert.ok(started.length > was, 'the poll ran the push'); assert.match([...imports.values()].at(-1).body, /pressed@florists\.test/)
+    const quiet = omiraStates.length; await pollOmira(); await jobs.settle(); assert.equal(omiraStates.length, quiet, 'nobody pressed Sync, nothing happens')
     const m = started.length; on = false; d = await go(); assert.equal(d.runs[0].state, 'failed'); assert.equal(d.on, false); assert.equal(started.length, m)
   } finally { mail.close(); delete process.env.MAILSTREAM_URL }
 })
