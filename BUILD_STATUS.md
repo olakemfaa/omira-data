@@ -2,6 +2,26 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Lead scraper: full updates, official lists and adding to a sheet · December 22, 2026 (Claude)
+
+- Ola's rule: Update searches the whole state again and adds every business the sheet does not have. A search for something there is a sheet for offers to add what is new to that sheet, and nothing is ever added twice.
+- `server/samebusiness.ts` alone decides when two rows are the same business: any phone number, the website in the same town, the name in the same town or ZIP code, or the street number, ZIP code and start of the name. `mergeUpdate()` and the scraper's Move use it (`addRows(..., { strict: true })`). CSV import keeps its older check.
+- `addSearch()` in `finder.ts` (`add: true` on `POST /api/finder` and `/again`) makes one search for each type and state. It fills the biggest sheet of that type and state; a part with no sheet is an ordinary search. A sheet with a search on its way refuses a second one.
+- `OFFICIAL` in `finder-worker.ts` holds lists where every line is licensed or registered for one type of work: Pennsylvania and Missouri adult day centers, and New York City social adult day care. Those rows are Confirmed when they have a phone or a website. Add a state there when it publishes a list. Other states rely on the general sources.
+- The saved copy of the map directory is used only while it is the newest edition (`<file>.edition`). The Foursquare list is one fixed edition, so it is kept longer.
+- The health provider list also counts a business that names the exact work second. Such a row needs its name or website to prove it.
+- A lead is marked "Not found again" only when the search covered the whole sheet and every main source answered. Franchises, unsure ones and businesses in another sheet are left out, and the sheet shows how many.
+- Browser check: `node tests/addsheet.try.ts` after a build.
+
+## One appointment setter scoreboard · December 22, 2026 (Claude)
+
+- The scoreboard and the setter statistics are one page, `/sales/scoreboard`, for the day, week, month, quarter and year, for each setter and for the whole team. The old statistics address leads there and there is one permission. Reports stay a page of their own.
+
+## Payment tracker is a plain log · December 22, 2026 (Claude)
+
+- Ola's rule: "whenever we want to make a payment for any reason we will just go to the payment tracker and log it." No salaries waiting to be marked as sent, no payroll by month, no status to change. Do not bring those back.
+- The form asks for the date, the person, what it was for, the naira amount, notes and the screenshot. Two tabs: Payments and Statistics. `payGrants()` in `db.ts` removed the old payroll permission; a person needs Can edit on the payment tracker to log a payment, and sees only their own payments without it.
+
 ## Only appointment setters are in setter statistics · December 22, 2026 (Claude)
 
 - Ola's rule: making calls does not make somebody a setter. Only people whose job is appointment setter are on the scoreboard or in any setter statistic. The setter leader is not one.
@@ -11,13 +31,13 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 
 ## Setter statistics and reports · December 22, 2026 (Claude)
 
-- `server/setterstats.ts`, `web/src/setterstats.tsx`. Pages `/sales/stats` and `/sales/reports`, each with its own permission (`setterstats`, `setterreports`; 1 is their own numbers, 2 is everybody's). `statsGrants()` in `db.ts` gave them once to whoever already had calling numbers or the setter hub.
+- `server/setterstats.ts`, `web/src/setterstats.tsx`. The statistics are on the scoreboard page (see above); `/sales/reports` has its own permission (`setterreports`; 1 is their own numbers, 2 is everybody's).
 - Nothing is stored for a report. It reads `numbers()` for its own days, so a corrected result is right in old reports too. A report is ready at 6 PM on the last day of its week, month or quarter; `reportReminders()` (from `remind()`) tells everybody who sees all numbers, and each setter who called gets their own. An unfinished report is compared with the same days of the period before.
 - A deliverable is a meeting booked, a callback, a decision maker's name or an email, the same sum MIRODATA uses.
 - Printing sets the light colors and A4 landscape while the report is open.
 - Browser check: `node tests/setterstats.try.ts` after a build (`PART=1` statistics, `PART=2` reports).
 
-## Payment statistics, account photo and commission screenshots Â· December 22, 2026 (Claude)
+## Payment statistics, account photo and commission screenshots · December 22, 2026 (Claude)
 
 - `server/paystats.ts`, `web/src/paystats.tsx`: the Statistics tab of the payment tracker. `web/src/receipt.tsx` holds the screenshot box. `payOut()` in `setters.ts` pays commissions and writes the payment in the tracker with its screenshot; deleting or failing that payment makes the commissions owed again (`commissionsPaid` in `crud.ts`).
 - Everybody needs a clear face photo before using the app. Omira Staff are asked for less than virtual assistants. Tests that sign people in call `settle()` from `tests/ready.ts`.
@@ -153,7 +173,7 @@ Hiring > Interviews (`/r/interviews`), an Interviews tab on every application, a
 - Tested twice end to end against the same Mailstream version that is online, on throwaway copies with made-up businesses, the largest sheet 15,258 rows. The first real sync, the same day, sent 21 sheets with 41,874 businesses in 10 minutes and skipped 30: 41,689 new leads, 183 it already had, 2 left out.
 
 ## Duplicate warning and new sheet steps (December 17, 2026)
-The lead scraper warns while you type, and asks before it starts, when a sheet with businesses already covers that type and state. The server checks it too, for Run again as well (`sheetsFor` in `server/labels.ts`, error `have_sheet`, `sure: true` to go ahead). Types are matched by meaning, so Doctor Offices counts as Medical offices. New data sheet now starts with a list of states, then the sheets that state has, then Add a new sheet.
+The lead scraper warns while you type, and asks before it starts, when a sheet with businesses already covers that type and state. The server checks it too, for Run again as well (`sheetsFor` in `server/labels.ts`, error `have_sheet`; `sure: true` makes a separate list, `add: true` adds what is new to the sheet). Types are matched by meaning, so Doctor Offices counts as Medical offices. New data sheet now starts with a list of states, then the sheets that state has, then Add a new sheet.
 
 ## One Nigerian team page (December 17, 2026)
 Accounts and invites is now part of Nigerian team (`/r/staff`): tabs Team, Requests and Invitations, an App account column, and people without a staff record in a list underneath. Old `/admin/team` links open the new place. Code: `web/src/accounts.tsx` and `Staff` in `web/src/team.tsx`.
@@ -228,5 +248,5 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Choices inside a page (`PARTS` in `shared/access.ts`) are saved as `part:<page>.<part>`: 1 hidden, 2 the smaller choice, 3 everything. Nothing saved means it follows its page, so nobody's access changes by itself. The server reads them with `part(actor, key)`. Fields carry `part` in `shared/schema.ts`.
 - `/r/staff` is cards (`web/src/members.tsx`) with a table view. `/api/team-directory` gives the public fields to everybody and contacts, pay and homes only to those allowed. Dollars show only on the total.
 - Fire (`POST /api/staff/:id/fire`) sets Former, the end date, and turns the account off in one step. Bring back is `/rehire`. Both are for admins, never on the owner or yourself.
-- There is no Payroll page. `/money/payroll` goes to `/r/staff_payments`, the payment tracker: salaries by month, and every payment. Payments are typed in naira; dollars are worked out for the profit figures.
+- There is no Payroll page. `/money/payroll` goes to `/r/staff_payments`, the payment tracker. Payments are typed in naira; dollars are worked out for the profit figures.
 - Browser check: `npm run build`, then `node tests/team.try.ts` (SHOTS=folder saves pictures).
