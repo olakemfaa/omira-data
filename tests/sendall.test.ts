@@ -64,6 +64,12 @@ test('a big search goes in in steps, every business once, and the page says the 
   const old = find(boss.id, 'Gym in Texas', ['gym'], ['TX'], [{ business_name: 'Brand New Gym', town: 'Waco', phone: '2545550001' }], { finished_at: '2026-01-01T00:00:00.000Z', created_at: '2026-01-01T00:00:00.000Z' }); const o = ok(await req(boss, 'POST', '/api/finder/send', { ids: [old] })); await wait(() => one('SELECT done_at FROM update_runs WHERE id=?', o.id)?.done_at); assert.equal(names(s).length, 2501); assert.equal(one("SELECT COUNT(*) n FROM leads WHERE sheet_id=? AND flag IS NOT NULL", s)!.n, 0)
 })
 
+test('a business that was deleted from a sheet is new again, and one that is only in Leads is known', async () => {
+  const boss = person('Dee Deleted'), s = sheet('Gym (VT)', 'VT'), l = lead(s, { business_name: 'Maple Gym', town: 'Barre', state: 'VT' }); lead(null, { business_name: 'Loose Gym', town: 'Barre', state: 'VT' })
+  const id = find(boss.id, 'Gym in Vermont', ['gym'], ['VT'], [{ business_name: 'Maple Gym', town: 'Barre', phone: '8025550001' }, { business_name: 'Loose Gym', town: 'Barre', phone: '8025550002' }]); assert.deepEqual(all('SELECT have FROM found WHERE find_id=? ORDER BY k', id).map((x) => x.have), [s, '-']); assert.equal((await req(boss, 'POST', `/api/finder/${id}/move`, { name: 'Gym (VT)' })).s, 422, 'nothing new')
+  run('UPDATE leads SET deleted_at=? WHERE id=?', now(), l); const m = ok(await req(boss, 'POST', `/api/finder/${id}/move`, { sheet: s })); assert.equal(m.added, 1); assert.deepEqual(names(s), ['Maple Gym'])
+})
+
 test('a send that the app was closed in the middle of finishes later without adding anything twice', async () => {
   const boss = person('Rita Restart'), id = find(boss.id, 'Gym in Maine', ['gym'], ['ME'], [{ business_name: 'Pine Gym', town: 'Bath', phone: '2075550001' }, { business_name: 'Harbor Gym', town: 'Bath', phone: '2075550002' }]), s = sheet('Gym (ME)', 'ME'), rid = uuid()
   lead(s, { business_name: 'Pine Gym', town: 'Bath', phone: '(207) 555-0001', phone_norm: '2075550001', state: 'ME' }); insert('update_runs', { id: rid, title: 'Sending', kind: 'send', created_by: boss.id, created_at: now() }); run("UPDATE finds SET auto=1, sheet_id=?, run_id=? WHERE id=?", s, rid, id)

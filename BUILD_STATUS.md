@@ -2,6 +2,16 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Sheet totals first, sending finished scrapes together, stricter duplicate check · December 22, 2026 (Claude)
+
+- Ola's words: a data sheet page must first show how much data the sheet holds, not read like the page after a scrape; when several scrapes finish there must be one option to send all of it to the correct sheets; nothing may ever duplicate.
+- Sheet page: `SheetTotal` in `data.tsx` (styles in `sheet.css`) comes first, with the total of the whole sheet whatever the filters show (`whole` on `GET /api/sheets/:id`). The last update is one folded line under the clock bar.
+- A scrape list now waits when it is done (`finds.hold=1`). `unsent()` in `finder.ts` lists every finished search that never went to a sheet, with the sheet it belongs in, and the lead scraper shows them at the top with one Send all button. `POST /api/finder/send` (`sendAll()`) moves the chosen searches to a run of kind `send`, so there is one report and one notification. The switch "Send everything to the sheets automatically" (`auto` on `POST /api/finder/list`) keeps the old way. Update and "Search and add to this sheet" still go in by themselves.
+- `putIn()` puts searches into sheets strictly one after another, so what one adds is known by the next. It works in steps of 1,000 and lets pages answer in between: 14,000 businesses took 4 seconds, with no stop over half a second. A search in the line, or sent before, is refused, so a double press sends nothing twice. If the app closes in the middle it carries on after the restart and finds what it had added.
+- `markAll()` compares every found business with every business of the same state in all sheets and Leads by phone, website, name and address (`keysOf`). Before, a business in ANOTHER sheet was only recognized by its phone. `mark()` is the quick phone check across the whole country. `found.have='-'` means it is in Leads without a sheet. `haveLater()` gives the check once to searches from before.
+- An old search that is sent today does not mark newer rows as "Not found again".
+- Checks: `tests/sendall.test.ts`, and `node tests/sendall.try.ts` after a build (ENGINE=webkit for Safari's engine).
+
 ## Rating applications · December 22, 2026 (Claude)
 
 - Ola's wish: HR gives every application a rating from 1 to 10 with a box for the reason, and everybody who sees applications can filter by rating.
@@ -56,7 +66,7 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 ## Scraping several things at once · December 22, 2026 (Claude)
 
 - Lead scraper, "Several at once": line up searches (typed, one on each line, or picked), press Start once. `POST /api/finder/list`, `addList()` in `finder.ts`, `web/src/scrapelist.tsx`. Every type in every state is a search of its own; repeats and the ones already on their way are left out. Up to 200 on a list, four run at once.
-- `finds.auto=1` marks a list search with no sheet yet. When it is done `sheetFor()` uses a sheet that exists by then or makes one, and makes none when nothing is sure enough to add. Then `mergeUpdate()` runs, the same as an update, so nothing is added twice.
+- With the automatic switch on (since the change at the top of this file it is off unless somebody turns it on), `finds.auto=1` marks a list search with no sheet yet. When it is done `sheetFor()` uses a sheet that exists by then or makes one, and makes none when nothing is sure enough to add. Then `mergeUpdate()` runs, the same as an update, so nothing is added twice.
 - A list is an `update_runs` row with `kind='list'`: one report and one notification at the end. `lists()` in `updates.ts` gives the progress and is read inside the ten-second cache of `GET /api/finder`.
 - A phone number marked "shared by several listings" does not make two rows one business (`own()` in `samebusiness.ts`).
 - Checks: `tests/zones.test.ts`, and `node tests/zones.try.ts` after a build (ONLY=desk or phone for half of it).
