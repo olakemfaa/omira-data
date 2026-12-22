@@ -42,12 +42,14 @@ const kindsOf = (f: any): Kind[] => json<string[]>(f.kinds, []).map(typeOf).filt
 const PHONE = "UPDATE found SET have=COALESCE((SELECT COALESCE(l.sheet_id,'-') FROM leads l WHERE l.phone_norm=found.phone AND l.deleted_at IS NULL LIMIT 1), have) WHERE find_id=? AND phone<>'' AND moved IS NULL"
 const mark = (id: string, ks?: Set<number> | null) => ks ? run(PHONE + ' AND k IN (SELECT value FROM json_each(?))', id, JSON.stringify([...ks])) : run(PHONE, id)
 /** The full check, against every sheet of the same state: any phone, website, name or address that agrees is the same business (samebusiness.ts),
- *  so a business that is in another sheet under another phone number is not added a second time. '-' means it is in Leads without a sheet. */
+ *  so a business that is in another sheet under another phone number is not added a second time. '-' means it is in Leads without a sheet.
+ *  'x' means somebody took it out of the sheet this search goes into. It stays out, unless it is picked by hand. */
 export function markAll(id: string) {
-  const f = one('SELECT states FROM finds WHERE id=?', id); if (!f) return; const S = json<string[]>(f.states, []), by = new Map(S.map((s) => [s, new Known<string>()])), only = S.length === 1 ? S[0]! : ''
+  const f = one('SELECT * FROM finds WHERE id=?', id); if (!f) return; const S = json<string[]>(f.states, []), by = new Map(S.map((s) => [s, new Known<string>()])), only = S.length === 1 ? S[0]! : ''
   if (S.length) for (const l of all(`SELECT COALESCE(l.sheet_id,'-') sheet, l.phone_norm, l.phone_others, l.website, l.town, l.zip_code, l.address, l.business_name, COALESCE(NULLIF(l.state,''), s.state) st FROM leads l LEFT JOIN sheets s ON s.id=l.sheet_id WHERE l.deleted_at IS NULL AND COALESCE(NULLIF(l.state,''), s.state) IN (${S.map(() => '?').join(',')})`, ...S)) by.get(l.st)?.add(l, l.sheet)
+  const to = f.sheet_id ?? targetOf(f, targets([f]))?.id, out = new Known<string>(); if (to) for (const l of all('SELECT phone_norm, phone_others, website, town, zip_code, address, business_name FROM leads WHERE sheet_id=? AND deleted_at IS NOT NULL', to)) out.add(l, 'x')
   const put = database().prepare('UPDATE found SET have=? WHERE find_id=? AND k=?')
-  tx(() => { for (const r of all('SELECT k, business_name, phone, website, town, state, zip_code, address, have FROM found WHERE find_id=? AND moved IS NULL', id)) { const h = by.get(r.state || only)?.find(r) ?? null; if (h !== (r.have ?? null)) put.run(h, id, r.k) } mark(id) })
+  tx(() => { for (const r of all('SELECT k, business_name, phone, website, town, state, zip_code, address, have FROM found WHERE find_id=? AND moved IS NULL', id)) { const h = by.get(r.state || only)?.find(r) ?? out.find(r) ?? null; if (h !== (r.have ?? null)) put.run(h, id, r.k) } mark(id) })
 }
 function save(id: string, rows: Row[]) { const st = database().prepare(`INSERT INTO found (find_id,k,${FIELDS.join(',')},sources,cands,mail_todo,site,nk) VALUES (?,?,${FIELDS.map(() => '?').join(',')},?,?,?,?,?)`); tx(() => { run('DELETE FROM found WHERE find_id=?', id); for (const r of rows) st.run(id, r.k, ...FIELDS.map((f) => (r as any)[f] ?? (f === 'lat' || f === 'lon' ? null : '')), r.sources.join(','), JSON.stringify(r.cands ?? []), (r.cands ?? []).some((c) => c.t === 'email') || r.email ? 1 : 0, siteKeyOf(r.website), nameKeyOf(r.business_name)) }); mark(id); scoreFound(id) }
 function finish(id: string, o: Record<string, any>) { const f = one('SELECT started_at FROM finds WHERE id=?', id); if (!f) return; mark(id); try { const n = checkNational(id); if (n.sites) log('info', 'nationwide chain check', { find: id, ...n }) } catch (e) { log('error', 'nationwide chain check', { error: String(e).slice(0, 300) }) } set(id, { finished_at: now(), seconds: f.started_at ? Math.round((Date.now() - Date.parse(f.started_at)) / 1000) : null, total: one('SELECT COUNT(*) n FROM found WHERE find_id=?', id)!.n, ...o }); if (!closing) afterUpdate(id) }
@@ -128,7 +130,7 @@ function sendAll(a: Actor, ids: string[]) {
 async function mergeUpdate(f: any) {
   const s = one('SELECT * FROM sheets WHERE id=? AND deleted_at IS NULL', f.sheet_id), at = now(), day = at.slice(0, 10); if (!s) { set(f.id, { merged: JSON.stringify({ at, error: 'The sheet was deleted.' }) }); return }
   const leads = all('SELECT * FROM leads WHERE sheet_id=? AND deleted_at IS NULL', s.id), inSheet = new Known<any>(); for (const l of leads) inSheet.add(l, l)
-  const found = all('SELECT * FROM found WHERE find_id=?', f.id), seen = new Set<string>(), add: any[] = [], o = { find: f.id as string, found: found.length, checked: leads.length, added: 0, same: 0, filled: 0, fields: 0, phones: 0, closed: 0, missing: 0, elsewhere: 0, left: 0, chains: 0, unsure: 0, down: [] as string[] }
+  const found = all('SELECT * FROM found WHERE find_id=?', f.id), seen = new Set<string>(), add: any[] = [], o = { find: f.id as string, found: found.length, checked: leads.length, added: 0, same: 0, filled: 0, fields: 0, phones: 0, closed: 0, missing: 0, elsewhere: 0, removed: 0, left: 0, chains: 0, unsure: 0, down: [] as string[] }
   const need = json<string[]>(f.need, []).filter((n) => HAS[n]), fits = need.length ? new Set(all(`SELECT f.k FROM found f WHERE f.find_id=? AND ${need.map((n) => HAS[n]).join(' AND ')}`, f.id).map((x) => x.k)) : null, there = (k: number) => run('UPDATE found SET moved=?, have=NULL WHERE find_id=? AND k=?', s.id, f.id, k)
   for (let i = 0; i < found.length; i += AT_A_TIME) { if (i) await breathe(); tx(() => { for (const r of found.slice(i, i + AT_A_TIME)) {
     const l = inSheet.find(r)
@@ -147,7 +149,7 @@ async function mergeUpdate(f: any) {
       if (l.phone_norm?.length === 10 && r.phone?.length === 10 && r.phone !== l.phone_norm && !String(l.notes ?? '').includes(phoneNice(r.phone))) { p.notes = [p.notes ?? l.notes, `The update on ${day} also found the number ${phoneNice(r.phone)}.`].filter(Boolean).join(' '); o.phones++; change(f, l, 'phone', { phone: phoneNice(r.phone) }) }
       const n = Object.keys(p).filter((k) => !['notes', 'phone_norm', 'email_from', 'dm_from', 'email_score', 'dm_score', 'email_status'].includes(k)).length; if (Object.keys(p).length) update('leads', l.id, { ...p, updated_at: at }); if (n) { o.filled++; o.fields += n; change(f, l, 'filled', { ...Object.fromEntries(Object.entries(p).filter(([k]) => !['email_others', 'dm_others', 'phone_others'].includes(k))), ...extra }) } continue
     }
-    if (r.have) { o.elsewhere++; continue }
+    if (r.have === 'x') { o.removed++; continue } if (r.have) { o.elsewhere++; continue }
     if (r.chain && !f.big) { o.left++; o.chains++ } else if (r.level === 'Check' || r.deep === 'closed' || (fits && !fits.has(r.k))) { o.left++; o.unsure++ } else add.push(r) // addRows joins two listings of one business and keeps both phone numbers
   } }) }
   const had = new Set(leads.map((l) => l.id)); for (let i = 0; i < add.length; i += AT_A_TIME) { await breathe(); let some = add.slice(i, i + AT_A_TIME)
@@ -239,8 +241,8 @@ function keysLater() { if (one("SELECT value FROM settings WHERE key='found_keys
   const step = () => { try { if (closing) return; if (i < ids.length) { const n = fillKeys(ids[i]!); total += n; if (n < 1500) i++; setTimeout(step, 500).unref(); return } run("INSERT OR REPLACE INTO settings (key, value) VALUES ('found_keys_v1', ?)", JSON.stringify({ at: now(), rows: total })); log('info', 'nationwide chain keys filled in', { rows: total }) } catch (e) { log('error', 'nationwide chain keys', { error: String(e).slice(0, 200) }) } }
   setTimeout(step, 90_000).unref() }
 /** Once: searches that were done before the full duplicate check, and were never sent, get it now, one every few seconds. */
-function haveLater() { if (one("SELECT value FROM settings WHERE key='found_have_v1'")) return; let ids: string[] | null = null, n = 0
-  const step = () => { try { if (closing) return; ids ??= unsent().map((f) => f.id as string); const id = ids.pop(); if (id) { markAll(id); n++; bustFinder(); setTimeout(step, 4000).unref(); return } run("INSERT OR REPLACE INTO settings (key, value) VALUES ('found_have_v1', ?)", JSON.stringify({ at: now(), searches: n })); log('info', 'full duplicate check of earlier searches', { searches: n }) } catch (e) { log('error', 'full duplicate check', { error: String(e).slice(0, 200) }) } }
+function haveLater() { if (one("SELECT value FROM settings WHERE key='found_have_v2'")) return; let ids: string[] | null = null, n = 0
+  const step = () => { try { if (closing) return; ids ??= unsent().map((f) => f.id as string); const id = ids.pop(); if (id) { markAll(id); n++; bustFinder(); setTimeout(step, 4000).unref(); return } run("INSERT OR REPLACE INTO settings (key, value) VALUES ('found_have_v2', ?)", JSON.stringify({ at: now(), searches: n })); log('info', 'full duplicate check of earlier searches', { searches: n }) } catch (e) { log('error', 'full duplicate check', { error: String(e).slice(0, 200) }) } }
   setTimeout(step, 45_000).unref() }
 /** The most searches one list can hold. */
 const MOST = 200
