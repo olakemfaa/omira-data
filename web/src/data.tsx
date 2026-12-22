@@ -4,7 +4,7 @@ import { SavedViews } from './views.tsx'
 import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, ChartColumn, Check as Tick, Columns3, Copy, Database, Download, FileSpreadsheet, Flag, MoreHorizontal, Pencil, Pin, PinOff, Plus, Radar, RotateCcw, ScanSearch, Search, Send, Trash2, Upload, X } from 'lucide-react'
 import { byKey, INDUSTRIES, OUTCOMES, STAGES, US_STATES } from '../../shared/schema.ts'
-import { api, can, copy, day, download, go, num, oops, qs, stale, toast, useAct, useDebounced, useGet, useParams, usePage } from './lib.ts'
+import { api, can, copy, day, download, go, many, num, oops, qs, stale, toast, useAct, useDebounced, useGet, useParams, usePage } from './lib.ts'
 import { A, Alert, Button, Card, Check, Confirm, Dialog, Drop, Empty, Field, Figures, Head, Icon, Load, Menu, Pages, Pick, SearchBox, Tag, Text, Wide } from './ui.tsx'
 import { Bars } from './charts.tsx'
 import { Quality } from './setters.tsx'
@@ -48,7 +48,7 @@ function UpdateStatus({ x }: { x: any }) {
   if (u) return wrap(<Alert>{`Updating this sheet: ${(STEP[u.state] ?? u.state).toLowerCase()}${u.site_total && ['Checking websites', 'Looking deeper'].includes(u.state) ? ` (${num(u.site_done)} of ${num(u.site_total)})` : ''}. It searches again, does the deeper dive, then adds new businesses and fills in missing details. Nothing is deleted or written over.`}</Alert>)
   if (!r) return null
   if (r.error) return wrap(<Alert tone="bad">{`The last update, on ${day(r.at)}, didn't finish: ${r.error}`}</Alert>)
-  return wrap(<Card title={`Last update, ${day(r.at)}`}><Figures items={[{ label: 'New businesses added', value: num(r.added) }, { label: 'Details filled in', value: num(r.filled), note: `${num(r.fields)} fields` }, { label: 'Other phone numbers found', value: num(r.phones), note: 'Written in the notes' }, { label: 'May have closed', value: num(r.closed), note: 'Marked to fix' }, { label: 'Not found again', value: num(r.missing), note: 'Marked to fix' }, { label: 'Already in another sheet', value: num(r.elsewhere), note: 'Left out' }]} /></Card>)
+  return wrap(<Card title={`Last update, ${day(r.at)}`} text={r.same !== undefined ? `It found ${many(r.found, 'business', 'businesses')} in the whole state.${r.down?.length ? ` These did not answer, so press Update again later: ${r.down.join(', ')}.` : ''}` : undefined} acts={r.find && can('finder', 2) ? <Button size="small" onClick={() => go(`/data/finder/${r.find}?show=all`)}>See everything it found</Button> : undefined}><Figures items={[{ label: 'New businesses added', value: num(r.added) }, r.same !== undefined && { label: 'Already in this sheet', value: num(r.same), note: 'Not added again' }, { label: 'Details filled in', value: num(r.filled), note: `${num(r.fields)} fields` }, { label: 'Other phone numbers found', value: num(r.phones), note: 'Written in the notes' }, { label: 'May have closed', value: num(r.closed), note: 'Marked to fix' }, { label: 'Not found again', value: num(r.missing), note: 'Marked to fix' }, { label: 'Already in another sheet', value: num(r.elsewhere), note: 'Left out' }, r.chains !== undefined && { label: 'Franchises and big companies', value: num(r.chains), note: 'Left out' }, r.unsure !== undefined && { label: 'Not sure they are real', value: num(r.unsure), note: 'Left out' }]} /></Card>)
 }
 const NEW = 'new', NONE = 'none'
 /** A new sheet starts with the state, then shows the sheets that state already has, so nobody makes one twice. */

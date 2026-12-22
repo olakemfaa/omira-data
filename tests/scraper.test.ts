@@ -31,6 +31,20 @@ test('guesses and registered agents stay under 70, whatever was learned', () => 
   assert.ok(trust.emailScore({ email: 'info@shop.com', from: 'Their website', website: 'https://www.shop.com' })! >= 70)
 })
 
+// ---------- the same business, and official lists ----------
+test('the same business is known by its phone, website, name or address, and different ones are not mixed up', async () => {
+  const { keysOf, Known } = await import('../server/samebusiness.ts'), a = { business_name: 'Golden Oaks Adult Day Care, Inc.', phone_norm: '2155550101', website: 'https://www.goldenoaks.test/about', town: 'Mt. Airy', zip_code: '19119', address: '12 Elm Street, Suite 4' }, k = new Known<string>(); k.add(a, 'first')
+  const same = (x: any) => k.find({ business_name: 'Other Name', ...x }) === 'first'
+  assert.ok(same({ phone: '(215) 555-0101', town: 'Elsewhere' }), 'phone'); assert.ok(same({ phone_others: '(215) 555-0101 (Their website)' }), 'another phone'); assert.ok(same({ website: 'goldenoaks.test', town: 'Mount Airy' }), 'website in the same town'); assert.ok(same({ business_name: 'Golden Oaks Adult Day Care LLC', town: 'Mount Airy Township' }), 'name and town'); assert.ok(same({ business_name: 'GOLDEN OAKS ADULT DAY CARE', zip_code: '19119' }), 'name and ZIP'); assert.ok(same({ business_name: 'Golden Oaks', zip_code: '19119', address: '12 Elm St' }), 'address and start of the name')
+  assert.ok(!same({ phone: '215-555-0102', town: 'Mount Airy', zip_code: '19119', address: '12 Elm Street' }), 'a neighbor in the same building'); assert.ok(!same({ business_name: 'Golden Oaks Adult Day Care', town: 'Reading', zip_code: '19601', address: '9 Main St' }), 'another branch'); assert.deepEqual(keysOf({ business_name: '', phone: '555' }), [])
+})
+test('a licensed business is confirmed whatever its name, and a side line on the health list is looked at first', () => {
+  const kind = kinds.KINDS.find((k) => k.key === 'adult_daycare')!, base = { town: 'Reading', zip: '19601', state: 'PA', fit: 'official' as const, kind: 0 }
+  const rows = worker.merge([{ ...base, src: 'state', name: 'Maple Center', phone: '6105550101', licensed: true, person: 'Ann Lee', title: 'Director' }, { ...base, src: 'npi', name: 'Birch Home Care LLC', phone: '6105550102', weak: true }, { ...base, src: 'npi', name: 'Cedar Adult Day Services', phone: '6105550103', weak: true }, { ...base, src: 'npi', name: 'MAPLE CENTER INC', phone: '6105550101' }], { kinds: [kind] as any, big: 'zzz' }), by = (n: RegExp) => rows.find((r) => n.test(r.business_name))!
+  assert.equal(rows.length, 3); assert.deepEqual([by(/Maple/).level, by(/Maple/).why, by(/Maple/).person], ['Confirmed', 'On the official license list', 'Ann Lee']); assert.equal(by(/Birch/).level, 'Check'); assert.equal(by(/Cedar/).level, 'Confirmed'); assert.ok(worker.OFFICIAL.PA!.some((o) => o.kind === kind.label), 'the list is tied to the type of business')
+  for (const l of Object.values(worker.OFFICIAL)) for (const o of l) assert.ok(kinds.KINDS.some((k) => k.label === o.kind), o.name)
+})
+
 // ---------- the mailbox check, against a stand-in mail server ----------
 let mode: 'reject' | 'accept' | 'temp' = 'reject'
 const smtp = createServer((s) => {
