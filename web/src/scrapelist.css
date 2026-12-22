@@ -6,3 +6,9 @@
 .list-sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px 20px; margin: 16px 0 10px } .list-sums dt { color: var(--soft); font-size: 13.5px } .list-sums dd { margin: 0; font: 700 22px/1.2 var(--head); font-variant-numeric: tabular-nums }
 .lined-go { margin: 6px 0 } .lined-go small { display: block }
 @media (max-width: 900px) { .lined { padding: 12px 13px } .lined .btn.big { width: 100% } .list-sums { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px } .list-sums dt { font-size: 12px } .list-sums dd { font-size: 18px } .asker-head .seg { width: 100% } .asker-head .seg button { flex: 1; justify-content: center } }
+
+/* Sending finished searches to their sheets. */
+.lined-auto small { display: block; color: var(--soft); font-size: 13.5px; margin-top: 4px }
+.sendbox { display: grid; gap: 14px; margin-top: 10px } .sendbox .list li { align-items: center } .sendbox .list input[type=checkbox] { flex: none; width: 20px; height: 20px } .sendbox .send-go .soft { flex: 1 1 260px }
+.unsent-back { justify-self: start; text-align: left }
+@media (max-width: 900px) { .sendbox .btn.big { width: 100% } }

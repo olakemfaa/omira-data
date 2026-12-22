@@ -1,0 +1,12 @@
+/* The top of a data sheet: how many businesses it holds, then what they have. */
+.sheet-sum { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px 34px; margin-bottom: 12px; padding: 20px 24px }
+.sheet-all { display: grid; gap: 2px } .sheet-all b { font: 700 56px/1 var(--head); letter-spacing: -.035em; font-variant-numeric: tabular-nums } .sheet-all span { font-size: 16px; font-weight: 600 } .sheet-all small { color: var(--soft); font-size: 14px; margin-top: 2px }
+.sheet-sum ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 4px }
+.sheet-sum li > * { display: grid; width: 100%; text-align: left; padding: 8px 12px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit }
+.sheet-sum li span { color: var(--soft); font-size: 13.5px } .sheet-sum li b { font: 700 22px/1.25 var(--head); font-variant-numeric: tabular-nums } .sheet-sum li small { color: var(--soft); font-size: 13px; min-height: 1.3em }
+.sheet-sum li button { cursor: pointer } .sheet-sum li button:hover { background: var(--hover) } .sheet-sum li button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px }
+.sheet-last > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-height: 40px; padding: 6px 4px; color: var(--soft); font-size: 14.5px } .sheet-last > summary::-webkit-details-marker { display: none } .sheet-last > summary i { font-style: normal; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px } .sheet-last[open] > summary { margin-bottom: 6px }
+@media (max-width: 900px) {
+  .sheet-sum { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 12px } .sheet-all b { font-size: 52px }
+  .sheet-sum ul { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0 -8px } .sheet-sum li > * { padding: 7px 8px } .sheet-sum li span { font-size: 12.5px } .sheet-sum li b { font-size: 19px }
+}

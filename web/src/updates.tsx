@@ -8,7 +8,7 @@ import { api, can, day, download, go, num, oops, qs, refresh, useApp, useGet, us
 const found = (t: any) => [[t?.added, 'new business', 'new businesses'], [t?.emails, 'new email', 'new emails'], [t?.names, 'new DM name', 'new DM names'], [t?.phones, 'new phone number', 'new phone numbers']].filter(([n]) => Number(n) > 0).map(([n, a, b]) => `${num(Number(n))} ${n === 1 ? a : b}`).join(', ') || 'nothing new'
 
 /** An update is counted in sheets, a scrape list in searches. */
-const parts = (r: any, n: number) => (r.kind === 'list' ? (n === 1 ? 'search' : 'searches') : n === 1 ? 'sheet' : 'sheets')
+const parts = (r: any, n: number) => (r.kind === 'list' || r.kind === 'send' ? (n === 1 ? 'search' : 'searches') : n === 1 ? 'sheet' : 'sheets')
 /** On the Data sheets page: the latest update, running or finished, with a way into its report.
  *  Closing it is remembered for that person on every device. A closed update that was still running shows once more when it finishes. */
 export function LastUpdate() {
@@ -16,7 +16,7 @@ export function LastUpdate() {
   const key = r ? `${r.id}${r.done_at ? ' done' : ''}` : '', close = async () => { setShut(key); try { await api('PATCH', '/api/me', { prefs: { closedUpdate: key } }); await refresh() } catch (e) { setShut(''); oops(e) } }
   if (!r || shut === key || saved === key || (r.done_at && Date.now() - Date.parse(r.done_at) > 7 * 864e5)) return null
   return r.done_at
-    ? <Alert tone="good" onClose={close} acts={<><Button size="small" kind="main" onClick={() => go(`/data/updates/${r.id}`)}>See the report</Button>{d.data.rows.length > 1 && <Button size="small" kind="plain" onClick={() => go('/data/updates')}>Earlier updates</Button>}</>}>{`${r.title} finished ${day(r.done_at)}: ${found(r.totals)}, ${r.kind === 'list' ? 'from' : 'in'} ${num(r.sheets)} ${parts(r, r.sheets)}.`}</Alert>
+    ? <Alert tone="good" onClose={close} acts={<><Button size="small" kind="main" onClick={() => go(`/data/updates/${r.id}`)}>See the report</Button>{d.data.rows.length > 1 && <Button size="small" kind="plain" onClick={() => go('/data/updates')}>Earlier updates</Button>}</>}>{`${r.title} finished ${day(r.done_at)}: ${found(r.totals)}, ${r.kind === 'list' || r.kind === 'send' ? 'from' : 'in'} ${num(r.sheets)} ${parts(r, r.sheets)}.`}</Alert>
     : <Alert onClose={close} acts={<Button size="small" onClick={() => go(`/data/updates/${r.id}`)}>See what it found so far</Button>}>{`${r.title}: ${num(r.finished)} of ${num(r.sheets)} ${parts(r, 2)} done. You will get a notification with the report when the last one finishes.`}</Alert>
 }
 
