@@ -32,6 +32,6 @@ try {
   for (const [name, path] of [['task', '/r/tasks'], ['lead', '/r/leads'], ['meeting', '/r/meetings'], ['proposal', '/r/proposals'], ['client', '/r/clients'], ['member', '/r/staff']] as const) {
     await p.goto(url + path); const b = p.locator('#main').getByRole('button', { name: /^Add / }).first(); await b.waitFor(); await b.tap(); await look('add-' + name)
   }
-  for (const [name, path, button] of [['personalize', '/me', 'Personalize'], ['rate', '/r/staff', 'Change rate'], ['customize', '/', 'Customize']] as const) try { await p.goto(url + path); await p.getByRole('button', { name: button }).first().tap(); await look(name) } catch (e) { bad.push(name + ' ' + String(e).slice(0, 120)) }
+  for (const [name, path, button] of [['followup', '/r/followups', 'Change the days and messages'], ['permissions', '/r/staff/' + sid, 'Permissions'], ['personalize', '/me', 'Personalize'], ['rate', '/r/staff', 'Change rate'], ['customize', '/', 'Customize']] as const) try { await p.goto(url + path); await p.getByRole('button', { name: button }).first().tap(); await look(name) } catch (e) { bad.push(name + ' ' + String(e).slice(0, 120)) }
   console.log(bad.length ? 'WRONG\n  ' + bad.join('\n  ') : 'PASS every pop-up can be seen and pressed'); assert.equal(bad.length, 0)
 } finally { await browser.close(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) }

@@ -835,7 +835,7 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0 } fieldset.plain
   :root dialog.dlg, :root[data-theme] dialog.dlg, :root .pop, :root[data-theme] .pop { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none }
   :root dialog :is(.card, .fig, .goal), :root[data-theme] dialog :is(.card, .fig, .goal) { -webkit-backdrop-filter: none; backdrop-filter: none }
   .dlg[open], .side[open] { animation: none }
-  dialog.dlg { height: fit-content } dialog.dlg > .lay { height: auto; max-height: min(100dvh, var(--visible-height, 100dvh)) } dialog.dlg > .lay > .body { flex: 0 1 auto } dialog > .lay > :is(header, footer) { flex: none }
+  :root dialog.dlg { height: fit-content; margin: 0; max-height: min(100dvh, var(--visible-height, 100dvh)); border-radius: 0 0 var(--r3) var(--r3) } dialog.dlg > .lay { height: auto; max-height: inherit } dialog.dlg > .lay > .body { flex: 0 1 auto } dialog > .lay > :is(header, footer) { flex: none }
   /* Clear of the clock and camera at the top of the screen. */
   dialog:is(.side, .dlg) > .lay > header { padding-top: calc(18px + env(safe-area-inset-top)) }
 }
