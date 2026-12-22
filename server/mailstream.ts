@@ -101,7 +101,22 @@ async function sync(j: Job, say: (m: string) => void) {
     catch (e) { if (!(e instanceof AppError) || e.code === 'mailstream_sign_in' || (e.status >= 500 && ++down >= 3)) throw e; bad.push(e.message) } }
   const r = one('SELECT * FROM mail_runs WHERE id=?', id)!, said = r.sent ? `${r.sent} sheet${r.sent === 1 ? '' : 's'} sent to Mailstream` : 'Everything was already in Mailstream'; update('mail_runs', id, { state: bad.length ? 'part' : 'done', error: bad.join('\n') || null, finished_at: now() }); if (bad.length) return `${said}. ${bad.length} could not be sent.`; return said
 }
-handle('mailstream', sync, (j, m) => update('mail_runs', json<any>(j.payload, {}).run, { state: 'failed', error: m, finished_at: now() }))
+// A push already waiting or running: a new request waits for it rather than starting a second.
+const going = () => one<any>("SELECT * FROM jobs WHERE kind='mailstream' AND state IN ('waiting','working') LIMIT 1")
+/** Tell Mailstream how a sync it asked for is going. Best effort: if it cannot be reached, the run still stands on our side. */
+const tell = (id: string, body: object) => { const l = link(); return l ? post(`/api/omira/sync/${id}`, body, l).catch(() => null) : Promise.resolve(null) }
+/** icL Mailstream shows the Sync button. About once a minute, while connected, we ask whether it was pressed; if so we run the ordinary push and report back. Nobody pressed it → /api/omira/next is null and we do nothing. */
+export async function pollOmira() {
+  const l = link(); if (!l || l.until <= now() || going()) return
+  // A plain GET, not ask(): "nobody pressed Sync" is the usual answer (null, or no endpoint yet), and it must cost nothing, not trigger retries every minute.
+  let next: any = null
+  try { const r = await fetch(site() + '/api/omira/next', { headers: { accept: 'application/json', 'user-agent': 'OMIRA-DATA', cookie: `icl_mail_session=${unseal(l.token)}`, 'x-csrf': unseal(l.csrf) }, signal: AbortSignal.timeout(30_000) }); if (r.status === 401) { saveSetting('mailstream', { ...l, until: now() }); return } if (!r.ok) return; next = await r.json().catch(() => null) } catch { return }
+  const id = next && (next.id ?? next.sync?.id); if (!id) return
+  await tell(String(id), { state: 'working' })
+  const run = uuid(); insert('mail_runs', { id: run, by_id: null, started_at: now(), state: 'going' }); enqueue('mailstream', 'all', { run, omira: String(id) })
+}
+// The push runs on the jobs line. When Mailstream asked for it (an omira id on the run), it hears the result.
+handle('mailstream', async (j, say) => { const m = await sync(j, say); const o = json<any>(j.payload, {}).omira; if (o) await tell(String(o), { state: 'done' }); return m }, (j, m) => { const p = json<any>(j.payload, {}); update('mail_runs', p.run, { state: 'failed', error: m, finished_at: now() }); if (p.omira) void tell(String(p.omira), { state: 'failed', note: m }) })
 
 /** Emails Mailstream found do not exist are marked Bounced here, so the scores learn from real sends. The do-not-contact list itself is never changed. */
 /** Emails Mailstream found do not exist are marked Bounced here, so the scores learn from real sends. Mailstream's do-not-contact list itself is never changed here.
@@ -114,8 +129,7 @@ export async function pullBounces() {
   saveSetting('mailstream_bounces', { after: paged ? after : '', at: now(), got, total, partial: !paged && total > got, marked: n }); return n
 }
 export function mailstreamRoutes(route: Route) {
-  if (!config.test) setInterval(() => { void pullBounces().catch(() => null) }, 3 * 3600_000).unref()
-  const going = () => one("SELECT * FROM jobs WHERE kind='mailstream' AND state IN ('waiting','working') LIMIT 1")
+  if (!config.test) { setInterval(() => { void pullBounces().catch(() => null) }, 3 * 3600_000).unref(); setInterval(() => { void pollOmira().catch(() => null) }, 60_000).unref() }
   route('GET', '/api/mailstream', { needs: ['sheets', 2] }, () => { const l = link(), j = going(); return { on: !!l && l.until > now(), before: !!l, email: l?.email ?? null, workspace: l?.workspace.name ?? null, site: new URL(site()).host, until: l?.until ?? null, going: j ? { message: j.message, waiting: j.state === 'waiting' && j.attempts > 0 } : null, runs: all('SELECT r.*, u.name person FROM mail_runs r LEFT JOIN users u ON u.id=r.by_id ORDER BY r.started_at DESC LIMIT 30'), sheets: all("SELECT s.id, s.name, COUNT(l.id) n, SUM(CASE WHEN l.id IS NOT NULL AND (COALESCE(l.email,'')='' OR COALESCE(l.email_status,'') IN ('Mailbox does not exist','Bounced')) THEN 1 ELSE 0 END) no_email, m.state, m.how, m.list_name, m.businesses, m.created, m.already, m.left_out, m.at FROM sheets s LEFT JOIN leads l ON l.sheet_id=s.id AND l.deleted_at IS NULL LEFT JOIN mail_sheets m ON m.sheet_id=s.id WHERE s.deleted_at IS NULL GROUP BY s.id ORDER BY s.name") } })
   route('PUT', '/api/mailstream', { needs: ['connections', 4], limit: 10, about: 'Connected Mailstream', kind: 'admin', body: z.object({ email: z.email('Enter the email you use for Mailstream.').max(200), password: z.string().min(1, 'Enter your Mailstream password.').max(300), code: z.string().trim().max(40).default('') }) }, async (_a, q) => { await connect(q.body.email.trim().toLowerCase(), q.body.password, q.body.code) })
   route('DELETE', '/api/mailstream', { needs: ['connections', 4], about: 'Disconnected Mailstream', kind: 'admin' }, async () => { const l = link(); saveSetting('mailstream', null); if (l) await post('/api/logout', {}, l).catch(() => null) })
