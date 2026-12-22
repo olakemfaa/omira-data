@@ -108,7 +108,7 @@ export function database() {
       CREATE INDEX IF NOT EXISTS commissions_month ON commissions(month, user_id)`)
     // Which entry in the payment tracker paid each commission.
     if (!d.prepare('PRAGMA table_info(commissions)').all().some((c: any) => c.name === 'payment_id')) d.exec('ALTER TABLE commissions ADD COLUMN payment_id TEXT')
-    salesGrants(d); statsGrants(d)
+    salesGrants(d); statsGrants(d); boardGrants(d)
     // Work lists for the background mailbox check and scoring. Without these, every round read the whole database and froze the site (2026-12-19).
     // Each WHERE must stay word for word the same as the query in mailcheck.ts, or SQLite will not use the index.
     d.exec(`CREATE INDEX IF NOT EXISTS found_mail_todo ON found(find_id, k) WHERE mail_todo=1;
@@ -161,6 +161,17 @@ function statsGrants(d: DatabaseSync) {
     d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id)
   }
   d.exec("INSERT INTO settings (key, value) VALUES ('grants_setterstats_v1','true')")
+}
+/** Once, when the scoreboard and setter statistics became one page (December 22, 2026): nobody sees more or less than before. Whoever saw everybody's statistics still does; whoever saw the rankings keeps them, with the details of their own numbers only. */
+function boardGrants(d: DatabaseSync) {
+  if (d.prepare("SELECT 1 x FROM settings WHERE key='grants_board_v1'").get()) return
+  for (const u of d.prepare("SELECT id, grants FROM users WHERE role NOT IN ('owner','admin')").all() as any[]) {
+    let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { g = {} }
+    if (g.scoreboard === undefined && g.setterstats === undefined) continue
+    g.scoreboard = (g.setterstats ?? 0) >= 2 ? g.setterstats : (g.setterstats ?? 0) >= 1 || (g.scoreboard ?? 0) >= 1 ? 1 : 0; delete g.setterstats
+    d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id)
+  }
+  d.exec("INSERT INTO settings (key, value) VALUES ('grants_board_v1','true')")
 }
 /** Adds a column for every field that has none yet. Nothing is ever removed. */
 export function addColumns() { const d = db ?? (database(), db!); let added = 0; for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) { d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); added++ } } if (added) { prepareWorkspace(d); icl?.close(); icl = null; cache.clear(); cachedFor = null } }

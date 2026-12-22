@@ -1,4 +1,4 @@
-// Appointment setters: reminders nobody can miss, the scoreboard everyone sees with monthly awards,
+// Appointment setters: reminders nobody can miss (the scoreboard is in setterstats.ts),
 // and commissions paid on meetings that were held (₦15,000 to the setter who booked it, ₦5,000 to the setter leader).
 import { z } from 'zod'
 import { AppError, notFound } from './config.ts'
@@ -9,8 +9,7 @@ import { byKey, LEADER_BADGE } from '../shared/schema.ts'
 import { keepHistory, save, scope } from './crud.ts'
 import type { Route } from './http.ts'
 import { notify } from './notify.ts'
-import { numbers, setterIds } from './sales.ts'
-import { DateTime, local, period, today, zone } from './time.ts'
+import { DateTime, local, period, today } from './time.ts'
 import { inIcl } from './workspace-db.ts'
 
 // ---------- who is who ----------
@@ -63,21 +62,6 @@ export function remindSales() {
   }
 }
 
-// ---------- the scoreboard ----------
-const AWARDS: [string, string, string][] = [['dials', 'Most calls', 'calls'], ['bookings', 'Most meetings booked', 'booked'], ['held', 'Most meetings held', 'held'], ['dms', 'Most decision makers reached', 'decision makers'], ['dm_names', 'Most decision maker names', 'names'], ['emails', 'Most emails collected', 'emails'], ['callbacks', 'Most callbacks set', 'callbacks'], ['spoken', 'Most people spoken to', 'conversations']]
-function board(from: string, to: string, fromDay: string, toDay: string, label: string) {
-  const S = setterIds(), n = numbers({ from, to, fromDay, toDay, label }, undefined, S), meet = new Map(all("SELECT setter_id k, SUM(status='Held') held, SUM(status='Not held') missed, SUM(status IN ('Scheduled','Confirmed') AND starts_at<?) waiting FROM meetings WHERE deleted_at IS NULL AND starts_at>=? AND starts_at<? AND setter_id IS NOT NULL GROUP BY setter_id", now(), from, to).filter((r) => S.has(r.k)).map((r) => [r.k, r]))
-  const by = new Map(n.people.map((p) => [p.id, p])), people = all('SELECT id, name, avatar, status FROM users').filter((u) => S.has(u.id) && (u.status === 'active' || by.has(u.id) || meet.has(u.id))), z = (v: any) => Number(v ?? 0)
-  const rows = people.map((u) => { const p: any = by.get(u.id) ?? {}, m = meet.get(u.id) ?? {}, held = z(m.held), missed = z(m.missed); return { id: u.id, name: u.name, avatar: u.avatar, dials: z(p.dials), spoken: z(p.spoken), dms: z(p.dms), dm_names: z(p.dm_names), emails: z(p.emails), callbacks: z(p.callbacks), bookings: z(p.bookings), held, missed, waiting: z(m.waiting), showRate: held + missed ? Math.round((held / (held + missed)) * 100) : null, connectRate: p.connectRate ?? null, bookingRate: p.bookingRate ?? null, dmRate: p.dmRate ?? null, emailRate: p.emailRate ?? null, perBooking: p.perBooking ?? null, talk: Math.round(z(p.talk) / 60), avgTalk: p.avgTalk ?? null, avgScore: p.avgScore ?? null } })
-  // The ranking: meetings held first, then booked, then calls.
-  rows.sort((a, b) => b.held - a.held || b.bookings - a.bookings || b.dials - a.dials || a.name.localeCompare(b.name))
-  const total = rows.reduce((o: any, r) => { for (const k of ['dials', 'spoken', 'dms', 'dm_names', 'emails', 'callbacks', 'bookings', 'held', 'missed', 'waiting', 'talk']) o[k] = (o[k] ?? 0) + (r as any)[k]; return o }, {})
-  total.showRate = total.held + total.missed ? Math.round((total.held / (total.held + total.missed)) * 100) : null; total.bookingRate = total.dials ? Math.round((total.bookings / total.dials) * 1000) / 10 : null; total.connectRate = total.dials ? Math.round((total.spoken / total.dials) * 1000) / 10 : null
-  return { rows, total, days: n.days, cells: n.cells }
-}
-/** The winners of each award: everybody tied at the top, and nobody when nobody did any. */
-const winners = (rows: any[]) => AWARDS.map(([k, title, unit]) => { const top = Math.max(0, ...rows.map((r) => r[k])); return { k, title, unit, n: top, who: top > 0 ? rows.filter((r) => r[k] === top).map((r) => r.name) : [] } }).concat((() => { const ok = rows.filter((r) => r.dials >= 100 && r.bookingRate !== null), top = Math.max(0, ...ok.map((r) => r.bookingRate)); return [{ k: 'bookingRate', title: 'Best booking rate', unit: '% of calls (100 calls or more)', n: top, who: top > 0 ? ok.filter((r) => r.bookingRate === top).map((r) => r.name) : [] }] })())
-
 // ---------- what needs doing now, for the bar on every page ----------
 function alerts(a: Actor) {
   const t = Date.now(), iso = (ms: number) => new Date(ms).toISOString(), out: any = { callbacks: [], late: 0, team: [], meetings: [], unsure: [] }
@@ -103,13 +87,6 @@ export function setterRoutes(route: Route) {
     const as = leaders().includes(a.userId) && level(a, 'meetings') < 3 ? { ...a, grants: { ...a.grants, meetings: 3 as const } } : a
     const r = save(as, byKey.meetings!, { status: q.body.held ? 'Held' : 'Not held', ...(q.body.note ? { result: q.body.note } : {}) }, m.id)
     q.note({ action: q.body.held ? 'Marked a meeting held' : 'Marked a meeting not held', target: m.title, link: `/r/meetings/${m.id}` }); return { row: r }
-  })
-
-  route('GET', '/api/scoreboard', { needs: ['scoreboard', 1] }, (_a, q) => {
-    const s = period(q.query.period ?? 'month', q.query.from, q.query.to), b = board(s.from, s.to, s.fromDay, s.toDay, s.label)
-    // Monthly awards for the last six months, this month so far included.
-    const L = local().startOf('month'), months = [0, 1, 2, 3, 4, 5].map((i) => { const a = L.minus({ months: i }), z = a.plus({ months: 1 }), x = board(a.toUTC().toISO()!, z.toUTC().toISO()!, a.toISODate()!, z.minus({ days: 1 }).toISODate()!, a.toFormat('LLLL yyyy')); return { month: a.toFormat('yyyy-MM'), label: a.toFormat('LLLL yyyy'), now: i === 0, awards: winners(x.rows), total: x.total, people: x.rows.map((r) => ({ id: r.id, name: r.name, dials: r.dials, bookings: r.bookings, held: r.held })) } })
-    return { span: s, ...b, awards: winners(b.rows), months }
   })
 
   // ---------- commissions ----------

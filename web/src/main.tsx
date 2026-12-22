@@ -15,8 +15,8 @@ import { Shell } from './shell.tsx'
 import { InterviewsHead } from './interviews.tsx'
 import { Records } from './records.tsx'
 import Dashboard from './dashboard.tsx'
-import { Commissions, MeetingResult, Scoreboard } from './setters.tsx'
-import { SetterReports, SetterStats } from './setterstats.tsx'
+import { Commissions, MeetingResult } from './setters.tsx'
+import { Scoreboard, SetterReports } from './setterstats.tsx'
 import { watchInstall } from './install.ts'
 
 // Larger pages are fetched when they are first opened.
@@ -43,6 +43,8 @@ const None = ({ text = 'Your account cannot open this page. Ask an admin if you 
 /** Accounts and invites used to be its own page. Old links open the same thing on Nigerian team. */
 /** Payroll used to be a page of its own. Old links and bookmarks land on the payment tracker. */
 function ToTracker() { useEffect(() => { const m = new URLSearchParams(location.search).get('month'); go('/r/staff_payments' + (m ? '?month=' + encodeURIComponent(m) : ''), { replace: true }) }, []); return null }
+/** Setter statistics used to be a page of its own. It is part of the scoreboard now. */
+function ToBoard() { useEffect(() => go('/sales/scoreboard', { replace: true }), []); return null }
 function ToTeam() { useEffect(() => { const q = new URLSearchParams(location.search), n = new URLSearchParams(); if (q.get('id')) n.set('account', q.get('id')!); for (const k of ['part', 'tab']) if (q.get(k)) n.set(k, q.get(k)!); go(`/r/staff${n.size ? `?${n}` : ''}`, { replace: true }) }, []); return null }
 
 function Page({ path }: { path: string }) {
@@ -50,7 +52,7 @@ function Page({ path }: { path: string }) {
   if (!a) return isIcl() ? <IclHome /> : <Dashboard />
   if (a === 'r') { const r = byKey[b]; if (!r) return <None text="That page does not exist." />; if (!can(r.module, 1) && !(b === 'leads' && id && can('sheets', 2)) && !(b === 'staff' && isAdmin() && can('team', 2)) && !(b === 'staff_payments' && can('payroll', 2))) return <None />; return b === 'applicants' ? <Applications id={id} /> : b === 'staff' ? <Staff id={id} /> : b === 'campaigns' ? <Campaigns id={id} /> : b === 'daily_reports' ? <Reports id={id} /> : b === 'placements' ? <Records key={b} resource={b} id={id} title="Virtual assistants" text="Which assistant works for which client, and when." /> : b === 'interviews' ? <Records key={b} resource={b} id={id} title="Interviews" text="Every interview: the recording, the transcript, the AI summary and the scorecard." head={<InterviewsHead />} /> : b === 'staff_payments' ? <PaymentTracker id={id} /> : b === 'clients' ? <Clients id={id} /> : b === 'proposals' ? <Proposals id={id} /> : b === 'meetings' ? <Records key={b} resource={b} id={id} extra={(row, reload) => <MeetingResult row={row} reload={reload} />} /> : <Records key={b} resource={b} id={id} /> }
   if (a === 'ops') return b === 'schedule' ? (can('schedule', 1) ? <Schedule /> : <None />) : can('worklog', 1) ? <WorkLog id={id} /> : <None />
-  if (a === 'sales') { if (b === 'hub') return can('setterhub', 1) ? <Hub /> : <None />; if (b === 'stats') return can('setterstats', 1) ? <SetterStats /> : <None />; if (b === 'reports') return can('setterreports', 1) ? <SetterReports /> : <None />; if (b === 'scoreboard') return can('scoreboard', 1) ? <Scoreboard /> : <None />; if (b === 'commissions') return can('commissions', 1) ? <Commissions /> : <None />; if (b === 'log') return can('daylog', 1) ? <DailyLog /> : <None />; if (b === 'manual') return can('dialer', 3) ? <ManualDial /> : <None />; if (b === 'dialer') return can('dialer', 2) ? <Dialer /> : <None />; if (b === 'setting') return can('appointments', 1) ? <Setting /> : <None />; if (b === 'calls') return !can('calls', 1) ? <None /> : id ? <CallPage key={id} id={id} /> : <Calls />; if (b === 'calendar') return can('meetings', 1) ? <Calendar id={id} /> : <None />; if (b === 'pipeline') return can('pipeline', 1) ? <Pipeline id={id} /> : <None />; if (b === 'playbook') return !can('playbook', 1) ? <None /> : c === 'grading' ? <Playbook rules /> : <Playbook id={id} /> }
+  if (a === 'sales') { if (b === 'hub') return can('setterhub', 1) ? <Hub /> : <None />; if (b === 'stats') return <ToBoard />; if (b === 'reports') return can('setterreports', 1) ? <SetterReports /> : <None />; if (b === 'scoreboard') return can('scoreboard', 1) ? <Scoreboard /> : <None />; if (b === 'commissions') return can('commissions', 1) ? <Commissions /> : <None />; if (b === 'log') return can('daylog', 1) ? <DailyLog /> : <None />; if (b === 'manual') return can('dialer', 3) ? <ManualDial /> : <None />; if (b === 'dialer') return can('dialer', 2) ? <Dialer /> : <None />; if (b === 'setting') return can('appointments', 1) ? <Setting /> : <None />; if (b === 'calls') return !can('calls', 1) ? <None /> : id ? <CallPage key={id} id={id} /> : <Calls />; if (b === 'calendar') return can('meetings', 1) ? <Calendar id={id} /> : <None />; if (b === 'pipeline') return can('pipeline', 1) ? <Pipeline id={id} /> : <None />; if (b === 'playbook') return !can('playbook', 1) ? <None /> : c === 'grading' ? <Playbook rules /> : <Playbook id={id} /> }
   if (a === 'data' && b === 'updates') return !can('sheets', 2) ? <None /> : c ? <UpdateReport key={c} id={c} /> : <Updates />
   if (a === 'data') return !can(b === 'finder' ? 'finder' : 'sheets', 2) ? <None /> : b === 'finder' ? !can('finder', 2) ? <None /> : c ? <Found key={c} id={c} /> : <Finder /> : b ? <Sheet key={b} id={b} /> : <Sheets />
   if (a === 'money') return b === 'clients' ? (can('client_payments', 2) ? <ClientPayments /> : <None />) : b === 'payroll' && can('payroll', 2) ? <ToTracker /> : b === 'archive' && can('payarchive', 2) ? <Archive /> : <None />

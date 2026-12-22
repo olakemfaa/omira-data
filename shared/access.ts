@@ -7,13 +7,13 @@ export type Grants = Record<string, number>
 export type PageRow = { key: string; label: string; keys: string[] }
 
 /** Pages where every record belongs to somebody, so they can be opened for a person's own work or for everyone's. */
-export const PERSONAL = ['tasks', 'setterhub', 'daylog', 'pipeline', 'meetings', 'followups', 'calls', 'appointments', 'setterstats', 'setterreports', 'coaching', 'proposals', 'commissions', 'clients', 'assistants', 'worklog', 'schedule', 'quality', 'reports', 'checkins', 'staff_payments']
+export const PERSONAL = ['tasks', 'setterhub', 'daylog', 'pipeline', 'meetings', 'followups', 'calls', 'appointments', 'scoreboard', 'setterreports', 'coaching', 'proposals', 'commissions', 'clients', 'assistants', 'worklog', 'schedule', 'quality', 'reports', 'checkins', 'staff_payments']
 /** Written by a manager about somebody: with their own only, a person reads these and never changes them. */
 const READ_OWN = ['commissions', 'assistants', 'quality', 'checkins', 'staff_payments']
 /** Private or about money. They are only ever opened one by one. */
 export const PRIVATE = ['staff', 'staff_payments', 'payroll', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'connections', 'settings', 'team']
 /** Nothing on these pages can be changed, so there is no "can edit". */
-const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2, setterstats: 2, setterreports: 2 }
+const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2, setterreports: 2 }
 /** Tools that are used rather than edited: hidden, or theirs to use. */
 const TOOL: Record<string, number> = { chat: 3, brain: 1, dialer: 3 }
 
@@ -69,6 +69,7 @@ export function meaning(r: PageRow, g: Grants): string {
   const c = choiceOf(r, g), all = everyone(r, g)
   if (r.key === 'teamclock') return c === 'edit' ? 'Clocks in, and can correct everyone’s times' : c === 'see' ? 'Clocks in and sees who is working' : ''
   if (r.key === 'staff') return c === 'edit' ? 'Private details of the whole team' : c === 'see' ? 'Names, photos and job titles only' : ''
+  if (r.key === 'scoreboard') return all === null ? '' : all ? 'Every number of every setter' : 'The rankings, and the details of their own numbers only'
   if (r.key === 'staff_payments') {
     if (c === 'hidden') return ''
     if (at(g, 'staff_payments') === 1 && at(g, 'payroll') >= 2) return 'Everyone’s monthly pay, but only their own payment history'

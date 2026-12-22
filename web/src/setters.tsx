@@ -1,12 +1,11 @@
 // Appointment setters: the bar of things that cannot wait (on every page), Held / Not held on meetings,
-// the scoreboard everyone sees with monthly awards, and commissions on held meetings.
-import { LEADER_BADGE } from '../../shared/schema.ts'
+// and commissions on held meetings. The scoreboard is in setterstats.tsx.
 import { useState, type ReactNode } from 'react'
-import { AlarmClock, CalendarCheck, CalendarClock, Check as Tick, Crown, Medal, Phone, Trophy, Users, X } from 'lucide-react'
+import { AlarmClock, CalendarCheck, CalendarClock, Check as Tick, Phone, Trophy, Users, X } from 'lucide-react'
 import { gradeOf } from '../../shared/schema.ts'
 import { api, can, day, many, monthName, ngn, num, stale, time, todayIso, useAct, useGet, useParams, usePage, when } from './lib.ts'
-import { A, Alert, Avatar, Badge, Button, Card, Confirm, Dialog, Empty, Figures, Head, Load, Pick, Seg, Tag, Text, Wide, type Fig } from './ui.tsx'
-import { Bars, ChartCard, Columns, Line } from './charts.tsx'
+import { A, Alert, Avatar, Button, Card, Confirm, Dialog, Empty, Figures, Head, Load, Pick, Tag, Text, Wide } from './ui.tsx'
+import { Bars, ChartCard, Columns } from './charts.tsx'
 import { Receipt, usePasted } from './receipt.tsx'
 
 const soon = (iso: string) => { const m = Math.round((Date.parse(iso) - Date.now()) / 60_000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} hr ${m % 60 ? `${m % 60} min` : ''}`.trim() }
@@ -50,43 +49,6 @@ export function AlertBar() {
 export function TodayMeetings({ rows }: { rows: any[] }) {
   const now = Date.now()
   return <Card title={<span className="row"><CalendarClock size={18} />{rows.length === 1 ? 'A meeting today' : `${rows.length} meetings today`}</span>} acts={<A to="/sales/calendar" className="link">Calendar</A>}><ul className="list">{rows.map((m) => { const end = Date.parse(m.starts_at) + (Number(m.minutes) || 30) * 60_000, open = ['Scheduled', 'Confirmed'].includes(m.status); return <li key={m.id}><b className="meet-time">{time(m.starts_at)}</b><span className="grow cut"><A to={`/r/meetings/${m.id}`} className="link">{m.title}</A><small>{[m.contact_name && `with ${m.contact_name}`, m.setter && `booked by ${m.setter}`, m.mode].filter(Boolean).join(', ')}</small></span>{open && end <= now ? <HeldButtons m={m} small /> : open ? <Tag tone={Date.parse(m.starts_at) - now <= 60 * 60_000 ? 'warn' : 'info'}>{Date.parse(m.starts_at) <= now ? 'Now' : soon(m.starts_at)}</Tag> : <Tag v={m.status} />}</li> })}</ul></Card>
-}
-
-// ---------- the scoreboard ----------
-const COLS: [string, string, (r: any) => string][] = [['dials', 'Calls', (r) => num(r.dials)], ['spoken', 'Spoken to', (r) => num(r.spoken)], ['dms', 'Decision makers', (r) => num(r.dms)], ['dm_names', 'DM names', (r) => num(r.dm_names)], ['emails', 'Emails', (r) => num(r.emails)], ['callbacks', 'Callbacks', (r) => num(r.callbacks)], ['bookings', 'Booked', (r) => num(r.bookings)], ['held', 'Held', (r) => num(r.held)], ['missed', 'Not held', (r) => num(r.missed)], ['showRate', 'Show rate', (r) => (r.showRate === null ? '' : `${r.showRate}%`)], ['bookingRate', 'Booking rate', (r) => (r.bookingRate === null ? '' : `${r.bookingRate}%`)], ['perBooking', 'Calls per booking', (r) => num(r.perBooking)], ['talk', 'Talk minutes', (r) => num(r.talk)]]
-const PERIODS: [string, string][] = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['last_month', 'Last month'], ['90', '90 days'], ['all', 'All time']]
-const PLACE = ['var(--gold, #c99a06)', 'var(--silver, #8a8f98)', 'var(--bronze, #a5622b)']
-
-export function Scoreboard() {
-  usePage('Setter scoreboard'); const [q, put] = useParams(), p = q.period ?? 'month', d = useGet<any>(`/api/scoreboard?period=${p}`, 120), [sort, setSort] = useState('')
-  return <div className="page"><Head title={<span className="row"><Trophy size={24} />Setter scoreboard</span>} text="Every setter's calls, deliverables and meetings. Meetings held count most, then meetings booked, then calls. Only people whose job is appointment setter are here." />
-    <div style={{ marginBottom: 16 }}><Seg label="Period" value={p} onChange={(v) => put({ period: v })} options={PERIODS} /></div>
-    <Load of={d}>{(x) => { const t = x.total, rows = sort ? [...x.rows].sort((a: any, b: any) => (b[sort] ?? -1) - (a[sort] ?? -1)) : x.rows, top = x.rows.filter((r: any) => r.held || r.bookings || r.dials).slice(0, 3)
-      const figs: Fig[] = [{ label: 'Calls', value: num(t.dials ?? 0), note: t.connectRate !== null ? `${t.connectRate}% answered` : undefined }, { label: 'Decision makers reached', value: num(t.dms ?? 0) }, { label: 'DM names got', value: num(t.dm_names ?? 0) }, { label: 'Emails got', value: num(t.emails ?? 0) }, { label: 'Callbacks set', value: num(t.callbacks ?? 0) }, { label: 'Meetings booked', value: num(t.bookings ?? 0), note: t.bookingRate !== null ? `${t.bookingRate}% of calls` : undefined }, { label: 'Meetings held', value: num(t.held ?? 0), note: t.showRate !== null ? `${t.showRate}% showed up` : t.waiting ? `${num(t.waiting)} waiting for an answer` : undefined }]
-      return <div className="stack">
-        <Figures items={figs} />
-        {!x.rows.length ? <Card><Empty icon={Trophy} title="No setters yet" text="Setters show here once they have an account with the Appointment setter job." /></Card> : <>
-          {top.length > 0 && <div className="podium">{top.map((r: any, i: number) => <section key={r.id} className={`card place p${i + 1}`}><span className="place-no" style={{ color: PLACE[i] }}>{i === 0 ? <Crown size={26} /> : <Medal size={24} />}<b>{i + 1}</b></span><Avatar name={r.name} src={r.avatar} size="big" /><b className="place-name">{r.name}</b><Badge userId={r.id} v={null} /><div className="place-nums"><span><b>{num(r.held)}</b>held</span><span><b>{num(r.bookings)}</b>booked</span><span><b>{num(r.dials)}</b>calls</span></div></section>)}</div>}
-          <Card flush title="Leaderboard" text="Choose a heading to rank by it."><Wide><table className="score"><thead><tr><th>#</th><th>Setter</th>{COLS.map(([k, l]) => <th key={k} className="num"><button className={sort === k ? 'on' : ''} onClick={() => setSort(sort === k ? '' : k)}>{l}</button></th>)}</tr></thead><tbody>{rows.map((r: any, i: number) => <tr key={r.id}><td className="num">{i + 1}</td><td><span className="row" style={{ gap: 8 }}><Avatar name={r.name} src={r.avatar} size="small" /><b>{r.name}</b><Badge userId={r.id} v={null} /></span></td>{COLS.map(([k, , f]) => <td key={k} className={`num ${sort === k ? 'on' : ''}`}>{f(r)}</td>)}</tr>)}</tbody></table></Wide></Card>
-          <div className="cols">
-            <ChartCard className="s6" title="Meetings booked and held" head={['Setter', 'Booked', 'Held']} rows={x.rows.map((r: any) => [r.name, num(r.bookings), num(r.held)])}><Bars pct={false} rows={x.rows.map((r: any) => ({ k: r.name, n: r.bookings, value: `${num(r.bookings)} booked, ${num(r.held)} held` }))} /></ChartCard>
-            <ChartCard className="s6" title="Calls" head={['Setter', 'Calls', 'Spoken to']} rows={x.rows.map((r: any) => [r.name, num(r.dials), num(r.spoken)])}><Bars pct={false} rows={x.rows.map((r: any) => ({ k: r.name, n: r.dials }))} /></ChartCard>
-            <ChartCard className="s6" title="Deliverables, the whole team" head={['Deliverable', 'Count']} rows={[['Meetings booked', num(t.bookings)], ['Callbacks', num(t.callbacks)], ["Decision makers' names", num(t.dm_names)], ['Emails', num(t.emails)]]}><Bars pct={false} rows={[{ k: 'Meetings booked', n: t.bookings ?? 0 }, { k: 'Callbacks', n: t.callbacks ?? 0 }, { k: "Decision makers' names", n: t.dm_names ?? 0 }, { k: 'Emails', n: t.emails ?? 0 }]} /></ChartCard>
-            <ChartCard className="s6" title="Emails and DM names by setter" head={['Setter', 'Emails', 'DM names', 'Decision makers']} rows={x.rows.map((r: any) => [r.name, num(r.emails), num(r.dm_names), num(r.dms)])}><Bars pct={false} rows={x.rows.map((r: any) => ({ k: r.name, n: r.emails + r.dm_names, value: `${num(r.emails)} emails, ${num(r.dm_names)} names` }))} /></ChartCard>
-            {x.days.length > 1 && <ChartCard className="s12" title="Calls each day" head={['Day', 'Calls', 'Spoken to', 'Booked']} rows={x.days.map((r: any) => [day(r.day), num(r.dials), num(r.spoken), num(r.bookings)])}><Line keys={x.days.map((r: any) => r.day)} series={[{ name: 'Calls', values: x.days.map((r: any) => r.dials) }, { name: 'Spoken to', values: x.days.map((r: any) => r.spoken) }]} /></ChartCard>}
-          </div>
-        </>}
-        <Awards months={x.months} />
-      </div> }}</Load></div>
-}
-
-function Awards({ months }: { months: any[] }) {
-  const [now, ...past] = months, shown = past.filter((m) => m.awards.some((a: any) => a.who.length))
-  return <>
-    {now && <Card title={<span className="row"><Trophy size={18} />{now.label} awards so far</span>} text="The winners for the month. They are final on the last day of the month.">{now.awards.some((a: any) => a.who.length) ? <div className="awards">{now.awards.map((a: any) => <div key={a.k} className={`award ${a.who.length ? '' : 'none'}`}><Trophy size={20} /><span>{a.title}</span><b>{a.who.length ? a.who.join(', ') : 'Nobody yet'}</b>{a.who.length > 0 && <small>{num(a.n)} {a.unit}</small>}</div>)}</div> : <p className="soft">No calls yet this month. The first winners show here after the first calls.</p>}</Card>}
-    {shown.length > 0 && <Card title="Past months" text="Who won each award.">{shown.map((m) => <div key={m.month} className="hall"><b>{m.label}</b><div className="awards small">{m.awards.filter((a: any) => a.who.length).map((a: any) => <div key={a.k} className="award"><Medal size={16} /><span>{a.title}</span><b>{a.who.join(', ')}</b><small>{num(a.n)} {a.unit}</small></div>)}</div></div>)}</Card>}
-    {months.length > 0 && <ChartCard title="Meetings held each month" head={['Month', 'Calls', 'Booked', 'Held']} rows={[...months].reverse().map((m) => [m.label, num(m.total.dials ?? 0), num(m.total.bookings ?? 0), num(m.total.held ?? 0)])}><Columns rows={[...months].reverse().map((m) => ({ k: m.month, n: m.total.held ?? 0 }))} /></ChartCard>}
-  </>
 }
 
 // ---------- commissions ----------
