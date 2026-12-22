@@ -2,6 +2,17 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Rating applications · December 22, 2026 (Claude)
+
+- Ola's wish: HR gives every application a rating from 1 to 10 with a box for the reason, and everybody who sees applications can filter by rating.
+- It uses the fields that already held the ratings from the old spreadsheet: `review`, `review_why`, `review_by`, `review_on`. New ratings are whole numbers from 1 to 10. Old ones keep their value (125 zeros and one 7.5) until somebody changes them, so the filters run from 0.
+- `before.applicants` in `server/rules.ts` writes who rated and when. Nobody can send those two themselves. Taking a rating off clears all four.
+- `shared/rating.ts` has the groups (8 to 10, 5 to 7, 0 to 4, Not rated) and the filter words. `web/src/rating.tsx` has everything on the screen: the Rate button in the list and on a form's Answers page, the card inside an application, the filter bar and the statistics.
+- Changing a rating needs edit on Hiring. On a form's Answers page the ratings are left out for anybody who cannot see Hiring, and the person who applied never gets them.
+- The old star field `score` was never used and is gone from the screens. Its column is still in the database.
+- Phones: on list pages, buttons that do not fit beside the title now go under it. Several pages had their title squashed to nothing.
+- Check: `node --test tests/rating.test.ts`, and `node tests/rating.try.ts` after a build, also with ENGINE=webkit.
+
 ## Sending and deleting forms · December 22, 2026 (Claude)
 
 - Every form can be deleted from its three-dot menu, the first one ("Work with Omira Staffing", /apply) too: Ola asked for it. It moves to Deleted forms with its answers and can be brought back. seedForms never makes it again, because the deleted row still holds the address.

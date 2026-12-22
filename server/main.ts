@@ -56,6 +56,8 @@ const RC = 'https://apps.ringcentral.com', ZOOM = 'https://applications.zoom.us'
 const CSP = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: ${MAP}; font-src 'self' data:; connect-src 'self' ${MAP}; media-src 'self' blob:; worker-src 'self' blob:; frame-src ${ZOOM} ${RC} https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
 export async function build(): Promise<FastifyInstance> {
   database(); await openGeo(); const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024, trustProxy: config.trustProxy ? ['loopback', 'uniquelocal'] : 'loopback', genReqId: () => crypto.randomUUID(), requestTimeout: 900_000 })
+  // Closing the app also stops the lead scraper, so nothing it planned reaches for a database that is already closed.
+  app.addHook('onClose', async () => stopFinds())
   app.removeContentTypeParser('application/json'); app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => { if (req.url.startsWith('/hooks/')) (req as any).rawBody = body; try { done(null, body ? JSON.parse(body as string) : {}) } catch { done(new AppError(400, 'json', 'That request could not be read.') as any) } })
   await app.register(cookie); await app.register(multipart, { limits: { fileSize: config.uploadMb * 1048576, files: 40, fields: 30, fieldSize: 200_000 } }); await app.register(rateLimit, { global: true, max: config.test ? 100_000 : 1200, timeWindow: '1 minute', errorResponseBuilder: (_r, c) => new AppError(429, 'too_many', `Too many requests. Try again in ${Math.ceil(c.ttl / 1000)} seconds.`) as any })
   const allowed = config.publicUrl ? new URL(config.publicUrl).host : null
