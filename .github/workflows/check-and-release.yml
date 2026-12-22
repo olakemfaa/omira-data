@@ -28,6 +28,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Security audit (dependencies)
+        # Block the release if a known high or critical vulnerability is found in the packages that ship to production.
+        run: npm audit --omit=dev --audit-level=high
       - name: Typecheck
         run: npm run -s typecheck
       - name: Tests

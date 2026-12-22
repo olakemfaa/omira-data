@@ -25,7 +25,14 @@ import { BADGES, byKey, DEPARTMENTS, GRANTS, RELATIONS, MODULES, ROLES, TIMEZONE
 const Email = z.string().trim().max(200).regex(/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/, 'Enter a complete email address.'), Name = z.string().trim().min(2, 'Enter a full name.').max(120), Pass = z.string().max(400), RoleIn = z.enum(Object.keys(ROLES).filter((r) => r !== 'owner') as [Role, ...Role[]]), User = z.string().trim().regex(/^[\w.-]{3,30}$/, 'A username needs 3 to 30 letters or numbers.').optional().or(z.literal(''))
 const strong = (p: string, e = '') => { const m = passwordProblem(p, e); if (m) throw new AppError(422, 'weak_password', m) }
 export const baseUrl = (q: Q) => config.publicUrl || `${q.req.protocol}://${q.req.headers.host}`
-const begin = (q: Q, userId: string) => { const s = openSession(userId, q.req.ip, q.agent); q.reply.setCookie(COOKIE, s.token, cookieOpts()); update('users', userId, { last_login_at: now() }); nameVisitor(q.visitorId, { userId }); return { ok: true, csrf: s.csrf } }
+// Tell the owner and admins when someone signs in from a device we have not seen for that person before, so an unexpected sign-in is noticed quickly.
+function newLoginAlert(userId: string, ip: string, agent: string, prior: { agent: string }[]) {
+  if (!prior.length) return // their very first sign-in — nothing to compare against
+  const sig = device(agent).text; if (prior.some((p) => device(p.agent ?? '').text === sig)) return // a device this person has used before
+  const u = one('SELECT name FROM users WHERE id=?', userId); if (!u) return; const place = placeOf(ip).text
+  notify(admins(), { title: 'New sign-in from a new device', body: `${u.name} signed in on ${sig}${place ? ` from ${place}` : ''}. If this was not expected, review it.`, link: '/admin/watch', kind: 'system', except: userId, once: `newdev:${userId}:${sig}` })
+}
+const begin = (q: Q, userId: string) => { const prior = all('SELECT agent FROM sessions WHERE user_id=?', userId) as { agent: string }[]; const s = openSession(userId, q.req.ip, q.agent); q.reply.setCookie(COOKIE, s.token, cookieOpts()); update('users', userId, { last_login_at: now() }); nameVisitor(q.visitorId, { userId }); newLoginAlert(userId, q.req.ip, q.agent, prior); return { ok: true, csrf: s.csrf } }
 let decoy = ''
 const who = (id: string) => { const u = one('SELECT * FROM users WHERE id=?', id); if (!u) throw notFound('That person'); return u }
 const tidyGrants = (role: Role, g: Record<string, number> | null | undefined) => (g ? JSON.stringify(Object.fromEntries(Object.entries(g).filter(([k, v]) => (k.startsWith('view:') ? k.slice(5) in MODULES && v === 1 && g[k.slice(5)] === 1 : k in MODULES) && k !== 'watch' && (k !== 'team' || role === 'admin') && (role === 'admin' ? v !== GRANTS.admin[k as keyof typeof MODULES] : v > 0 || k === 'teamclock')))) : null)
