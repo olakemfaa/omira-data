@@ -170,13 +170,15 @@ export function dealMoved(a: Actor, r: any) {
 
 // ---------- proposals are followed up until there is an answer ----------
 const planOf = (p: any) => { const r = chaseRules(); let days = r.days; try { days = daysFrom(p.chase_days) ?? r.days } catch { /* the usual days */ } return { days, time: p.chase_time || r.time } }
-const SQL = "SELECT p.*, l.state l_state, l.zip_code l_zip, l.town l_town, l.do_not_call, l.last_outcome, l.stage FROM proposals p LEFT JOIN leads l ON l.id=p.lead_id WHERE p.status IN ('Sent','Waiting on decision') AND p.deleted_at IS NULL"
+// Open proposals. The leads view is NOT joined here: in the icL workspace `leads` is a 356k-row overlay view (main.leads + icl_progress), and joining it in this once-a-minute scan made SQLite materialise the whole view and froze the single app thread for ~3s every minute. Each proposal's few lead fields are fetched by primary-key id instead, which stays on the leads index.
+const OPEN = "SELECT p.* FROM proposals p WHERE p.status IN ('Sent','Waiting on decision') AND p.deleted_at IS NULL"
+const withLead = (p: any) => { if (!p?.lead_id) return p; const l = one('SELECT state l_state, zip_code l_zip, town l_town, do_not_call, last_outcome, stage FROM leads WHERE id=?', p.lead_id); return l ? { ...p, ...l } : p }
 const zoneFor = (p: any) => rowZone(p.lead_id && p.l_state ? { state: p.l_state, zip_code: p.l_zip, town: p.l_town } : { state: p.state, zip_code: p.zip_code, town: p.town })
 const sentDay = (p: any) => p.sent_on || local(p.created_at).toISODate()!
 const dueFor = (p: any, day: number, time: string, tz: string) => clock(workday(DateTime.fromISO(sentDay(p), { zone: tz }).plus({ days: day })), time)
 /** Gives every proposal that is out its next follow-up. One at a time: the next one comes when the last one is done. */
 export function chaseProposals(only?: string) {
-  for (const p of all(SQL + (only ? ' AND p.id=?' : ''), ...(only ? [only] : []))) {
+  for (const p of all(OPEN + (only ? ' AND p.id=?' : ''), ...(only ? [only] : [])).map(withLead)) {
     if (p.do_not_call || p.last_outcome === 'Not interested' || ['Won', 'Lost'].includes(p.stage)) { cancelWhere("kind='Proposal' AND proposal_id=?", p.id); continue }
     const mine = all("SELECT * FROM followups WHERE proposal_id=? AND kind='Proposal' ORDER BY step", p.id); if (mine.some((f) => f.status === 'Open' && !f.deleted_at)) continue
     if (p.lead_id && one("SELECT 1 x FROM followups WHERE lead_id=? AND status='Open' AND deleted_at IS NULL", p.lead_id)) continue // Somebody already promised to call them.
@@ -189,7 +191,7 @@ export function chaseProposals(only?: string) {
 }
 /** The days or the time changed, so a follow-up that is still to come moves with them. */
 export function replan(p0: any) {
-  const p = one(SQL + ' AND p.id=?', p0.id); if (!p) return; const f = one("SELECT * FROM followups WHERE proposal_id=? AND kind='Proposal' AND status='Open' AND deleted_at IS NULL AND COALESCE(tries,0)=0 AND due_at>? ORDER BY step LIMIT 1", p.id, now()); if (!f) return
+  const p = withLead(one(OPEN + ' AND p.id=?', p0.id)); if (!p) return; const f = one("SELECT * FROM followups WHERE proposal_id=? AND kind='Proposal' AND status='Open' AND deleted_at IS NULL AND COALESCE(tries,0)=0 AND due_at>? ORDER BY step LIMIT 1", p.id, now()); if (!f) return
   const { days, time } = planOf(p), tz = zoneFor(p), step = f.step ?? 0; if (step >= days.length) { cancelWhere('id=?', f.id); return }
   const due = dueFor(p, days[step]!, time, tz), at = due <= DateTime.now() ? nextWeekday(tz, time) : iso(due); if (at === f.due_at) return
   update('followups', f.id, { due_at: at, updated_at: now(), reason: String(f.reason).replace(/\(\d+ of \d+\)/, `(${step + 1} of ${days.length})`) }); forget(f.id); syncNext(p.lead_id)
