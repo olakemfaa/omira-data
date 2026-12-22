@@ -114,12 +114,15 @@ function Extensions({ r, done }: { r: any; done: () => void }) {
   </div>
 }
 function Telegram({ t, done }: { t: any; done: () => void }) {
-  const [v, setV] = useState({ token: '', chat: t.chat ?? '' }), [busy, act] = useAct(), [ask, setAsk] = useState(false), edit = can('connections', 4)
+  const [v, setV] = useState({ token: '', chat: t.chat ?? '' }), [busy, act] = useAct(), [ask, setAsk] = useState(false), [open, setOpen] = useState(false), edit = can('connections', 4)
+  const confirm = ask && <Confirm title="Disconnect Telegram?" text="Alerts stop going to Telegram. Nothing else changes." yes="Disconnect" onClose={() => setAsk(false)} onYes={async () => { await api('DELETE', '/api/telegram'); done() }} />
+  // Once connected the setup is done, so the card collapses to a quiet line. Managing it (change the bot or disconnect) is behind "Manage".
+  if (t.connected && !open) return <Card title="Telegram" acts={<Tag tone="good">Connected</Tag>}><div className="row"><span className="grow soft">Alerts and commands are on for chat {t.chat}.</span>{edit && <Button size="small" onClick={() => setOpen(true)}>Manage</Button>}</div></Card>
   return <Card title="Telegram" text="Get alerts about problems in Telegram, and check the app with /status from your phone. Make a bot with @BotFather in Telegram, then paste its token here." acts={<Tag tone={t.connected ? 'good' : 'idle'}>{t.connected ? 'Connected' : 'Not connected'}</Tag>}><div className="stack">
     {t.connected && <p className="soft">Alerts go to chat {t.chat}. {t.commands ? 'Commands are on — try /status, /backup or /help.' : 'Commands turn on once this site is reachable from the internet.'}</p>}
     {edit && <><Text label="Bot token" type="password" autoComplete="off" placeholder={t.connected ? 'Saved. Type a new one to change it' : 'From @BotFather, like 123456:ABC-DEF…'} value={v.token} onChange={(token) => setV({ ...v, token })} /><Text label="Chat ID" value={v.chat} onChange={(chat) => setV({ ...v, chat })} help="Leave empty, message your bot once (say hi), then connect — it finds your chat for you." /></>}
-    {edit && <div className="row wrap"><Button kind="main" icon={Plug} busy={busy} disabled={!t.connected && !v.token} onClick={() => act(async () => { await api('PUT', '/api/telegram', { token: v.token || undefined, chat: v.chat || undefined }); setV((x) => ({ ...x, token: '' })); done() }, 'Telegram is connected')}>Connect</Button>{t.connected && <Button kind="risk" onClick={() => setAsk(true)}>Disconnect</Button>}</div>}
-  </div>{ask && <Confirm title="Disconnect Telegram?" text="Alerts stop going to Telegram. Nothing else changes." yes="Disconnect" onClose={() => setAsk(false)} onYes={async () => { await api('DELETE', '/api/telegram'); done() }} />}</Card>
+    {edit && <div className="row wrap"><Button kind="main" icon={Plug} busy={busy} disabled={!t.connected && !v.token} onClick={() => act(async () => { await api('PUT', '/api/telegram', { token: v.token || undefined, chat: v.chat || undefined }); setV((x) => ({ ...x, token: '' })); done() }, 'Telegram is connected')}>Connect</Button>{t.connected && <><Button onClick={() => setOpen(false)}>Done</Button><Button kind="risk" onClick={() => setAsk(true)}>Disconnect</Button></>}</div>}
+  </div>{confirm}</Card>
 }
 function RingCentral({ r, done }: { r: any; done: () => void }) {
   const [v, setV] = useState({ client: r.client ?? '', secret: '', jwt: '' }), [busy, act] = useAct(), [ask, setAsk] = useState(false), edit = can('connections', 4)
