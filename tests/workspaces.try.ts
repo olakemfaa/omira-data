@@ -33,7 +33,7 @@ try {
   await snap('desktop')
   assert.equal(await page.locator('.rail-group > button').allTextContents().then(v=>v.includes('Team')),false)
   await pick.click()
-  await page.getByText('Manage icL profile').click()
+  await page.getByText('Who can use icL, and its pages').click()
   await page.getByText('Visible tabs',{exact:true}).click()
   await page.getByRole('switch',{name:'Team members',exact:true}).check({force:true})
   await page.getByText('Save changes',{exact:true}).click()

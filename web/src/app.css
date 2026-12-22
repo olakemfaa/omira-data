@@ -739,3 +739,19 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums }
 .pie ul, .pie li, .pie li > * { min-width: 0 } .pie li b { flex: none } .pie li .soft { flex: none }
 .pay-stats .figures { grid-template-columns: repeat(auto-fill, minmax(212px, 1fr)) } .pay-stats .fig b { font-size: 25px; white-space: nowrap } .card > header > select.in.small { width: auto; flex: none }
 @media (max-width: 640px) { .pay-stats .figures { grid-template-columns: repeat(2, minmax(0, 1fr)) } .pay-stats .fig b { font-size: 18.5px; letter-spacing: -.02em } .pay-stats .fig { padding-inline: 12px } }
+
+/* Setter statistics and reports */
+.goal-today { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 18px 28px } .goal-today > div { display: grid; gap: 7px; min-width: 0 } .goal-bar { height: 8px; border-radius: 6px; background: var(--hover); overflow: hidden; display: block } .goal-bar i { display: block; height: 100%; width: 100%; border-radius: 6px; background: var(--c1); transform-origin: left; transition: transform .4s ease }
+.points { list-style: none; margin: 0; padding: 0; display: grid; gap: 11px } .points li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45 } .points svg { flex: none; margin-top: 2px } .points.good svg { color: var(--good) } .points.heed svg { color: var(--warn) }
+table.setter-table th:first-child, table.setter-table td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1 } table.setter-table th:first-child { z-index: 3 } table tfoot td { border-top: 2px solid var(--line); border-bottom: 0 }
+.report b.up { color: var(--good) } .report b.down { color: var(--bad) }
+@media (prefers-reduced-motion: reduce) { .goal-bar i { transition: none } }
+.pay-stats > .card.flush { padding: 0 } .setter-table td:first-child .row, .setter-table td:first-child b, .report .lead-cell { white-space: nowrap }
+.over-picks { display: flex; gap: 8px; flex: none } .over-picks select { width: auto }
+@media (max-width: 640px) { .over > header h2 { flex-basis: 60% } .over-picks { order: 3; flex-basis: 100% } .over-picks > * { flex: 1; min-width: 0 } .over-picks select { width: 100% } }
+@media print {
+  html:has(.report), html:has(.report) body, html:has(.report) main { background: #fff !important } html:has(.report) .crumb, html:has(.report) .tabs, .report .acts, .report .back, .report .card > header .icon { display: none !important }
+  .report { max-width: none; padding: 0 } .report .card, .report .fig { box-shadow: none; background: #fff; animation: none } .report .figures { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px } .report .fig { padding: 10px 12px } .report .fig b { font-size: 19px }
+  .report .tw { overflow: visible } .report table { width: 100% } .report th, .report td { padding: 5px 4px; font-size: 10px; position: static; white-space: normal } .report table.score th button { white-space: normal; text-align: right; font-size: 10px } .report table.score th, .report table.score td { padding: 5px 3px } .report .setter-table .av { display: none } .report td:first-child, .report th:first-child { padding-left: 12px } .report td:last-child, .report th:last-child { padding-right: 12px }
+  .report .cols { gap: 10px } .report tr { break-inside: avoid }
+}

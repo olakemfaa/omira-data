@@ -2,6 +2,20 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Setter statistics and reports Â· December 22, 2026 (Claude)
+
+- `server/setterstats.ts`, `web/src/setterstats.tsx`. Pages `/sales/stats` and `/sales/reports`, each with its own permission (`setterstats`, `setterreports`; 1 is their own numbers, 2 is everybody's). `statsGrants()` in `db.ts` gave them once to whoever already had calling numbers or the setter hub.
+- Nothing is stored for a report. It reads `numbers()` for its own days, so a corrected result is right in old reports too. A report is ready at 6 PM on the last day of its week, month or quarter; `reportReminders()` (from `remind()`) tells everybody who sees all numbers, and each setter who called gets their own. An unfinished report is compared with the same days of the period before.
+- A deliverable is a meeting booked, a callback, a decision maker's name or an email, the same sum MIRODATA uses.
+- Printing sets the light colors and A4 landscape while the report is open.
+- Browser check: `node tests/setterstats.try.ts` after a build (`PART=1` statistics, `PART=2` reports).
+
+## Payment statistics, account photo and commission screenshots Â· December 22, 2026 (Claude)
+
+- `server/paystats.ts`, `web/src/paystats.tsx`: the Statistics tab of the payment tracker. `web/src/receipt.tsx` holds the screenshot box. `payOut()` in `setters.ts` pays commissions and writes the payment in the tracker with its screenshot; deleting or failing that payment makes the commissions owed again (`commissionsPaid` in `crud.ts`).
+- Everybody needs a clear face photo before using the app. Omira Staff are asked for less than virtual assistants. Tests that sign people in call `settle()` from `tests/ready.ts`.
+- Known and not fixed: the App workshop refuses every change, because `checks()` in `server/workshop.ts` expects 4 skipped tests and there are 5, and a test starts a program after it has ended, which the workshop's restrictions do not allow.
+
 ## Codex handoff to Claude · December 16, 2026
 
 I started from `e8968a2`. REA compared the installed server, shared files and web source with this checkout before editing. All three matched. The REA JavaScript analyzer requires Windows x64 and this laptop is ARM64, so I used the source, TypeScript, the local models and Playwright for the rest.

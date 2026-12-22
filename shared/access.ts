@@ -7,13 +7,13 @@ export type Grants = Record<string, number>
 export type PageRow = { key: string; label: string; keys: string[] }
 
 /** Pages where every record belongs to somebody, so they can be opened for a person's own work or for everyone's. */
-export const PERSONAL = ['tasks', 'setterhub', 'daylog', 'pipeline', 'meetings', 'followups', 'calls', 'appointments', 'coaching', 'proposals', 'commissions', 'clients', 'assistants', 'worklog', 'schedule', 'quality', 'reports', 'checkins', 'staff_payments']
+export const PERSONAL = ['tasks', 'setterhub', 'daylog', 'pipeline', 'meetings', 'followups', 'calls', 'appointments', 'setterstats', 'setterreports', 'coaching', 'proposals', 'commissions', 'clients', 'assistants', 'worklog', 'schedule', 'quality', 'reports', 'checkins', 'staff_payments']
 /** Written by a manager about somebody: with their own only, a person reads these and never changes them. */
 const READ_OWN = ['commissions', 'assistants', 'quality', 'checkins', 'staff_payments']
 /** Private or about money. They are only ever opened one by one. */
 export const PRIVATE = ['staff', 'staff_payments', 'payroll', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'connections', 'settings', 'team']
 /** Nothing on these pages can be changed, so there is no "can edit". */
-const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2 }
+const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2, setterstats: 2, setterreports: 2 }
 /** Tools that are used rather than edited: hidden, or theirs to use. */
 const TOOL: Record<string, number> = { chat: 3, brain: 1, dialer: 3 }
 
@@ -50,7 +50,7 @@ export function setChoice(r: PageRow, c: Choice, g: Grants, was: Grants, all = f
     const own = PERSONAL.includes(r.key) && !all, reads = READ_OWN.includes(r.key)
     let level = 0, view = 0
     if (c === 'see') {
-      if (k in LOOK) level = LOOK[k]!
+      if (k in LOOK) level = own ? 1 : LOOK[k]!
       else if (k === 'teamclock' || k === 'staff') level = 1
       else if (k === 'payroll') level = own ? 0 : 2
       else { level = own ? 1 : 2; view = own ? 1 : 0 }

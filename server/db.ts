@@ -108,7 +108,7 @@ export function database() {
       CREATE INDEX IF NOT EXISTS commissions_month ON commissions(month, user_id)`)
     // Which entry in the payment tracker paid each commission.
     if (!d.prepare('PRAGMA table_info(commissions)').all().some((c: any) => c.name === 'payment_id')) d.exec('ALTER TABLE commissions ADD COLUMN payment_id TEXT')
-    salesGrants(d)
+    salesGrants(d); statsGrants(d)
     // Work lists for the background mailbox check and scoring. Without these, every round read the whole database and froze the site (2026-12-19).
     // Each WHERE must stay word for word the same as the query in mailcheck.ts, or SQLite will not use the index.
     d.exec(`CREATE INDEX IF NOT EXISTS found_mail_todo ON found(find_id, k) WHERE mail_todo=1;
@@ -150,6 +150,17 @@ function salesGrants(d: DatabaseSync) {
     if (ch) d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id)
   }
   d.exec("INSERT INTO settings (key, value) VALUES ('grants_sales_v1','true')")
+}
+/** Once, when setter statistics and reports arrived (December 22, 2026): whoever could already see calling numbers sees the same people's numbers here, and the setter leader sees everybody's. */
+function statsGrants(d: DatabaseSync) {
+  if (d.prepare("SELECT 1 x FROM settings WHERE key='grants_setterstats_v1'").get()) return
+  for (const u of d.prepare("SELECT u.id, u.role, u.grants, s.badge FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL WHERE u.role NOT IN ('owner','admin')").all() as any[]) {
+    let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { g = {} }
+    const all = u.badge === 'Lead appointment setter' || u.role === 'sales_manager' || (g.appointments ?? 0) >= 2, own = (g.appointments ?? 0) >= 1 || (g.setterhub ?? 0) >= 1; if (!all && !own) continue
+    for (const k of ['setterstats', 'setterreports']) if (g[k] === undefined) g[k] = all ? 2 : 1
+    d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id)
+  }
+  d.exec("INSERT INTO settings (key, value) VALUES ('grants_setterstats_v1','true')")
 }
 /** Adds a column for every field that has none yet. Nothing is ever removed. */
 export function addColumns() { const d = db ?? (database(), db!); let added = 0; for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) { d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); added++ } } if (added) { prepareWorkspace(d); icl?.close(); icl = null; cache.clear(); cachedFor = null } }
