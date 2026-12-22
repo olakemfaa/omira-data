@@ -1,0 +1,8 @@
+/* The scrape list in the lead scraper. */
+.asker-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap } .asker-head label { font: 700 17px/1.2 var(--head) }
+.lined { display: grid; gap: 14px; padding: 16px 18px; border-radius: var(--r2); background: var(--sunk) } .lined > .row > b { font-size: 16px }
+.lined ol { list-style: none; margin: 0; padding: 0; display: grid } .lined li { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0 } .lined li small { display: block; color: var(--soft); font-size: 13px; margin-top: 2px } .lined li .icon { flex: none }
+.lined-none { padding: 14px 18px; border-radius: var(--r2); background: var(--sunk); color: var(--soft) }
+.list-sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px 20px; margin: 16px 0 10px } .list-sums dt { color: var(--soft); font-size: 13.5px } .list-sums dd { margin: 0; font: 700 22px/1.2 var(--head); font-variant-numeric: tabular-nums }
+.lined-go { margin: 6px 0 } .lined-go small { display: block }
+@media (max-width: 900px) { .lined { padding: 12px 13px } .lined .btn.big { width: 100% } .list-sums { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px } .list-sums dt { font-size: 12px } .list-sums dd { font-size: 18px } .asker-head .seg { width: 100% } .asker-head .seg button { flex: 1; justify-content: center } }

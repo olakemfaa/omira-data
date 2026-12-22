@@ -1,20 +1,22 @@
 // What people outside the team can reach: the record of who opened which page, and Omira Watch for the main admin.
 import { z } from 'zod'
 import { AppError, config, notFound } from './config.ts'
-import { all, json, one, update } from './db.ts'
+import { all, json, one, run, update } from './db.ts'
 import { sendFile, csv, VISITOR, type Route } from './http.ts'
 import { ask } from './engines.ts'
 import { enqueue, handle } from './jobs.ts'
 import { aiAsked, AI_KINDS, beat, events, KINDS, person, stayed, summary, visit, visitorDetail, visitors } from './watch.ts'
-import { period } from './time.ts'
+import { DateTime, period } from './time.ts'
 
+/** The time zone somebody's device is on, for the notifications of people who did not choose one. */
+function zoneSeen(userId: string, tz: any) { const z = String(tz ?? ''); if (z && z.length < 60 && DateTime.now().setZone(z).isValid) run("UPDATE users SET zone_seen=? WHERE id=? AND COALESCE(zone_seen,'')<>?", z, userId, z) }
 export function publicRoutes(route: Route) {
   route('POST', '/api/applicants/:id/summary', { needs: ['candidates', 3], about: 'Asked the AI to sum up an application', kind: 'people' }, (_a, q) => { const x = one('SELECT name FROM applicants WHERE id=?', q.params.id); if (!x) throw notFound('That applicant'); enqueue('applicant', q.params.id!); q.note({ target: x.name }) })
 
   // Visitor record. The page tells people that this is kept.
-  route('POST', '/api/visit', { open: true, quiet: true, limit: 120, body: z.object({ path: z.string().max(300), referrer: z.string().max(500).optional(), info: z.record(z.string(), z.any()).optional() }) }, (a, q) => { const id = visit(q.visitorId, { ip: q.req.ip, agent: q.agent, path: q.body.path, referrer: q.body.referrer, info: q.body.info, userId: a?.userId }); q.reply.setCookie(VISITOR, id, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.secure, maxAge: 400 * 86400 }); return { ok: true } })
+  route('POST', '/api/visit', { open: true, quiet: true, limit: 120, body: z.object({ path: z.string().max(300), referrer: z.string().max(500).optional(), info: z.record(z.string(), z.any()).optional() }) }, (a, q) => { const id = visit(q.visitorId, { ip: q.req.ip, agent: q.agent, path: q.body.path, referrer: q.body.referrer, info: q.body.info, userId: a?.userId }); if (a) zoneSeen(a.userId, q.body.info?.timezone); q.reply.setCookie(VISITOR, id, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.secure, maxAge: 400 * 86400 }); return { ok: true } })
   route('POST', '/api/stay', { open: true, quiet: true, limit: 120, body: z.object({ seconds: z.number().min(0).max(86_400) }) }, (_a, q) => { if (q.visitorId) stayed(q.visitorId, q.body.seconds) })
-  route('POST', '/api/beat', { quiet: true, body: z.object({ page: z.string().max(80), opened: z.boolean(), idle: z.boolean().optional(), path: z.string().max(300).optional() }) }, (a, q) => beat(a, q.body.page, q.body.opened, q.agent, q.body.idle ? 'idle' : 'active', q.body.path))
+  route('POST', '/api/beat', { quiet: true, body: z.object({ page: z.string().max(80), opened: z.boolean(), idle: z.boolean().optional(), path: z.string().max(300).optional(), tz: z.string().max(60).optional() }) }, (a, q) => { zoneSeen(a.userId, q.body.tz); return beat(a, q.body.page, q.body.opened, q.agent, q.body.idle ? 'idle' : 'active', q.body.path) })
 
   // Omira Watch, main admin only
   const O = { owner: true }

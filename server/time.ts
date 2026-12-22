@@ -1,8 +1,10 @@
 // Days and periods are counted in the business time zone, so a late call does not land on tomorrow.
 import { DateTime } from 'luxon'
 import { config } from './config.ts'
-import { setting } from './db.ts'
+import { one, setting } from './db.ts'
 export const zone = () => setting('timezone', config.timezone) as string
+/** The time zone a person set, or the one their phone or computer was last seen in, or the office's. */
+export const userZone = (id?: string | null) => { const u = id ? one('SELECT timezone, zone_seen FROM users WHERE id=?', id) : null; return (u?.timezone || u?.zone_seen || zone()) as string }
 export const local = (iso?: string) => (iso ? DateTime.fromISO(iso, { zone: 'utc' }) : DateTime.now()).setZone(zone())
 export const today = () => local().toISODate()!
 export const month = () => local().toFormat('yyyy-MM')

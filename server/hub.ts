@@ -11,6 +11,7 @@ import { csv, sendFile, type Route } from './http.ts'
 import { notify } from './notify.ts'
 import { numbers, ratios, setterIds, stopDialing } from './sales.ts'
 import { dayOf, local, period, zone } from './time.ts'
+import { rowZone } from './geo.ts'
 
 export const isSetter = (a: Actor) => a.role === 'setter'
 const secs = (from: string, to: string) => Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000))
@@ -62,7 +63,7 @@ function mine(a: Actor) {
   const t = period('today'), k = open(a.userId), L = shifts('k.user_id=? AND (k.started_at>=? OR k.ended_at IS NULL)', a.userId, t.from), day = numbers(t, a.userId).total, F = level(a, 'followups') && level(a, 'leads') >= 2 ? scope(a, byKey.followups!) : null, M = level(a, 'meetings') ? scope(a, byKey.meetings!) : null, soon = new Date(Date.now() - 36e5).toISOString()
   return {
     setter: true, zone: zone(), shift: L.find((x) => x.id === k?.id) ?? null, today: add(L), done: L.filter((x) => x.ended_at), results: results('k.user_id=? AND (k.started_at>=? OR k.ended_at IS NULL)', a.userId, t.from), goal: { target: SETTER_DIALS, dials: day.dials, bookings: day.bookings, ...setterGoal(day) },
-    callbacks: !F ? [] : all(`SELECT t.id, t.lead_id, t.due_at, t.reason, CASE WHEN l.do_not_call=1 THEN NULL ELSE l.phone END phone, l.business_name, l.dm_name FROM followups t LEFT JOIN leads l ON l.id=t.lead_id WHERE ${F.sql} AND t.owner_id=? AND t.deleted_at IS NULL AND t.status='Open' AND t.due_at<? ORDER BY t.due_at LIMIT 30`, ...F.p, a.userId, t.to),
+    callbacks: !F ? [] : all(`SELECT t.id, t.lead_id, t.due_at, t.reason, CASE WHEN l.do_not_call=1 THEN NULL ELSE l.phone END phone, l.business_name, l.dm_name, t.timezone, l.state, l.zip_code, l.town FROM followups t LEFT JOIN leads l ON l.id=t.lead_id WHERE ${F.sql} AND t.owner_id=? AND t.deleted_at IS NULL AND t.status='Open' AND t.due_at<? ORDER BY t.due_at LIMIT 30`, ...F.p, a.userId, t.to).map((c) => ({ ...c, tz: rowZone(c) })),
     meetings: !M ? [] : shape(a, byKey.meetings!, all(`SELECT t.* FROM meetings t WHERE ${M.sql} AND t.setter_id=? AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at>=? ORDER BY t.starts_at LIMIT 6`, ...M.p, a.userId, soon)),
     unfinished: !level(a, 'calls') ? 0 : count("SELECT COUNT(*) n FROM calls WHERE user_id=? AND deleted_at IS NULL AND confirmed_at IS NULL AND direction='Outbound' AND COALESCE(provider,'')<>'upload' AND started_at>?", a.userId, new Date(Date.now() - 4 * 864e5).toISOString()),
     feedback: !level(a, 'calls') ? [] : all('SELECT id, title, COALESCE(manager_score, score) score, manager_note, shared_at FROM calls WHERE user_id=? AND shared_at IS NOT NULL AND deleted_at IS NULL ORDER BY shared_at DESC LIMIT 4', a.userId),

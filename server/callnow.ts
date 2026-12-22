@@ -8,11 +8,12 @@ import { phoneNice, phoneNorm } from './crud.ts'
 import type { Route } from './http.ts'
 import { onTheClock } from './hub.ts'
 import { finishCall, newCall, shapeCall } from './sales.ts'
+import { rowZone } from './geo.ts'
 import { dialProvider, phoneFor } from './phone.ts'
 import { lookSoon, numberOf, zoomReady } from './zoom.ts'
 
 const mine = (a: Actor, id: string) => { const c = one('SELECT * FROM calls WHERE id=? AND user_id=? AND deleted_at IS NULL', id, a.userId); if (!c) throw notFound('That call'); return c }
-const brief = (a: Actor, c: any) => { const l = c.lead_id ? one('SELECT id, business_name, dm_name, dm_title, email, phone, town, state, notes, lead_at, sheet_id FROM leads WHERE id=?', c.lead_id) : null; return { ...shapeCall(a, c), transcript: undefined, segments: undefined, lead: l } }
+const brief = (a: Actor, c: any) => { const l = c.lead_id ? one('SELECT id, business_name, dm_name, dm_title, email, phone, town, state, zip_code, notes, lead_at, sheet_id FROM leads WHERE id=?', c.lead_id) : null; return { ...shapeCall(a, c), transcript: undefined, segments: undefined, lead: l ? { ...l, tz: rowZone(l) } : null } }
 function state(a: Actor) {
   const since = new Date(Date.now() - 4 * 864e5).toISOString(), open = all("SELECT c.* FROM calls c WHERE c.user_id=? AND c.deleted_at IS NULL AND c.confirmed_at IS NULL AND c.started_at>? AND c.direction='Outbound' AND c.provider<>'upload' AND NOT EXISTS (SELECT 1 FROM dial_sessions s WHERE s.call_id=c.id AND s.ended_at IS NULL) ORDER BY c.started_at DESC LIMIT 30", a.userId, since), live = open.find((c) => !c.ended_at && Date.parse(c.started_at) > Date.now() - 3 * 36e5)
   const phone = phoneFor(a)

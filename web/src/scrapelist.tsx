@@ -1,0 +1,46 @@
+// The scrape list: line up as many searches as you want, press Start once, and each one fills its own data sheet.
+import { useEffect, useState } from 'react'
+import { ArrowRight, Check as Tick, ChevronDown, CircleAlert, Clock, ListPlus, LoaderCircle, Radar, Square, X } from 'lucide-react'
+import { ago, api, can, go, many, num, stale, useAct } from './lib.ts'
+import { personalKey } from './drafts.tsx'
+import { A, Button, Card, Confirm, Icon, Tag } from './ui.tsx'
+import './scrapelist.css'
+
+export type Item = { id: string; ask?: string; kinds: string[]; states: string[]; town?: string | null; townState?: string | null; spot?: [number, number] | null; miles: number; big: boolean; need: string[] }
+type Have = { id: string; name: string; total: number; kind: string; state: string }
+const KEY = 'omira.scrapelist', partsOf = (x: Item) => x.states.flatMap((s) => x.kinds.map((k) => { const near = !!x.spot && (!x.townState || x.townState === s); return { k, s, near, key: `${k}|${s}|${near ? `${x.town} ${x.miles}` : ''}` } }))
+const saved = (): Item[] => { try { const v = JSON.parse(localStorage.getItem(personalKey(KEY)) ?? '[]'); return Array.isArray(v) ? v.filter((x) => x?.id && Array.isArray(x.kinds) && Array.isArray(x.states)) : [] } catch { return [] } }
+
+/** The list being put together. It stays on this device until it is started or cleared. */
+export function useScrapeList() {
+  const [list, setList] = useState<Item[]>(saved), keep = (f: (l: Item[]) => Item[]) => setList((l) => { const n = f(l); try { localStorage.setItem(personalKey(KEY), JSON.stringify(n)) } catch { /* only kept while the page is open */ } return n })
+  return { list, add: (x: Omit<Item, 'id'>[]) => keep((l) => [...l, ...x.map((i) => ({ ...i, id: crypto.randomUUID() }))]), remove: (id: string) => keep((l) => l.filter((x) => x.id !== id)), clear: () => keep(() => []) }
+}
+const NEED: Record<string, string> = { email: 'with an email', website: 'with a website', no_website: 'without a website' }
+
+/** What is lined up, what each search will fill, and the button that starts all of it. */
+export function Lined({ L, name, state, most, onStarted }: { L: ReturnType<typeof useScrapeList>; name: (k: string) => string; state: (s: string) => string; most: number; onStarted: () => void }) {
+  const [have, setHave] = useState<Have[]>([]), [busy, act] = useAct(), [clear, setClear] = useState(false), seen = new Set<string>(), rows = L.list.map((x) => { const p = partsOf(x), fresh = p.filter((y) => !seen.has(y.key)); fresh.forEach((y) => seen.add(y.key)); return { x, p, fresh, sheets: have.filter((h) => fresh.some((y) => y.k === h.kind && y.s === h.state)) } }), n = seen.size
+  const key = JSON.stringify(L.list.map((x) => [x.kinds, x.states])); useEffect(() => { if (!L.list.length) { setHave([]); return } let on = true; api('POST', '/api/finder/have', { kinds: [...new Set(L.list.flatMap((x) => x.kinds))].slice(0, 120), states: [...new Set(L.list.flatMap((x) => x.states))] }).then((r) => { if (on) setHave(r.sheets) }, () => null); return () => { on = false } }, [key])
+  const start = () => act(async () => { const r = await api('POST', '/api/finder/list', { items: L.list.map(({ id: _id, ...x }) => x) }); L.clear(); stale('/api/finder', '/api/sheets'); onStarted(); return r }, n === 1 ? 'The search started' : `${num(n)} searches started`)
+  if (!L.list.length) return <p className="lined-none">Nothing on the list yet. Add what you want to scrape, then add the next one.</p>
+  return <div className="lined" role="region" aria-label="Your scrape list"><div className="row between wrap"><b>{`On your list: ${many(n, 'search', 'searches')}`}</b>{L.list.length > 1 && <button type="button" className="link" onClick={() => setClear(true)}>Clear the list</button>}</div>
+    <ol>{rows.map(({ x, p, fresh, sheets }) => { const states = x.states.map(state), extra = [x.spot && `within ${x.miles} miles of ${x.town}`, ...x.need.map((k) => NEED[k]), x.big && 'franchises too'].filter(Boolean).join(', '); return <li key={x.id}><span className="grow"><b>{x.kinds.map(name).join(', ')}</b><span className="soft"> in {states.length > 4 ? `${states.slice(0, 3).join(', ')} and ${states.length - 3} more states` : states.join(', ')}{extra ? `, ${extra}` : ''}</span>
+      <small>{!fresh.length ? 'Already on the list above, so it runs once.' : [fresh.length > 1 && many(fresh.length, 'search', 'searches'), fresh.length < p.length && `${p.length - fresh.length} already on the list`, sheets.length > 0 ? `Adds only what is new to ${sheets.length > 3 ? `${sheets.length} sheets you have` : sheets.map((s) => s.name).join(', ')}` : '', fresh.length > sheets.length && have !== null ? `${fresh.length - sheets.length === 1 ? 'Makes a new sheet' : `Makes up to ${num(fresh.length - sheets.length)} new sheets`}` : ''].filter(Boolean).join('. ') + '.'}</small></span><Icon small icon={X} label={`Remove ${x.kinds.map(name).join(', ')} in ${states.join(', ')}`} onClick={() => L.remove(x.id)} /></li> })}</ol>
+    <div className="row wrap between"><span className="soft">{n > most ? `One list holds up to ${num(most)} searches. Take some off, or start them in two rounds.` : n > 4 ? 'Up to 4 run at once and the rest wait their turn. You can close the app while it works.' : 'They run at the same time. You can close the app while it works.'}</span><Button kind="main" size="big" icon={Radar} busy={busy} disabled={!n || n > most} onClick={start}>{n === 1 ? 'Start this search' : `Start all ${num(n)}`}</Button></div>
+    {clear && <Confirm title="Clear the list?" text="Everything on it is taken off. Nothing has been searched yet." yes="Clear it" onClose={() => setClear(false)} onYes={() => { L.clear(); setClear(false) }} />}</div>
+}
+
+const about = (m: number) => (m < 60 ? `about ${many(m, 'minute', 'minutes')}` : `about ${many(Math.round(m / 30) / 2, 'hour', 'hours')}`)
+/** How a started list is doing, search by search. */
+export function ListProgress({ l }: { l: any }) {
+  const [all, setAll] = useState(false), [busy, act] = useAct(), going = !l.done_at, over = l.n - l.left, running = l.left - l.waiting, rank = (x: any) => (x.over ? 2 : x.state === 'Waiting' ? 1 : 0), items: any[] = going ? [...l.items].sort((a, b) => rank(a) - rank(b)) : l.items, show = all ? items : items.slice(0, 6), [shut, setShut] = useState(() => localStorage.getItem(personalKey('omira.listshut')) === l.id)
+  if (shut && !going) return null
+  return <Card title={going ? l.title : `${l.title}, finished ${ago(l.done_at)}`} acts={<span className="row wrap">{going && l.waiting > 0 && can('finder', 3) && <Button size="small" icon={Square} busy={busy} onClick={() => act(async () => { await api('POST', `/api/finder/list/${l.id}/stop`); stale('/api/finder') }, 'The waiting ones were stopped')}>{`Stop the ${num(l.waiting)} waiting`}</Button>}{over > 0 && can('sheets', 2) && <Button size="small" icon={ArrowRight} onClick={() => go(`/data/updates/${l.id}`)}>Report</Button>}{!going && <Icon small icon={X} label="Close this" onClick={() => { localStorage.setItem(personalKey('omira.listshut'), l.id); setShut(true) }} />}</span>}>
+    <div className="bar" role="progressbar" aria-label="Searches done" aria-valuemin={0} aria-valuemax={l.n} aria-valuenow={over}><i style={{ transform: `scaleX(${l.n ? over / l.n : 0})` }} /></div>
+    <dl className="list-sums"><div><dt>Done</dt><dd>{num(over)} of {num(l.n)}</dd></div>{going && <><div><dt>Running</dt><dd>{num(running)}</dd></div><div><dt>Waiting</dt><dd>{num(l.waiting)}</dd></div></>}<div><dt>Businesses found</dt><dd>{num(l.found)}</dd></div><div><dt>New in your sheets</dt><dd>{num(l.added)}</dd></div><div><dt>Already had</dt><dd>{num(l.same)}</dd></div></dl>
+    {going && l.minutes && <p className="soft">{`It should take ${about(l.minutes)} more, going by how long your last searches took.`}</p>}
+    <ul className="list lined-go">{show.map((x) => { const p = x.site_total ? Math.round((x.site_done / x.site_total) * 100) : 0; return <li key={x.id}>{x.over ? x.error ? <CircleAlert size={17} style={{ color: 'var(--warn)' }} /> : <Tick size={17} style={{ color: 'var(--good)' }} /> : x.state === 'Waiting' ? <Clock size={17} className="faint" /> : <LoaderCircle size={17} className="spin" />}<span className="grow"><A to={`/data/finder/${x.id}`} className="link">{x.title}</A><small>{x.over ? x.error ?? (x.sheet_id ? <>{x.added ? `${num(x.added)} new in ` : 'Nothing new for '}{x.sheet ? <A to={`/data/${x.sheet_id}`}>{x.sheet}</A> : 'a sheet that was deleted'}{x.same ? `, ${num(x.same)} already there` : ''}</> : x.found ? 'Nothing sure enough to add, so no sheet was made' : 'Nothing was found') : x.state === 'Waiting' ? (x.found ? 'Waiting for its deeper dive' : 'Waiting its turn') : x.state === 'Searching' ? 'Looking through every source' : `${x.state}, ${p}%`}</small></span>{x.found > 0 && !x.over && <Tag>{`${num(x.found)} found`}</Tag>}</li> })}</ul>
+    {items.length > 6 && <button type="button" className="link" aria-expanded={all} onClick={() => setAll(!all)}><ChevronDown size={15} style={{ display: 'inline', verticalAlign: '-3px', transform: all ? 'rotate(180deg)' : undefined }} /> {all ? 'Show fewer' : `Show all ${num(items.length)}`}</button>}</Card>
+}
+export const AddIcon = ListPlus

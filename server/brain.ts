@@ -15,7 +15,8 @@ import { instant } from './instant.ts'
 import { dossier, HELP, lookup, TOOLS, type Seen } from './lookups.ts'
 import { attached, libraryRoutes, markUsed } from './library.ts'
 import { fromLibrary, learn, mindState, mindTables, plain, word } from './mind.ts'
-import { DateTime, local, today } from './time.ts'
+import { DateTime, local, today, userZone } from './time.ts'
+import { bothTimes } from '../shared/zones.ts'
 import { dashboard } from './tools.ts'
 import { byKey, MODULES, REF_TABLES, RESOURCES, ROLES, type ModuleKey } from '../shared/schema.ts'
 
@@ -161,7 +162,7 @@ function follow(seen: Seen, ctx: Ctx): string[] { const n = new Set(seen.calls.m
 
 // ---------- speaking first ----------
 /** The start of the day: what changed, what needs doing, in the order it matters. Facts are counted, then put into words. */
-export function dayFacts(a0: Actor) { const a = brainActor(a0), d: any = dashboard(a), ins = insightsFor(a, 6); return { attention: d.attention as any[], insights: ins, tasks: d.tasks.rows.slice(0, 5).map((t: any) => t.title), meetings: (d.meetings ?? []).filter((m: any) => local(m.starts_at).toISODate() === today()).map((m: any) => `${m.title} at ${local(m.starts_at).toFormat('h:mm a')}`), sales: d.sales ? { y: d.sales.yesterday, t: d.sales.today } : null } }
+export function dayFacts(a0: Actor) { const a = brainActor(a0), d: any = dashboard(a), ins = insightsFor(a, 6); return { attention: d.attention as any[], insights: ins, tasks: d.tasks.rows.slice(0, 5).map((t: any) => t.title), meetings: (d.meetings ?? []).filter((m: any) => local(m.starts_at).toISODate() === today()).map((m: any) => `${m.title} at ${bothTimes(m.starts_at, userZone(a0.userId), m.tz)}`), sales: d.sales ? { y: d.sales.yesterday, t: d.sales.today } : null } }
 async function briefing(a: Actor, on: Steps) {
   const f = dayFacts(a), facts = [`Needs attention: ${f.attention.map((x) => `${x.n ?? ''} ${x.text}`.trim()).join('; ') || 'nothing'}`, f.insights.length && `Noticed across the business:\n${f.insights.map((i) => `- ${i.title}: ${i.facts.join('; ')}. ${i.advice}`).join('\n')}`, f.tasks.length && `Their tasks: ${f.tasks.join('; ')}`, f.meetings.length && `Meetings today: ${f.meetings.join('; ')}`, f.sales && `Calls yesterday: ${f.sales.y.dials} dials, ${f.sales.y.bookings} bookings`].filter(Boolean).join('\n')
   const text = await agent({ system: SYSTEM, tools: TOOLS, rounds: 0, max: 420, messages: [{ role: 'user', content: `Write my briefing for today in at most five short dashes. Start with the one thing that matters most. Connect points that belong together. Skip anything that is fine.\n\n<context>\nNow: ${local().toFormat('cccc, MMMM d, h:mm a')}. Asking: ${a.name}, ${ROLES[a.role]}.\n</context>\n<facts>\n${facts}\n</facts>` }], call: async () => '', onText: (t) => on.text?.(t), onReset: () => on.reset?.(), signal: on.signal }); return { text, unsure: unsupported(text, facts) }

@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { api, clock, stale, useAct, useGet, useUser, when, zone } from './lib.ts'
 import { Button, Card, Load, Pick, Text } from './ui.tsx'
+import { bothWhen } from './zones.tsx'
+import { zoneName } from '../../shared/zones.ts'
 
 export function Readiness({id}:{id:string}){
   const [bucket,pick]=useState(''), [page,setPage]=useState(0)
@@ -23,7 +25,7 @@ export function Coverage(){
     <div className="row between">{!d.data.rows.length && <small>No overdue callbacks to hand off.</small>}
       <Button size="small" busy={d.busy} onClick={d.reload}>Refresh callbacks</Button></div>
     <ul className="list">{d.data.rows.map((f:any)=><li key={f.id} className="wrap">
-      <span className="grow"><b>{f.business_name}</b> · {f.owner || 'Unassigned'} · {when(f.due_at)}
+      <span className="grow"><b>{f.business_name}</b> · {f.owner || 'Unassigned'} · {bothWhen(f.due_at, f.tz)}
         <small data-sensitive>{[f.reason,f.notes,f.recent].filter(Boolean).join(' · ')}</small></span>
       <Pick small label="New caller" any="Choose caller" value={to[f.id]||''} onChange={v=>setTo({...to,[f.id]:v})}
         options={d.data.people.filter((u:any)=>u.id!==f.owner_id).map((u:any)=>[u.id,u.name])}/>
@@ -35,11 +37,11 @@ export function Coverage(){
 export function Times({at,lead,closer,pick}:{at:string;lead?:string|null;closer?:string;pick:(at:string)=>void}){
   const d=useGet('/api/booking-check?'+new URLSearchParams({at,lead:lead||'',closer:closer||''}))
   return <Load of={d}>{x=>{
-    const format=(v:string,tz:string)=>new Date(v).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:tz,timeZoneName:'short'})
-    return <div className="stack"><b>Prospect · {format(at,x.tz)}{x.assumed?' (Eastern assumed)':''}</b>
-      <span>You · {format(at,zone())}</span>{x.weekend && <strong>Weekend in the prospect’s time zone</strong>}
+    const format=(v:string,tz:string)=>new Date(v).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:tz})
+    return <div className="stack"><div className="times-two"><div><span>For them, {zoneName(x.tz)}{x.assumed?' (assumed, no state on file)':''}</span><b>{format(at,x.tz)}</b></div>
+      <div><span>For you, {zoneName(zone())}</span><b>{format(at,zone())}</b></div></div>{x.weekend && <strong>Weekend in the prospect’s time zone</strong>}
       {closer && <><b role="status">{x.conflict?'Closer already booked. Pick another time.':'No conflicting meeting in Omira'}</b>
-        {!!x.slots.length && <><small>Next open half hours · prospect time</small><div className="chips">{x.slots.map((s:string)=>
+        {!!x.slots.length && <><small>Next open half hours, in their time ({zoneName(x.tz)})</small><div className="chips">{x.slots.map((s:string)=>
           <button className="chip" key={s} onClick={()=>pick(s)}>{format(s,x.tz)}</button>)}</div></>}</>}
     </div>
   }}</Load>

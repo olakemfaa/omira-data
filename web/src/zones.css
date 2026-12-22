@@ -1,0 +1,37 @@
+/* Time zones: the clock in the top bar, the list to choose from, and the bar on data sheets. */
+.my-clock { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 52px; padding: 0 16px; border-radius: var(--r2); background: var(--surface); box-shadow: var(--shadow); white-space: nowrap; font-size: 14.5px; font-variant-numeric: tabular-nums }
+.my-clock svg { flex: none; color: var(--faint) } .my-clock span { color: var(--soft) } .my-clock:hover { box-shadow: inset 0 0 0 1px var(--line-strong) }
+:root[data-theme='dark'] .my-clock { background: #0c0c0d; box-shadow: 0 0 0 1px #1e1e21 }
+@media (max-width: 1600px) { .my-clock svg { display: none } .my-clock { padding: 0 14px; gap: 6px } }
+@media (max-width: 1560px) and (min-width: 901px) { .top .install-top { width: 52px; padding: 0; justify-content: center; flex: none } .top .install-top span { display: none } .top .install-top svg { flex: none } }
+/* The top bar gives way step by step so nothing runs past the edge: the zone's name goes first, then the words on the wider buttons. */
+@media (max-width: 1400px) { .my-clock span { display: none } .my-clock { padding: 0 12px } }
+@media (max-width: 1300px) and (min-width: 901px) { .top .hide-s > .btn.small { width: 52px; padding: 0; gap: 0; font-size: 0; justify-content: center } }
+@media (max-width: 1160px) and (min-width: 901px) { .top .btn.small.main { width: 52px; padding: 0; gap: 0; font-size: 0; justify-content: center } }
+@media (max-width: 900px) { .top > :has(> .my-clock) { display: none !important } }
+.sheets-table td:first-child { min-width: 190px }
+
+.zone-head { padding: 8px 10px 10px; color: var(--soft); font-size: 13.5px } .zone-head b { display: block; color: var(--ink); font-size: 15px }
+.zone-list { display: grid; min-width: min(300px, calc(100vw - 40px)) }
+.zone-list button { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 10px; border-radius: 9px; text-align: left; font-size: 14.5px; font-variant-numeric: tabular-nums } .zone-list button:hover:not(:disabled) { background: var(--hover) }
+.zone-list button[aria-selected='true'] { background: var(--picked); font-weight: 600 } .zone-list small { display: block; color: var(--soft); font-size: 12.5px; font-weight: 400 } .zone-list i { width: 16px; flex: none } .zone-list svg { flex: none; color: var(--brand-text) }
+.card > .zone-list { min-width: 0; margin: 0 -10px } .zone-big { font-size: 15px; color: var(--soft); margin-bottom: 12px } .zone-big b { font: 700 30px/1.1 var(--head); color: var(--ink); margin-right: 6px; font-variant-numeric: tabular-nums }
+
+.zone-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 16px; background: var(--sunk); text-align: left } .zone-row b { display: block; font-size: 14.5px } .zone-row small { color: var(--soft); font-size: 12.5px } .zone-row svg { color: var(--faint) }
+.more-sheet .zone-row { margin-top: 8px } .more-sheet > span:has(> .zone-row) { display: block !important }
+
+.zone-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r3); overflow: clip; margin-bottom: 14px }
+.stack > .zone-bar { margin-bottom: 0 }
+.zb { display: grid; gap: 3px; align-content: start; padding: 14px 18px 13px; background: var(--surface); text-align: left; min-width: 0 } button.zb:hover { background: var(--hover) } button.zb[aria-pressed='true'] { background: var(--picked); box-shadow: inset 0 0 0 2px var(--brand-text) }
+.zb-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px } .zb-top b { font-size: 14.5px; font-weight: 600 } .zb-time { font: 700 26px/1.15 var(--head); font-variant-numeric: tabular-nums } .zb small { color: var(--soft); font-size: 13px } .zb .link { font-size: 13px }
+.zb-me { background: var(--sunk) }
+:root[data-theme='dark'] .zone-bar { background: #1c1c1f; border-color: #1c1c1f } :root[data-theme='dark'] .zb { background: #0c0c0d } :root[data-theme='dark'] .zb-me { background: #141416 } :root[data-theme='dark'] button.zb[aria-pressed='true'] { background: var(--picked) }
+
+.when2 { display: inline-block } .when2 > span { white-space: nowrap } .when2 small { display: block; color: var(--soft); white-space: nowrap }
+.now-there { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 14px; border-radius: var(--r2); background: var(--sunk); font-variant-numeric: tabular-nums } .now-there > svg { color: var(--faint); flex: none } .now-there small { display: block; color: var(--soft); font-size: 13px }
+.times-two { display: grid; gap: 2px; padding: 12px 14px; border-radius: var(--r2); background: var(--sunk) } .times-two div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap } .times-two span { color: var(--soft) }
+
+@media (max-width: 900px) {
+  .zone-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 16px } .zone-bar > :last-child:nth-child(odd) { grid-column: 1 / -1 }
+  .zb { padding: 11px 13px } .zb-time { font-size: 21px } .zb-top { flex-wrap: wrap; gap: 3px 8px } .zb-top b { font-size: 13.5px } .zb small, .zb .link { font-size: 12.5px }
+}

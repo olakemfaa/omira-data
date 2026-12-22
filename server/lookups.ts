@@ -5,13 +5,14 @@ import { all, count, json, one, uuid, run, now, setting } from './db.ts'
 import { level, type Actor } from './auth.ts'
 import { canField, getRow, list, related, shape } from './crud.ts'
 import type { Tool } from './engines.ts'
-import { zoneOf } from './geo.ts'
+import { rowZone } from './geo.ts'
+import { bothTimes } from '../shared/zones.ts'
 import { insightsFor } from './insights.ts'
 import { closest, findAnywhere, findRecord, recall } from './mind.ts'
 import { SETTER_DIALS } from '../shared/schema.ts'
 import { numbers, setterProgress, whenIs } from './sales.ts'
 import { business, stats } from './stats.ts'
-import { DateTime, local, period, today, zone, type Span } from './time.ts'
+import { DateTime, local, period, today, userZone, zone, type Span } from './time.ts'
 import { dashboard, shiftsOn } from './tools.ts'
 import { formStats } from './forms.ts'
 import { checkChange, plainMenu } from './workshop.ts'
@@ -91,7 +92,7 @@ function prepare(a: Actor, g: any, seen: Seen): string {
     const f = field(r, k); let v: any = String(raw ?? '').trim(); if (!f || !v || f.t === 'private' || f.calc || !canField(a, f, true)) continue; let text = v
     if (f.t === 'user' || f.t === 'ref') { const x = findRecord(a, f.t === 'user' ? 'users' : f.ref!, v); if (!x.hit) { ask.push(x.near.length ? `${f.label}: ${x.near.map((n) => n.name).join(' or ')}?` : f.t === 'user' ? `${f.label}: "${v}" has no account in the app.` : `${f.label}: "${v}" was not found.`); continue } v = x.hit.id; text = x.hit.name }
     else if (f.opts && f.t === 'select') { const o = f.opts.find((y) => y.toLowerCase() === v.toLowerCase()) ?? closest(v, f.opts, (y) => y, 0.7).hit; if (!o) { ask.push(`${f.label}: ${f.opts.join(', ')}?`); continue } v = text = o } else if (f.t === 'multi') { v = v.split(/\s*[|,]\s*/); text = v.join(', ') }
-    else if (f.t === 'datetime') { const lead = set.lead_id ? one('SELECT state FROM leads WHERE id=?', set.lead_id) : null, w = /^\d{4}-\d\d-\d\dT/.test(v) ? { at: new Date(v).toISOString(), ask: undefined } : whenIs(v.replace(/\btmrw?\b|\btmr\b/gi, 'tomorrow'), lead ? zoneOf(lead.state) : zone()); if (!w.at) { ask.push(w.ask ?? `${f.label}: which day and time?`); continue } if (w.ask) ask.push(w.ask); v = w.at; text = day(v) }
+    else if (f.t === 'datetime') { const lead = set.lead_id ? one('SELECT state, zip_code, town FROM leads WHERE id=?', set.lead_id) : null, mine = userZone(a.userId), w = /^\d{4}-\d\d-\d\dT/.test(v) ? { at: new Date(v).toISOString(), ask: undefined } : whenIs(v.replace(/\btmrw?\b|\btmr\b/gi, 'tomorrow'), lead ? rowZone(lead) : mine); if (!w.at) { ask.push(w.ask ?? `${f.label}: which day and time?`); continue } if (w.ask) ask.push(w.ask); v = w.at; text = bothTimes(v, mine, lead ? rowZone(lead) : null, true) }
     else if (f.t === 'date') { const d = toDate(v); if (!d) { ask.push(`${f.label}: which day?`); continue } v = d; text = DateTime.fromISO(d).toFormat('cccc, MMM d') } else if (['int', 'num', 'usd', 'ngn', 'percent', 'rating'].includes(f.t)) { const n = Number(v.replace(/[^\d.-]/g, '')); if (!Number.isFinite(n)) continue; v = n }
     set[f.k] = v; show.push({ label: f.label, value: text, ...(old ? { was: say(f, old) || 'Empty' } : {}) })
   }

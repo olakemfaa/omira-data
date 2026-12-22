@@ -12,7 +12,7 @@ export const KINDS: Record<Kind, string> = { added: 'New business', filled: 'Det
 /** The fields the report counts, with their names. */
 export const FIELDS: Record<string, string> = { phone: 'Phone', email: 'Email', dm_name: 'DM name', dm_title: 'DM title', website: 'Website', facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', address: 'Address', zip_code: 'ZIP code', town: 'Town', email_others: 'Other emails', dm_others: 'Other names', phone_others: 'Other phones' }
 
-export function newRun(by: string | null, title: string, scope: string) { const id = uuid(); insert('update_runs', { id, title, scope, created_by: by, created_at: now() }); return id }
+export function newRun(by: string | null, title: string, scope: string, kind: 'update' | 'list' = 'update') { const id = uuid(); insert('update_runs', { id, title, scope, kind, created_by: by, created_at: now() }); return id }
 export function dropRun(id: string) { if (!one('SELECT 1 x FROM finds WHERE run_id=?', id)) run('DELETE FROM update_runs WHERE id=?', id) }
 
 /** Writes down one change an update made. Empty values are left out. */
@@ -42,7 +42,17 @@ export function closeRun(runId?: string | null) {
   try { notify(r.created_by, { title: `${r.title} finished`, body: `${bits.length ? bits.join(', ') : 'Nothing new'} in ${s.n} ${Number(s.n) === 1 ? 'sheet' : 'sheets'}${failed ? `; ${failed} did not finish` : ''}. Open the report to see all of it.`, link: `/data/updates/${runId}`, kind: 'sales' }) } catch (e) { log('warn', 'update report notice', { error: String(e).slice(0, 200) }) }
 }
 
-const sheetsOf = (runId: string) => all(`SELECT f.id, f.sheet_id, f.state, f.merged, f.site_done, f.site_total, s.name, s.state us, s.industry FROM finds f LEFT JOIN sheets s ON s.id=f.sheet_id WHERE f.run_id=? ORDER BY s.state, s.name`, runId).map((x) => { const m = json<any>(x.merged, null); return { id: x.sheet_id, name: x.name ?? 'Deleted sheet', state: x.us, industry: x.industry, step: m ? (m.error ? 'Did not finish' : 'Done') : x.state, error: m?.error ?? null, ...(m && !m.error ? { added: m.added, filled: m.filled, phones: m.phones, closed: m.closed, missing: m.missing, found: m.found } : {}), progress: x.site_total ? Math.round((x.site_done / x.site_total) * 100) : null } })
+const sheetsOf = (runId: string) => all(`SELECT f.id, f.sheet_id, f.title, f.state, f.merged, f.site_done, f.site_total, s.name, s.state us, s.industry FROM finds f LEFT JOIN sheets s ON s.id=f.sheet_id WHERE f.run_id=? ORDER BY s.state, s.name`, runId).map((x) => { const m = json<any>(x.merged, null); return { id: x.sheet_id, name: x.name ?? (x.sheet_id ? 'Deleted sheet' : x.title), state: x.us, industry: x.industry, step: m ? (m.error ? 'Did not finish' : 'Done') : x.state, error: m?.error ?? null, ...(m && !m.error ? { added: m.added, filled: m.filled, phones: m.phones, closed: m.closed, missing: m.missing, found: m.found } : {}), progress: x.site_total ? Math.round((x.site_done / x.site_total) * 100) : null } })
+/** The lists somebody lined up in the lead scraper: how far each one is, and what every search on it did. */
+export function lists() {
+  const R = all("SELECT * FROM update_runs WHERE kind='list' AND (done_at IS NULL OR done_at>?) ORDER BY created_at DESC LIMIT 5", new Date(Date.now() - 2 * 864e5).toISOString()); if (!R.length) return []
+  const took = one("SELECT AVG(s) s, COUNT(*) n FROM (SELECT seconds+COALESCE(json_extract(deep,'$.seconds'),0) s FROM finds WHERE state='Done' AND seconds>0 ORDER BY finished_at DESC LIMIT 30)")!
+  return R.map((r) => {
+    const items = all('SELECT f.id, f.title, f.state, f.site_done, f.site_total, f.sheet_id, f.merged, s.name sheet, (SELECT COUNT(*) FROM found x WHERE x.find_id=f.id) found FROM finds f LEFT JOIN sheets s ON s.id=f.sheet_id AND s.deleted_at IS NULL WHERE f.run_id=? ORDER BY f.created_at, f.rowid', r.id).map(({ merged, ...x }) => { const m = json<any>(merged, null); return { ...x, over: !!m, error: m?.error ?? null, added: m?.added ?? null, same: m?.same ?? null, filled: m?.filled ?? null } })
+    const over = items.filter((x) => x.over), left = items.length - over.length, sum = (k: string) => over.reduce((n, x: any) => n + Number(x[k] ?? 0), 0)
+    return { id: r.id, title: r.title, at: r.created_at, done_at: r.done_at, n: items.length, done: over.filter((x) => !x.error).length, failed: over.filter((x) => x.error).length, waiting: items.filter((x) => !x.over && x.state === 'Waiting').length, left, added: sum('added'), same: sum('same'), found: items.reduce((n, x: any) => n + Number(x.found), 0), minutes: left && Number(took.n) >= 5 ? Math.max(1, Math.round((left * Number(took.s)) / 4 / 60)) : null, items }
+  })
+}
 const summary = (r: any) => { const s = one('SELECT COUNT(*) n, SUM(merged IS NOT NULL) done FROM finds WHERE run_id=?', r.id)!; return { id: r.id, title: r.title, scope: r.scope, at: r.created_at, done_at: r.done_at, sheets: Number(s.n), finished: Number(s.done ?? 0), totals: r.totals ? json<any>(r.totals, {}) : totals(r.id) } }
 
 export function updateRoutes(route: Route) {

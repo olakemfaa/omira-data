@@ -4,13 +4,29 @@ import { all, one, now, json, run, tx, update, uuid } from './db.ts'
 import { level, grantsFor, type Actor } from './auth.ts'
 import { leaders } from './setters.ts'
 import { notify } from './notify.ts'
-import { zoneOf } from './geo.ts'
+import { inZones, rowZone, zoneOf } from './geo.ts'
 import { DateTime } from './time.ts'
+import { zoneName, timeIn } from '../shared/zones.ts'
 import type { Route } from './http.ts'
 
-export function openNow(c:any, state:string, time=DateTime.now()) {
-  const local = time.setZone(zoneOf(state)), hour = local.toFormat('HH:mm')
+/** Once (Ola, December 22, 2026): meetings and callbacks still to come say the time zone their business really keeps, not the Eastern they started with. The moment itself does not change. */
+function rightZones() {
+  if (one("SELECT 1 x FROM settings WHERE key='right_zones_v1'")) return
+  tx(() => { let n = 0; for (const [t, live] of [['meetings', "status IN ('Scheduled','Confirmed')"], ['followups', "status='Open'"]]) for (const r of all(`SELECT f.id, f.timezone was, l.state, l.zip_code, l.town FROM ${t} f JOIN leads l ON l.id=f.lead_id WHERE f.${live} AND f.deleted_at IS NULL AND COALESCE(l.state,'')<>''`)) { const tz = zoneOf(r.state, r.zip_code, r.town); if (tz !== r.was) { update(t!, r.id, { timezone: tz }); n++ } }
+    run("INSERT OR REPLACE INTO settings (key, value) VALUES ('right_zones_v1', ?)", JSON.stringify({ at: now(), changed: n })) })
+}
+/** Whether a campaign may call a time zone right now. */
+export function openIn(c:any, tz:string, time=DateTime.now()) {
+  const local = time.setZone(tz), hour = local.toFormat('HH:mm')
   return local.weekday <= 5 && hour >= (c.from_hour || '09:00') && hour < (c.to_hour || '17:00')
+}
+export const openNow = (c:any, lead:any, time=DateTime.now()) => openIn(c, rowZone(lead), time)
+/** The next moment a campaign may call any of these time zones, for the message the caller sees. */
+export function opensNext(c:any, zones:string[], mine:string) {
+  const [h,m]=String(c.from_hour||'09:00').split(':').map(Number), next=zones.map(tz=>{ let d=DateTime.now().setZone(tz).set({hour:h,minute:m,second:0,millisecond:0}); while(d.weekday>5 || d.toMillis()<=Date.now()) d=d.plus({days:1}); return {tz,at:d} }).sort((a,b)=>a.at.toMillis()-b.at.toMillis())[0]
+  if(!next) return ''
+  const iso=next.at.toUTC().toISO()!, day=next.at.setZone(mine), today=DateTime.now().setZone(mine), word=day.hasSame(today,'day')?'today':day.hasSame(today.plus({days:1}),'day')?'tomorrow':`on ${day.toFormat('cccc')}`
+  return `Calling opens ${word} at ${timeIn(iso,mine)} ${zoneName(mine)}, your time${next.tz===mine?'':` (${timeIn(iso,next.tz)} ${zoneName(next.tz)} for them)`}.`
 }
 // Same-number rows remain on the sheet. Only the first active copy enters the ordinary queue.
 // Keep the correlated lookup on leads_phone. Unary + disqualifies the sheet
@@ -30,11 +46,12 @@ const setters = () => all("SELECT id,name,role,grants FROM users WHERE status='a
   .filter(u=>grantsFor(u).dialer>=3 && grantsFor(u).followups>=1).map(({id,name})=>({id,name}))
 const fail = (msg:string) => new AppError(409,'changed',msg)
 export function callWork(route:Route) {
+  rightZones()
   route('GET','/api/booking-check',{},(a,q)=>{
     if(level(a,'calls')<1 && level(a,'dialer')<3 && level(a,'meetings')<1) throw denied()
     const {at,closer,lead}=q.query
-    const state = lead && one('SELECT state FROM leads WHERE id=?',lead)?.state
-    const tz = zoneOf(state), d = DateTime.fromISO(at || '').setZone(tz)
+    const l = lead ? one('SELECT state, zip_code, town FROM leads WHERE id=?',lead) : null, state = l?.state
+    const tz = rowZone(l), d = DateTime.fromISO(at || '').setZone(tz)
     if(!d.isValid) throw fail('Choose a valid date.')
     if(closer && !one("SELECT 1 FROM users WHERE status='active' AND role IN ('owner','admin','sales_manager') AND id=?",closer)) throw denied()
     const slots:string[]=[]
@@ -50,8 +67,7 @@ export function callWork(route:Route) {
     const team=json<string[]>(c.setters,[])
     if(team.length && !team.includes(a.userId) && level(a,'campaigns')<3) throw denied()
     const clock=DateTime.now()
-    const states=all("SELECT DISTINCT COALESCE(state,'') state FROM leads WHERE sheet_id=?",c.sheet_id)
-      .filter(s=>openNow(c,s.state,clock)).map(s=>s.state)
+    const z=inZones('l',all('SELECT DISTINCT state FROM leads WHERE sheet_id=?',c.sheet_id).map(s=>s.state),tz=>openIn(c,tz,clock))
     const sql=`SELECT l.id,l.business_name, CASE
       WHEN l.do_not_call=1 OR ${blocked} THEN 'Do not call'
       WHEN COALESCE(l.phone_norm,'')='' THEN 'Missing number'
@@ -59,21 +75,21 @@ export function callWork(route:Route) {
       WHEN ${duplicate} THEN 'Repeats'
       WHEN NOT COALESCE((${eligible}),0) OR (? AND COALESCE(l.dm_name,'')='')
         OR NOT ((COALESCE(l.attempts,0)=0 AND l.next_call_at IS NULL) OR (l.attempts>0 AND COALESCE(l.next_call_at,'z')<=?)) THEN 'Resting or excluded'
-      WHEN COALESCE(l.state,'') NOT IN (${states.map(()=>'?').join(',')}) THEN 'Outside hours'
+      WHEN NOT ${z?.sql??'0'} THEN 'Outside hours'
       ELSE 'Callable' END AS bucket FROM leads l WHERE l.deleted_at IS NULL AND l.sheet_id=?`
-    const params=[c.max_attempts||4,c.dm_only?1:0,clock.toUTC().toISO(),...states,c.sheet_id]
+    const params=[c.max_attempts||4,c.dm_only?1:0,clock.toUTC().toISO(),...(z?.p??[]),c.sheet_id]
     const page=Math.max(0,Number.parseInt(q.query.page||'0')||0)
     return {counts:Object.fromEntries(all('SELECT bucket,COUNT(*) n FROM ('+sql+') GROUP BY bucket',...params).map(r=>[r.bucket,r.n])),
       rows:q.query.bucket?all('SELECT id,business_name FROM ('+sql+') WHERE bucket=? ORDER BY id LIMIT 25 OFFSET ?',...params,q.query.bucket,page*25):[]}
   })
   route('GET','/api/coverage',{},a=>{
     if(!canCover(a)) return {rows:[]}
-    const rows=all(`SELECT f.id,f.owner_id,f.due_at,f.reason,f.notes,u.name owner,l.business_name,
+    const rows=all(`SELECT f.id,f.owner_id,f.due_at,f.reason,f.notes,f.timezone,u.name owner,l.business_name,l.state,l.zip_code,l.town,
       (SELECT notes FROM calls WHERE lead_id=l.id AND deleted_at IS NULL AND notes<>'' ORDER BY started_at DESC LIMIT 1) recent
       FROM followups f JOIN leads l ON l.id=f.lead_id LEFT JOIN users u ON u.id=f.owner_id
       WHERE f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=? AND l.deleted_at IS NULL AND COALESCE(l.do_not_call,0)=0 AND COALESCE(l.phone_norm,'')<>'' AND NOT ${blocked}
       ORDER BY f.due_at LIMIT 100`,now())
-    return {rows,people:setters()}
+    return {rows:rows.map(r=>({...r,tz:rowZone(r)})),people:setters()}
   })
   route('POST','/api/coverage/:id',{about:'Handed off overdue callback',body:z.object({owner:z.string().nullable(),to:z.string()})},(a,q)=>tx(()=>{
     if(!canCover(a) || !setters().some(u=>u.id===q.body.to)) throw denied()

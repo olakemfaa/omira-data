@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import maxmind, { type Reader } from 'maxmind'
 import { config, log } from './config.ts'
 import { NG_STATES } from '../shared/schema.ts'
+import { isSplit, knownState, zoneAt, zonesIn } from '../shared/zones.ts'
 const need = createRequire(import.meta.url), zips = need('zipcodes'), mods = join(config.root, 'node_modules/@ip-location-db')
 export type Spot = { lat: number; lon: number }
 let cities: Map<string, Spot & { pop: number }> | null = null
@@ -39,8 +40,28 @@ export function locate(r: { zip?: any; city?: any; state?: any; country?: any },
   if (city) { const st = state.length === 2 ? state.toUpperCase() : (zips.states?.abbr?.[state.toUpperCase()] ?? ''); const c = (st && cityMap().get(`US|${st}|${city}`)) || (!country || /united states|usa?$/i.test(country) ? cityMap().get(`US|${city}`) : null); if (c) return spread(c, seed, 0.02) }
   return null
 }
-const TZ: [string, string][] = [['America/New_York', 'CT DE DC FL GA IN KY ME MD MA MI NH NJ NY NC OH PA RI SC VT VA WV'], ['America/Chicago', 'AL AR IL IA KS LA MN MS MO NE ND OK SD TN TX WI'], ['America/Denver', 'CO ID MT NM UT WY'], ['America/Phoenix', 'AZ'], ['America/Los_Angeles', 'CA NV OR WA'], ['America/Anchorage', 'AK'], ['Pacific/Honolulu', 'HI']]
-export const zoneOf = (state: any) => TZ.find(([, s]) => s.split(' ').includes(String(state ?? '').trim().toUpperCase()))?.[0] ?? 'America/New_York'
+// ---------- the time a business keeps ----------
+const byName = new Map<string, string>(Object.entries(zips.states?.abbr ?? {}).map(([k, v]) => [String(v).toUpperCase(), k]))
+const codeOf = (state: any) => { const s = String(state ?? '').trim().toUpperCase().replace(/\./g, ''); return knownState(s) ? s : byName.get(s) ?? s }
+const placeKey = (s: any) => String(s ?? '').toLowerCase().replace(/^\s*st\.? /, 'saint ').replace(/^\s*ft\.? /, 'fort ').replace(/^\s*mt\.? /, 'mount ').replace(/[^a-z]/g, '')
+let townZones: Map<string, string> | null = null
+/** In a split state, the time most of a town's ZIP codes keep. Used when a business has no ZIP code of its own. */
+function townZone(st: string, town: any) {
+  if (!townZones) { const n = new Map<string, Map<string, number>>(); for (const c of Object.values(zips.codes as Record<string, any>)) if (isSplit(c.state)) { const k = `${c.state}|${placeKey(c.city)}`, z = zoneAt(c.state, c.zip), m = n.get(k) ?? new Map(); m.set(z, (m.get(z) ?? 0) + 1); n.set(k, m) } townZones = new Map([...n].map(([k, m]) => [k, [...m].sort((a, b) => b[1] - a[1])[0]![0]])) }
+  return townZones.get(`${st}|${placeKey(town)}`)
+}
+/** The time zone of a business: its state, and in the states that keep two times its ZIP code or, without one, its town. */
+export function zoneOf(state: any, zip?: any, town?: any): string { const st = codeOf(state); if (!isSplit(st)) return zoneAt(st); return /^\d{5}/.test(String(zip ?? '').trim()) ? zoneAt(st, zip) : (town && townZone(st, town)) || zoneAt(st) }
+/** The same for a row with the lead's columns. A time zone written on the row itself (a meeting, a callback) counts first. */
+export const rowZone = (r: any): string => r?.timezone || zoneOf(r?.state, r?.zip_code, r?.town)
+/** Lets a query ask for the time zone of a row. */
+export const zoneSql = (d: { function: (name: string, o: any, f: any) => void }) => d.function('tz_of', { deterministic: true }, (state: any, zip: any, town: any) => zoneOf(state, zip, town))
+/** The part of a query that keeps the businesses whose time zone passes. Only states with two times look at every row. */
+export function inZones(alias: string, states: any[], ok: (tz: string) => boolean): { sql: string; p: string[] } | null {
+  const full: string[] = [], part: string[] = [], zs = new Set<string>(); for (const s of new Set(states.map((x) => String(x ?? '')))) { const st = codeOf(s), Z = knownState(st) ? zonesIn(st) : [zoneAt(st)], good = Z.filter(ok); if (good.length === Z.length) full.push(s); else if (good.length) { part.push(s); for (const z of good) zs.add(z) } }
+  const q = (n: number) => Array.from({ length: n }, () => '?').join(','), col = `COALESCE(${alias}.state,'')`, bits = [full.length ? `${col} IN (${q(full.length)})` : '', part.length ? `(${col} IN (${q(part.length)}) AND tz_of(${alias}.state,${alias}.zip_code,${alias}.town) IN (${q(zs.size)}))` : ''].filter(Boolean)
+  return bits.length ? { sql: `(${bits.join(' OR ')})`, p: [...full, ...part, ...(part.length ? zs : [])] } : null
+}
 
 let city4: Reader<any> | null = null, city6: Reader<any> | null = null, asn: Reader<any> | null = null
 export async function openGeo() { const get = async (f: string) => { try { return existsSync(join(mods, f)) ? await maxmind.open<any>(join(mods, f)) : null } catch (e) { log('warn', 'location list could not be opened', { file: f, error: (e as Error).message }); return null } }; city4 = await get('dbip-city-mmdb/dbip-city-ipv4.mmdb'); city6 = await get('dbip-city-mmdb/dbip-city-ipv6.mmdb'); asn = await get('asn-mmdb/asn.mmdb') }

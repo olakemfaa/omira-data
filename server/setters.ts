@@ -10,6 +10,8 @@ import { keepHistory, save, scope } from './crud.ts'
 import type { Route } from './http.ts'
 import { notify } from './notify.ts'
 import { DateTime, local, period, today } from './time.ts'
+import { rowZone } from './geo.ts'
+import { bothTimes, E, timeIn, zoneName } from '../shared/zones.ts'
 import { inIcl } from './workspace-db.ts'
 
 // ---------- who is who ----------
@@ -18,10 +20,9 @@ export const leaders = (): string[] => all("SELECT DISTINCT u.id FROM users u JO
 /** The people who must hear about every meeting and every late callback: the setter leaders and whoever runs sales in full (the admins). */
 const bosses = () => [...new Set([...leaders(), ...peopleWith('meetings', 4)])]
 export const payRules = () => { const leaderId = setting<string | null>('commission_leader_id', null); return { setter: Number(setting('commission_setter', 15000)), leader: Number(setting('commission_leader', 5000)), leaderId: leaderId && one("SELECT 1 x FROM users WHERE id=? AND status='active'", leaderId) ? leaderId : leaders()[0] ?? null } }
-const at = (iso: string) => local(iso).toFormat('h:mm a')
 const endOf = (m: any) => Date.parse(m.starts_at) + (Number(m.minutes) || 30) * 60_000
-/** A meeting's time for a notification: ours first, then theirs when it differs. */
-const meetTime = (m: any) => { const ours = at(m.starts_at), tz = m.timezone || 'America/New_York', theirs = DateTime.fromISO(m.starts_at, { zone: 'utc' }).setZone(tz).toFormat('h:mm a'); return theirs === ours ? ours : `${ours} our time (${theirs} their time)` }
+/** A meeting's time for a notification: first in the time zone of the person who gets it, then in the prospect's. */
+const meetTime = (m: any, mine: string) => bothTimes(m.starts_at, mine, m.timezone || E)
 
 // ---------- commissions ----------
 /** A meeting was marked held: the setter who booked it and the setter leader each earn their commission, once. */
@@ -43,22 +44,22 @@ export function remindSales() {
   const t = Date.now(), iso = (ms: number) => new Date(ms).toISOString(), L = local(), d = today(), B = bosses()
   // Meetings: the evening before, the morning of, an hour before, 15 minutes before and when it starts. Everyone on it and the leaders and admins.
   for (const m of all("SELECT * FROM meetings WHERE status IN ('Scheduled','Confirmed') AND deleted_at IS NULL AND starts_at>? AND starts_at<?", iso(t - 15 * 60_000), iso(t + 2 * 864e5))) {
-    const s = Date.parse(m.starts_at), who = [m.setter_id, m.closer_id, ...B], day = local(m.starts_at).toISODate(), link = `/r/meetings/${m.id}`, body = `${m.title}${m.contact_name ? ` with ${m.contact_name}` : ''}, ${meetTime(m)}`
+    const s = Date.parse(m.starts_at), who = [m.setter_id, m.closer_id, ...B], day = local(m.starts_at).toISODate(), link = `/r/meetings/${m.id}`, body = (tz: string) => `${m.title}${m.contact_name ? ` with ${m.contact_name}` : ''}, ${meetTime(m, tz)}`
     if (day === L.plus({ days: 1 }).toISODate() && L.hour >= 18) notify(who, { title: 'Meeting tomorrow', body, link, kind: 'sales', once: `meet:${m.id}:eve`, must: true })
-    if (day === d && L.hour >= 7) notify(who, { title: `Meeting today at ${at(m.starts_at)}`, body, link, kind: 'sales', once: `meet:${m.id}:day`, must: true })
+    if (day === d && L.hour >= 7) notify(who, { title: (tz) => `Meeting today at ${timeIn(m.starts_at, tz)}`, body, link, kind: 'sales', once: `meet:${m.id}:day`, must: true })
     if (s - t <= 60 * 60_000 && s - t > 20 * 60_000) notify(who, { title: 'Meeting in 1 hour', body, link, kind: 'sales', once: `meet:${m.id}:60`, must: true })
     if (s - t <= 15 * 60_000 && s - t > 2 * 60_000) notify(who, { title: 'Meeting in 15 minutes', body, link, kind: 'sales', once: `meet:${m.id}:15`, must: true })
     if (s - t <= 2 * 60_000) notify(who, { title: 'Meeting starting now', body, link, kind: 'sales', once: `meet:${m.id}:now`, must: true })
   }
   // After it ends: ask whether it was held, then again every 3 hours for two days, until somebody answers.
-  for (const m of all("SELECT * FROM meetings WHERE status IN ('Scheduled','Confirmed') AND deleted_at IS NULL AND starts_at<? AND starts_at>?", iso(t), iso(t - 3 * 864e5))) { const e = endOf(m); if (e > t) continue; const slot = Math.floor((t - e) / (3 * 36e5)); if (slot > 16) continue; notify([m.setter_id, m.closer_id, ...B], { title: 'Was this meeting held?', body: `${m.title}, ${at(m.starts_at)}. Press Held or Not held so the numbers and commissions are right.`, link: `/r/meetings/${m.id}`, kind: 'sales', once: `meet:${m.id}:after:${slot}`, must: true }) }
+  for (const m of all("SELECT * FROM meetings WHERE status IN ('Scheduled','Confirmed') AND deleted_at IS NULL AND starts_at<? AND starts_at>?", iso(t), iso(t - 3 * 864e5))) { const e = endOf(m); if (e > t) continue; const slot = Math.floor((t - e) / (3 * 36e5)); if (slot > 16) continue; notify([m.setter_id, m.closer_id, ...B], { title: 'Was this meeting held?', body: (tz) => `${m.title}, ${timeIn(m.starts_at, tz)} ${zoneName(tz)}. Press Held or Not held so the numbers and commissions are right.`, link: `/r/meetings/${m.id}`, kind: 'sales', once: `meet:${m.id}:after:${slot}`, must: true }) }
   // Callbacks: 15 minutes before, when due, then every 30 minutes while late. 30 minutes late the leaders hear, 2 hours late the admins too.
-  for (const f of all("SELECT f.*, l.business_name FROM followups f LEFT JOIN leads l ON l.id=f.lead_id WHERE f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=?", iso(t + 15 * 60_000))) {
-    const due = Date.parse(f.due_at), late = t - due, name = f.business_name || 'A lead', body = `${name}: ${f.reason ?? 'call back'}`, link = '/sales/dialer', owner = one("SELECT 1 x FROM users WHERE id=? AND status='active'", f.owner_id ?? '-') ? f.owner_id : null
+  for (const f of all("SELECT f.*, l.business_name, l.state, l.zip_code, l.town FROM followups f LEFT JOIN leads l ON l.id=f.lead_id WHERE f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=?", iso(t + 15 * 60_000))) {
+    const due = Date.parse(f.due_at), late = t - due, name = f.business_name || 'A lead', body = `${name}: ${f.reason ?? 'call back'}`, their = rowZone(f), link = '/sales/dialer', owner = one("SELECT 1 x FROM users WHERE id=? AND status='active'", f.owner_id ?? '-') ? f.owner_id : null
     if (late > 14 * 864e5) continue
-    if (late < 0) notify(owner, { title: `Callback at ${at(f.due_at)}`, body, link, kind: 'sales', once: `follow:${f.id}:soon`, must: true })
-    else if (late < 30 * 60_000) notify(owner, { title: 'Callback due now', body, link, kind: 'sales', once: `follow:${f.id}:due`, must: true })
-    else { const slot = Math.floor(late / (30 * 60_000)); notify(owner, { title: 'Callback is late', body: `${body}. Due ${at(f.due_at)}.`, link, kind: 'sales', once: `follow:${f.id}:late:${slot}`, must: true }); notify(owner ? leaders() : B, { title: 'A callback is late', body: `${body}. ${owner ? `${one('SELECT name FROM users WHERE id=?', owner)?.name ?? 'Someone'} has not called yet.` : 'Nobody is assigned to it.'}`, link: `/r/followups/${f.id}`, kind: 'sales', once: `follow:${f.id}:lead`, must: true }); if (late >= 2 * 36e5) notify(peopleWith('followups', 4), { title: 'A callback is 2 hours late', body, link: `/r/followups/${f.id}`, kind: 'sales', once: `follow:${f.id}:boss`, must: true }) }
+    if (late < 0) notify(owner, { title: (tz) => `Callback at ${timeIn(f.due_at, tz)}`, body: (tz) => `${body}. ${bothTimes(f.due_at, tz, their)}.`, link, kind: 'sales', once: `follow:${f.id}:soon`, must: true })
+    else if (late < 30 * 60_000) notify(owner, { title: 'Callback due now', body: `${body}. It is ${timeIn(t, their)} ${zoneName(their)} for them.`, link, kind: 'sales', once: `follow:${f.id}:due`, must: true })
+    else { const slot = Math.floor(late / (30 * 60_000)); notify(owner, { title: 'Callback is late', body: (tz) => `${body}. Due ${bothTimes(f.due_at, tz, their)}.`, link, kind: 'sales', once: `follow:${f.id}:late:${slot}`, must: true }); notify(owner ? leaders() : B, { title: 'A callback is late', body: `${body}. ${owner ? `${one('SELECT name FROM users WHERE id=?', owner)?.name ?? 'Someone'} has not called yet.` : 'Nobody is assigned to it.'}`, link: `/r/followups/${f.id}`, kind: 'sales', once: `follow:${f.id}:lead`, must: true }); if (late >= 2 * 36e5) notify(peopleWith('followups', 4), { title: 'A callback is 2 hours late', body, link: `/r/followups/${f.id}`, kind: 'sales', once: `follow:${f.id}:boss`, must: true }) }
   }
 }
 
@@ -66,14 +67,14 @@ export function remindSales() {
 function alerts(a: Actor) {
   const t = Date.now(), iso = (ms: number) => new Date(ms).toISOString(), out: any = { callbacks: [], late: 0, team: [], meetings: [], unsure: [] }
   if (level(a, 'followups') >= 1) {
-    out.callbacks = all("SELECT f.id, f.lead_id, f.due_at, f.reason, l.business_name, CASE WHEN l.do_not_call=1 THEN NULL ELSE l.phone END phone FROM followups f LEFT JOIN leads l ON l.id=f.lead_id WHERE f.owner_id=? AND f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=? ORDER BY f.due_at LIMIT 20", a.userId, iso(t + 15 * 60_000))
+    out.callbacks = all("SELECT f.id, f.lead_id, f.due_at, f.reason, f.timezone, l.state, l.zip_code, l.town, l.business_name, CASE WHEN l.do_not_call=1 THEN NULL ELSE l.phone END phone FROM followups f LEFT JOIN leads l ON l.id=f.lead_id WHERE f.owner_id=? AND f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=? ORDER BY f.due_at LIMIT 20", a.userId, iso(t + 15 * 60_000)).map((c) => ({ ...c, tz: rowZone(c) }))
     out.late = count("SELECT COUNT(*) n FROM followups WHERE owner_id=? AND status='Open' AND deleted_at IS NULL AND due_at<?", a.userId, iso(t))
     if (level(a, 'followups') >= 2 || leaders().includes(a.userId)) out.team = all("SELECT f.owner_id id, COALESCE(u.name,'Nobody') name, COUNT(*) n, MIN(f.due_at) oldest FROM followups f LEFT JOIN users u ON u.id=f.owner_id WHERE f.status='Open' AND f.deleted_at IS NULL AND f.due_at<? AND f.due_at>? AND COALESCE(f.owner_id,'')<>? GROUP BY f.owner_id ORDER BY n DESC", iso(t - 30 * 60_000), iso(t - 14 * 864e5), a.userId)
   }
   if (level(a, 'meetings') >= 1) {
     const s = level(a, 'meetings') >= 2 || leaders().includes(a.userId) ? { sql: '1=1', p: [] as any[] } : scope(a, byKey.meetings!)
-    out.meetings = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.status, t.timezone, t.link, t.setter_id FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at>? AND t.starts_at<? ORDER BY t.starts_at`, ...s.p, iso(t - 3 * 36e5), period('today').to).filter((m) => endOf(m) > t).map((m) => ({ ...m, theirs: meetTime(m) }))
-    out.unsure = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.setter_id FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at<? AND t.starts_at>? ORDER BY t.starts_at`, ...s.p, iso(t), iso(t - 30 * 864e5)).filter((m) => endOf(m) <= t)
+    out.meetings = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.status, t.timezone, t.link, t.setter_id FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at>? AND t.starts_at<? ORDER BY t.starts_at`, ...s.p, iso(t - 3 * 36e5), period('today').to).filter((m) => endOf(m) > t).map((m) => ({ ...m, tz: m.timezone || E }))
+    out.unsure = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.setter_id, t.timezone tz FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at<? AND t.starts_at>? ORDER BY t.starts_at`, ...s.p, iso(t), iso(t - 30 * 864e5)).filter((m) => endOf(m) <= t)
   }
   return out
 }
