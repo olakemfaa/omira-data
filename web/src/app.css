@@ -829,6 +829,9 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0 } fieldset.plain
   .client-report, .guide { max-width: none; padding: 0 } .client-report .cols { display: block } .sheet-paper { box-shadow: none; padding: 0; border-radius: 0 } .guide-lay { display: block } .guide .card { box-shadow: none; background: #fff; padding: 0 0 14px; border: 0; animation: none } .guide-words blockquote { background: #f4f5f7; break-inside: avoid } .guide-words h3 { break-after: avoid }
 }
 
+/* A label only a screen reader gets must stay inside the bar that scrolls, or the whole page can be pushed sideways. */
+.seg, .list-tools { position: relative }
+@media (max-width: 560px) { .list-tools:has(> .seg) { flex-wrap: wrap } .list-tools:has(> .seg) > .look { flex: 1 0 100% } }
 /* Approved VAs and the grouped list of skills. */
 .skill-pick { display: grid; gap: 14px } .skill-pick > .look { max-width: 340px; width: 100% } .skill-group { display: grid; gap: 6px } .skill-group > small { font-weight: 600; color: var(--soft) }
 .va-fold { display: grid; gap: 10px; margin-bottom: 14px } .va-fold .va-filters { margin-bottom: 0 }
