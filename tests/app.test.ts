@@ -132,6 +132,18 @@ test('tasks, reports, chat, reminders, map, search and the brain\'s limits', asy
   for (const me of [boss, setter, va, manager]) ok(await req(me, 'GET', '/api/dashboard')); const D = ok(await req(va, 'GET', '/api/dashboard')); assert.ok(D.me && !D.business && !D.sales); const { brainActor } = await import('../server/brain.ts'); const a = auth.asActor(one('SELECT * FROM users WHERE id=?', manager.id)); assert.equal(brainActor({ ...a, brainOff: ['leads'] }).grants.leads, 0); assert.equal(a.grants.leads, 4); const set = ok(await req(boss, 'GET', '/api/settings')); assert.ok(set.health.database > 0)
 })
 test('backups open again with everything inside', () => { const b = createBackup(), to = join(dir, 'restored'), r = restoreBackup(b.file, to); assert.equal(r.users, one('SELECT COUNT(*) n FROM users')!.n); assert.equal(r.leads, one('SELECT COUNT(*) n FROM leads')!.n); assert.throws(() => restoreBackup(b.file, to), /already holds data/) })
+test('the daily backup runs once, at the quiet hour, in the business time zone', () => { saveSetting('timezone', 'America/New_York')
+  const at = (iso: string) => time.local(iso) // UTC instant → New York wall time; June so EST/EDT is stable
+  const morn = at('2026-06-15T12:00:00Z') // 08:00 in New York, past the 1am quiet hour
+  // after the quiet hour with nothing yet today → due
+  assert.equal(backup.backupDue(morn, null, 1), true)
+  // already backed up earlier the same New York day → not due again
+  assert.equal(backup.backupDue(morn, '2026-06-15T06:00:00Z', 1), false) // 02:00 NY, same day
+  // last backup was the day before → due
+  assert.equal(backup.backupDue(morn, '2026-06-14T12:00:00Z', 1), true)
+  // before the quiet hour → not yet, even with no backup today
+  assert.equal(backup.backupDue(at('2026-06-15T04:00:00Z'), null, 1), false) // 00:00 NY, before 1am
+})
 
 test('app workshop: fields, choices, names and color change at once, can be undone, and locked files stay locked', async () => {
   assert.equal((await req(setter, 'POST', '/api/app/change', { do: 'color', value: '#aa0000' })).s, 403); assert.equal((await req(setter, 'GET', '/api/app/workshop')).s, 403)

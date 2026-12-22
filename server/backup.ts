@@ -7,6 +7,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { AppError, config, log, unseal } from './config.ts'
 import { all, database, now, saveSetting, setting, uuid } from './db.ts'
 import { fileKey, known, pushBackup, r2On } from './r2.ts'
+import type { DateTime } from 'luxon'
+import { local } from './time.ts'
 const MAGIC = Buffer.from('OMIRA1\n')
 const keyOf = (salt: Buffer, pass?: string) => scryptSync(pass || process.env.BACKUP_PASSPHRASE || 'local:' + readFileSync(join(config.home, 'secret.key'), 'utf8').trim(), salt, 32, { N: 32768, r: 8, p: 1, maxmem: 80 * 1024 * 1024 })
 const files = (d: string): string[] => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)])) : [])
@@ -26,7 +28,10 @@ export function restoreBackup(file: string, target = config.storage, o: { pass?:
   const d = new DatabaseSync(db), ok = (d.prepare('PRAGMA integrity_check').get() as any).integrity_check === 'ok', n = (t: string) => (d.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as any).n as number, r = ok ? { users: n('users'), clients: n('clients'), leads: n('leads'), files: v.files, aside } : null; d.close(); if (!r) throw new AppError(422, 'backup', 'The restored database failed its check.'); return r
 }
 export const listBackups = (dir = config.backupsDir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.omirabackup')).map((f) => ({ name: f, size: statSync(join(dir, f)).size, at: statSync(join(dir, f)).mtime.toISOString() })).sort((a, b) => b.at.localeCompare(a.at)) : [])
-export function backupIfDue() { if (!config.backupHours) return; const last = listBackups()[0]; if (last && Date.now() - Date.parse(last.at) < config.backupHours * 36e5) return; const r = createBackup(); log('info', 'backup made', { size: r.size, files: r.files }); if (r2On()) void pushBackup(r.file).catch((e) => log('warn', 'r2: backup upload will be tried again later', { error: String((e as Error).message ?? e) })); copyAway() }
+/** Due when we have reached the quiet hour in the business day and no backup has yet been made on that day. now is in the business zone; lastAt is the newest backup's time (UTC ISO), or null. */
+export const backupDue = (now: DateTime, lastAt: string | null, atHour = config.backupAtHour) => now.hour >= atHour && (!lastAt || local(lastAt).toISODate() !== now.toISODate())
+// One backup a day, at the quiet hour (BACKUP_AT_HOUR, default 1am US Eastern, which is early morning in Nigeria where the staff work), when nobody is using the platform. Checked every 30 minutes, so it runs at the first check at or after that hour; if the server was down then, it still catches up later the same day. BACKUP_EVERY_HOURS=0 turns daily backups off.
+export function backupIfDue() { if (!config.backupHours) return; if (!backupDue(local(), listBackups()[0]?.at ?? null)) return; const r = createBackup(); log('info', 'backup made', { size: r.size, files: r.files }); if (r2On()) void pushBackup(r.file).catch((e) => log('warn', 'r2: backup upload will be tried again later', { error: String((e as Error).message ?? e) })); copyAway() }
 /** A second, locked copy in a folder that a cloud service keeps in step, such as OneDrive. It opens with the main admin's passphrase on any computer. */
 export type Away = { on: boolean; folder: string; pass: string; keep: number; at?: string; size?: number }
 export function copyAway() { const w = setting<Away | null>('backup_away', null); if (!w?.on) return null; if (!existsSync(w.folder)) throw new AppError(422, 'folder', 'The folder for the second copy is not there any more.'); const dir = join(w.folder, 'OMIRA DATA backups'), r = createBackup(dir, unseal(w.pass)); for (const b of listBackups(dir).slice(w.keep)) rmSync(join(dir, b.name), { force: true }); saveSetting('backup_away', { ...w, at: r.at, size: r.size }); return r }
