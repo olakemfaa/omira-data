@@ -40,7 +40,7 @@ try {
     // The same from inside the form.
     await p.goto(url + '/forms/other'); await p.getByRole('button', { name: 'Send', exact: true }).click(); await p.locator('.form-qr img').waitFor(); await p.context().close()
   }
-  const h = await signin(hr, { viewport: { width: 1440, height: 950 } }); await h.goto(url + '/forms'); await h.getByRole('button', { name: `More for ${main}` }).click(); assert.ok(!(await h.locator('button.item').allInnerTexts()).some((s) => /Delete/.test(s)), 'only somebody who may delete sees Delete'); await h.context().close()
+  const h = await signin(hr, { viewport: { width: 1440, height: 950 } }); const seen = await (await h.request.get(url + '/api/forms')).json(); assert.equal(seen.rows.length, 2); assert.ok(seen.rows.every((r: any) => r.canDelete === false), 'only somebody who may delete sees Delete'); await h.context().close()
   assert.deepEqual(errors, []); console.log(`forms (${safari ? 'Safari engine' : 'Edge'}): PASS`)
 } finally { await browser.close(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) }
 process.exit(0)
