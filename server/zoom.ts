@@ -5,8 +5,9 @@ import { callProfile } from './workspace-calls.ts'
 import { z } from 'zod'
 import { AppError, config, log, same, seal, unseal } from './config.ts'
 import { insert, json, now, one, run, saveSetting, setting, update } from './db.ts'
-import { sha } from './auth.ts'
-import { phoneNorm } from './crud.ts'
+import { asActor, sha } from './auth.ts'
+import { phoneNorm, save } from './crud.ts'
+import { byKey } from '../shared/schema.ts'
 import { readVtt } from './engines.ts'
 import { store } from './files.ts'
 import type { Route } from './http.ts'
@@ -39,9 +40,14 @@ async function savePhoneRecording(r: any, tok?: string) { const c = callFor({ ca
 async function meeting(m: any, tok?: string) {
   return workspace.run(callProfile('meeting:'+m.uuid,undefined,undefined,null,String(m.id)),()=>saveMeeting(m,tok))
 }
+/** Saved the way a person would, so the commission is counted and the next step is asked for. */
+function heldOnZoom(m: any, uid: string | null) {
+  const u = [uid, m.closer_id].map((id) => id && one("SELECT * FROM users WHERE id=? AND status='active'", id)).find(Boolean) ?? one("SELECT * FROM users WHERE role='owner' ORDER BY created_at LIMIT 1"); if (!u) return
+  const a = asActor(u); save({ ...a, grants: { ...a.grants, meetings: 4 } }, byKey.meetings!, { status: 'Held' }, m.id)
+}
 async function saveMeeting(m: any, tok?: string) {
   const files: any[] = (m.recording_files ?? []).filter((f: any) => f.status !== 'processing'), audio = files.find((f) => f.file_type === 'M4A') ?? files.find((f) => f.file_type === 'MP4'), vtt = files.find((f) => f.file_type === 'TRANSCRIPT'); if (!audio && !vtt) return; const key = `meeting:${m.uuid}`, uid = person(m.host_email, m.host_id); let c = one('SELECT * FROM calls WHERE provider_id=?', key)
-  if (!c) { const at = new Date(m.start_time).toISOString(), booked = one("SELECT * FROM meetings WHERE deleted_at IS NULL AND (link LIKE ? OR (ABS(JULIANDAY(starts_at)-JULIANDAY(?))*1440<45 AND mode='Zoom' AND (closer_id=? OR setter_id=?))) ORDER BY ABS(JULIANDAY(starts_at)-JULIANDAY(?)) LIMIT 1", `%/j/${m.id}%`, at, uid, uid, at); c = newCall({ title: booked?.title ?? m.topic ?? 'Zoom meeting', lead_id: booked?.lead_id ?? null, meeting_id: booked?.id ?? null, user_id: uid, direction: 'Meeting', started_at: at, seconds: (m.duration ?? 0) * 60 || null, provider: 'zoom', provider_id: key }); if (booked && ['Scheduled', 'Confirmed'].includes(booked.status)) update('meetings', booked.id, { status: 'Held', updated_at: now() }) }
+  if (!c) { const at = new Date(m.start_time).toISOString(), booked = one("SELECT * FROM meetings WHERE deleted_at IS NULL AND (link LIKE ? OR (ABS(JULIANDAY(starts_at)-JULIANDAY(?))*1440<45 AND mode='Zoom' AND (closer_id=? OR setter_id=?))) ORDER BY ABS(JULIANDAY(starts_at)-JULIANDAY(?)) LIMIT 1", `%/j/${m.id}%`, at, uid, uid, at); c = newCall({ title: booked?.title ?? m.topic ?? 'Zoom meeting', lead_id: booked?.lead_id ?? null, meeting_id: booked?.id ?? null, user_id: uid, direction: 'Meeting', started_at: at, seconds: (m.duration ?? 0) * 60 || null, provider: 'zoom', provider_id: key }); if (booked && ['Scheduled', 'Confirmed'].includes(booked.status)) heldOnZoom(booked, uid) }
   let fresh = false; if (audio && !c.file_id) { const s = store({ name: audio.file_type === 'MP4' ? 'zoom-meeting.mp4' : 'zoom-meeting.m4a', data: await download(audio.download_url, tok) }, { resource: 'calls', recordId: c.id }); update('calls', c.id, { file_id: s.id }); fresh = true } if (vtt && !c.segments) { const segs = readVtt((await download(vtt.download_url, tok)).toString('utf8')); if (segs.length) { update('calls', c.id, { segments: segs, transcript: null, transcript_source: 'zoom' }); fresh = true } } if (fresh) { update('calls', c.id, { ai_state: 'waiting', updated_at: now() }); enqueue('call', c.id) }
 }
 handle('zoom', async (j) => {

@@ -5,7 +5,8 @@ import { peopleWith, type Actor } from './auth.ts'
 import { save } from './crud.ts'
 import { admins, notify } from './notify.ts'
 import { DateTime, dayOf, zone } from './time.ts'
-import { byKey } from '../shared/schema.ts'
+import { byKey } from '../shared/schema.ts'
+import { standIn } from './clientcare.ts'
 
 /** The team works from Nigeria, so every time they see is Nigeria time. */
 export const NG = 'Africa/Lagos'
@@ -25,7 +26,7 @@ export type Plan = { start: string; end: string; client?: string }
 /** The shift somebody should be working around a moment: from their own working hours, or else from their client assignments. */
 export function planned(staffId: string | null, at = now()): Plan | null {
   if (!staffId) return null; const s = one('SELECT * FROM staff WHERE id=?', staffId), t = DateTime.fromISO(at, { zone: 'utc' }); if (!s) return null
-  const rows = s.work_start ? [{ days: s.work_days, from: s.work_start, to: s.work_end, tz: s.work_zone || NG, client: undefined, a: null, b: null }] : all("SELECT p.*, c.name client FROM placements p JOIN clients c ON c.id=p.client_id WHERE p.staff_id=? AND p.status IN ('Active','Trial') AND p.deleted_at IS NULL", staffId).filter((p) => p.shift_start).map((p) => ({ days: p.days, from: p.shift_start, to: p.shift_end, tz: p.timezone || zone(), client: p.client, a: p.start_date, b: p.end_date })), hit: Plan[] = []
+  const rows = s.work_start ? [{ days: s.work_days, from: s.work_start, to: s.work_end, tz: s.work_zone || NG, client: undefined, a: null, b: null }] : all("SELECT p.*, c.name client FROM placements p JOIN clients c ON c.id=p.client_id WHERE p.staff_id=? AND p.status IN ('Active','Trial') AND p.deleted_at IS NULL", staffId).filter((p) => p.shift_start && json<string[]>(p.days, []).length).map((p) => ({ days: p.days, from: p.shift_start, to: p.shift_end, tz: p.timezone || zone(), client: p.client, a: p.start_date, b: p.end_date })), hit: Plan[] = []
   for (const r of rows) for (const back of [-1, 0, 1]) {
     const d = t.setZone(r.tz).startOf('day').plus({ days: back }), days = json<string[]>(r.days, []), day = d.toISODate()!; if ((days.length && !days.includes(d.toFormat('ccc'))) || (r.a && r.a > day) || (r.b && r.b < day)) continue
     const on = (v: string) => d.set({ hour: Number(v.slice(0, 2)), minute: Number(v.slice(3, 5)) || 0 }), start = on(r.from); let end = r.to ? on(r.to) : start.plus({ hours: 8 }); if (end <= start) end = end.plus({ days: 1 })
@@ -61,7 +62,7 @@ export function noShows() {
   for (const s of all("SELECT s.id, s.name, s.user_id FROM staff s WHERE s.deleted_at IS NULL AND COALESCE(s.status,'') NOT IN ('Former','On leave') AND (COALESCE(s.work_start,'')<>'' OR EXISTS (SELECT 1 FROM placements p WHERE p.staff_id=s.id AND p.status IN ('Active','Trial') AND p.deleted_at IS NULL))")) {
     const p = planned(s.id); if (!p) continue; const late = (Date.now() - Date.parse(p.start)) / 60_000; if (late < Math.max(15, grace()) || late > 60) continue
     if (one('SELECT 1 x FROM clock WHERE staff_id=? AND (started_at>=? OR ended_at IS NULL)', s.id, new Date(Date.parse(p.start) - 3 * 36e5).toISOString())) continue
-    notify([s.user_id, ...watchers(), ...peopleWith('worklog', 3)], { title: 'Not clocked in yet', body: `${s.name} was due to start${p.client ? ` for ${p.client}` : ''} at ${ngTime(p.start)} Nigeria time.`, link: '/team/clock', kind: 'people', once: `noshow:${s.id}:${p.start}` })
+    notify([s.user_id, ...watchers(), ...peopleWith('worklog', 3)], { title: 'Not clocked in yet', body: `${s.name} was due to start${p.client ? ` for ${p.client}` : ''} at ${ngTime(p.start)} Nigeria time.${standIn(s.id, p.client)}`, link: '/team/clock', kind: 'people', once: `noshow:${s.id}:${p.start}` })
   }
 }
 /** A shift left open for 16 hours ends when it was planned to. Nobody knows when the work stopped, so no hours are counted until HR sets the time. */

@@ -80,7 +80,7 @@ CREATE INDEX IF NOT EXISTS update_changes_run ON update_changes(run_id, kind);
 `
 /** Columns that came after the first version. */
 const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT', 'run_id TEXT', 'auto INTEGER'], update_runs: ['kind TEXT'], users: ['zone_seen TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER', 'site TEXT', 'nk TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'], calls: ['deliverables TEXT', 'got_booking INTEGER', 'got_callback INTEGER'], mail_sent: ['email TEXT'] }
-const EXTRA: Record<string, string[]> = { interviews: ['file_id TEXT', 'segments TEXT', 'transcript TEXT', 'heard TEXT', 'ai_state TEXT', 'ai_note TEXT', 'ai TEXT', 'scored_at TEXT', 'scored_by TEXT'], proposals: ['lat REAL', 'lon REAL', 'pinned INTEGER'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER', 'guess TEXT'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT', 'pay_period TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
+const EXTRA: Record<string, string[]> = { interviews: ['file_id TEXT', 'segments TEXT', 'transcript TEXT', 'heard TEXT', 'ai_state TEXT', 'ai_note TEXT', 'ai TEXT', 'scored_at TEXT', 'scored_by TEXT'], proposals: ['lat REAL', 'lon REAL', 'pinned INTEGER'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER', 'guess TEXT'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], followups: ['last_call TEXT', 'step INTEGER'], meetings: ['next_meeting_id TEXT'], tasks: ['meeting_id TEXT', 'about TEXT'], client_reports: ['lines TEXT', 'edited INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT', 'pay_period TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
   if (db) return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : db
   const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;'); zoneSql(d)
@@ -110,7 +110,7 @@ export function database() {
       CREATE INDEX IF NOT EXISTS commissions_month ON commissions(month, user_id)`)
     // Which entry in the payment tracker paid each commission.
     if (!d.prepare('PRAGMA table_info(commissions)').all().some((c: any) => c.name === 'payment_id')) d.exec('ALTER TABLE commissions ADD COLUMN payment_id TEXT')
-    salesGrants(d); statsGrants(d); boardGrants(d); payGrants(d)
+    salesGrants(d); statsGrants(d); boardGrants(d); payGrants(d); guideGrants(d)
     // Work lists for the background mailbox check and scoring. Without these, every round read the whole database and froze the site (2026-12-19).
     // Each WHERE must stay word for word the same as the query in mailcheck.ts, or SQLite will not use the index.
     d.exec(`CREATE INDEX IF NOT EXISTS found_mail_todo ON found(find_id, k) WHERE mail_todo=1;
@@ -181,6 +181,12 @@ function payGrants(d: DatabaseSync) {
   for (const u of d.prepare("SELECT id, grants FROM users WHERE grants LIKE '%payroll%'").all() as any[]) { let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { continue } delete g.payroll; delete g['view:payroll']; d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id) }
   d.exec("INSERT INTO settings (key, value) VALUES ('grants_pay_v1','true')")
 }
+/** Once, when the first-day guide arrived (December 22, 2026): whoever works in the setter hub can read it from the start. */
+function guideGrants(d: DatabaseSync) {
+  if (d.prepare("SELECT 1 x FROM settings WHERE key='grants_guide_v1'").get()) return
+  for (const u of d.prepare("SELECT id, grants FROM users WHERE role NOT IN ('owner','admin')").all() as any[]) { let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { continue } if (g.guide !== undefined || !((g.setterhub ?? 0) >= 1 || (g.dialer ?? 0) >= 2)) continue; g.guide = 1; d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id) }
+  d.exec("INSERT INTO settings (key, value) VALUES ('grants_guide_v1','true')")
+}
 /** Adds a column for every field that has none yet. Nothing is ever removed. */
 export function addColumns() { const d = db ?? (database(), db!); let added = 0; for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) { d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); added++ } } if (added) { prepareWorkspace(d); icl?.close(); icl = null; cache.clear(); cachedFor = null } }
 export function closeDb() { forgetFound(); icl?.close(); icl = null; db?.close(); db = null; cache.clear(); cachedFor = null }

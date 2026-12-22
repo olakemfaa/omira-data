@@ -35,6 +35,15 @@ export const duplicate = `EXISTS (SELECT 1 FROM leads z WHERE z.phone_norm=l.pho
 export const reserved = `EXISTS (SELECT 1 FROM leads p JOIN followups f ON f.lead_id=p.id WHERE p.phone_norm=l.phone_norm AND p.deleted_at IS NULL AND f.status='Open' AND f.deleted_at IS NULL)`
 export const occupied = `EXISTS (SELECT 1 FROM leads p JOIN lead_leases k ON k.lead_id=p.id WHERE p.phone_norm=l.phone_norm AND k.until>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
 export const blocked = `EXISTS (SELECT 1 FROM leads z WHERE COALESCE(l.phone_norm,'')<>'' AND z.phone_norm=l.phone_norm AND z.do_not_call=1)`
+/** Every data sheet a campaign calls. The first one is the main one. */
+export const sheetsOf = (c:any):string[] => [...new Set([c?.sheet_id,...json<string[]>(c?.sheets,[])].filter(Boolean) as string[])]
+export const marks = (l:unknown[]) => l.map(()=>'?').join(',')
+/** What another sheet already taught us about this number: a client or a deal, a clear no, a wrong number, all tries used, or somebody who was just called. */
+export const known = (max:number) => `EXISTS (SELECT 1 FROM leads z WHERE z.phone_norm=l.phone_norm AND +z.id<>l.id AND z.deleted_at IS NULL AND (z.stage IN ('Won','Lost','Meeting booked','Proposal sent','Negotiation')
+  OR ((COALESCE(z.last_called_at,''),z.id)>(COALESCE(l.last_called_at,''),l.id) AND (z.flag='Wrong number' OR z.last_outcome='Not interested' OR COALESCE(z.attempts,0)>=${Math.max(1,Math.round(Number(max)||4))} OR (COALESCE(z.attempts,0)>0 AND z.last_called_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days'))))))`
+/** The same number on other sheets, for the caller and the lead page. */
+export const alsoOn = (l:any) => l?.phone_norm ? all(`SELECT z.id,z.business_name name,z.stage,z.last_outcome,z.last_called_at,COALESCE(z.attempts,0) attempts,z.flag,COALESCE(z.do_not_call,0) do_not_call,s.name sheet
+  FROM leads z LEFT JOIN sheets s ON s.id=z.sheet_id WHERE z.phone_norm=? AND z.id<>? AND z.deleted_at IS NULL ORDER BY z.last_called_at DESC LIMIT 6`,l.phone_norm,l.id) : []
 export const eligible = `l.stage NOT IN ('Won','Lost','Meeting booked','Proposal sent','Negotiation') AND COALESCE(l.attempts,0)<?`
 export function available(closer:string, at:string, minutes=30, omit='') {
   return !one(`SELECT 1 FROM meetings WHERE closer_id=? AND deleted_at IS NULL AND id<>?
@@ -67,20 +76,25 @@ export function callWork(route:Route) {
     const team=json<string[]>(c.setters,[])
     if(team.length && !team.includes(a.userId) && level(a,'campaigns')<3) throw denied()
     const clock=DateTime.now()
-    const z=inZones('l',all('SELECT DISTINCT state FROM leads WHERE sheet_id=?',c.sheet_id).map(s=>s.state),tz=>openIn(c,tz,clock))
+    const S=sheetsOf(c), z=inZones('l',all(`SELECT DISTINCT state FROM leads WHERE sheet_id IN (${marks(S)})`,...S).map(s=>s.state),tz=>openIn(c,tz,clock))
     const sql=`SELECT l.id,l.business_name, CASE
       WHEN l.do_not_call=1 OR ${blocked} THEN 'Do not call'
       WHEN COALESCE(l.phone_norm,'')='' THEN 'Missing number'
       WHEN ${occupied} OR ${reserved} THEN 'Assigned'
       WHEN ${duplicate} THEN 'Repeats'
+      WHEN ${known(c.max_attempts||4)} THEN 'Known from another sheet'
       WHEN NOT COALESCE((${eligible}),0) OR (? AND COALESCE(l.dm_name,'')='')
         OR NOT ((COALESCE(l.attempts,0)=0 AND l.next_call_at IS NULL) OR (l.attempts>0 AND COALESCE(l.next_call_at,'z')<=?)) THEN 'Resting or excluded'
       WHEN NOT ${z?.sql??'0'} THEN 'Outside hours'
-      ELSE 'Callable' END AS bucket FROM leads l WHERE l.deleted_at IS NULL AND l.sheet_id=?`
-    const params=[c.max_attempts||4,c.dm_only?1:0,clock.toUTC().toISO(),...(z?.p??[]),c.sheet_id]
+      ELSE 'Callable' END AS bucket FROM leads l WHERE l.deleted_at IS NULL AND l.sheet_id IN (${marks(S)})`
+    const params=[c.max_attempts||4,c.dm_only?1:0,clock.toUTC().toISO(),...(z?.p??[]),...S]
     const page=Math.max(0,Number.parseInt(q.query.page||'0')||0)
     return {counts:Object.fromEntries(all('SELECT bucket,COUNT(*) n FROM ('+sql+') GROUP BY bucket',...params).map(r=>[r.bucket,r.n])),
       rows:q.query.bucket?all('SELECT id,business_name FROM ('+sql+') WHERE bucket=? ORDER BY id LIMIT 25 OFFSET ?',...params,q.query.bucket,page*25):[]}
+  })
+  route('GET','/api/leads/:id/also',{},(a,q)=>{
+    if(level(a,'leads')<1 && level(a,'sheets')<1 && level(a,'dialer')<1) throw denied()
+    return {rows:alsoOn(one('SELECT id,phone_norm FROM leads WHERE id=?',q.params.id))}
   })
   route('GET','/api/coverage',{},a=>{
     if(!canCover(a)) return {rows:[]}

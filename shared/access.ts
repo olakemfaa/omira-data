@@ -13,7 +13,7 @@ const READ_OWN = ['commissions', 'assistants', 'quality', 'checkins', 'staff_pay
 /** Private or about money. They are only ever opened one by one. */
 export const PRIVATE = ['staff', 'staff_payments', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'connections', 'settings', 'team']
 /** Nothing on these pages can be changed, so there is no "can edit". */
-const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2, setterreports: 2 }
+const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2, setterreports: 2, winning: 2 }
 /** Tools that are used rather than edited: hidden, or theirs to use. */
 const TOOL: Record<string, number> = { chat: 3, brain: 1, dialer: 3 }
 
@@ -30,7 +30,8 @@ export function choiceOf(r: PageRow, g: Grants): Choice {
   const n = Math.max(...r.keys.map((k) => at(g, k))), k = r.key
   if (!n) return 'hidden'
   if (k in LOOK) return 'see'
-  if (k === 'chat' || k === 'brain') return 'edit'
+  if (k === 'chat' || k === 'brain') return 'edit'
+  if (k === 'guide' && n < 3) return 'see'
   if (n >= 3) return 'edit'
   return n === 1 && r.keys.length === 1 && k !== 'teamclock' && k !== 'staff' && !READ_OWN.includes(k) && g['view:' + k] !== 1 ? 'edit' : 'see'
 }
@@ -50,7 +51,7 @@ export function setChoice(r: PageRow, c: Choice, g: Grants, was: Grants, all = f
     let level = 0, view = 0
     if (c === 'see') {
       if (k in LOOK) level = own ? 1 : LOOK[k]!
-      else if (k === 'teamclock' || k === 'staff') level = 1
+      else if (k === 'teamclock' || k === 'staff' || k === 'guide') level = 1
       else { level = own ? 1 : 2; view = own ? 1 : 0 }
     }
     if (c === 'edit') level = k in TOOL ? TOOL[k]! : own && !reads ? 1 : 3

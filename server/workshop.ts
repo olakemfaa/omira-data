@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { AppError, config, notFound, redact } from './config.ts'
 import { addColumns, all, count, database, insert, json, now, one, run, saveSetting, update, uuid } from './db.ts'
 import { checkPassword, type Actor } from './auth.ts'
-import { createBackup } from './backup.ts'
+import { makeBackup } from './backup.ts'
 import { coderState, runCoder } from './coder.ts'
 import { agent, strongAi, type Tool } from './engines.ts'
 import { limit, type Route } from './http.ts'
@@ -174,7 +174,7 @@ export function putLive(f: any) {
   if (!review) throw new AppError(409, 'changed', 'This proposal was prepared by an older version. Ask for the change again so it can be checked.')
   const conflict = installConflict(review, config.root, dir, src, files.map(x => x.path))
   if (conflict) throw new AppError(409, 'changed', conflict + ' No files were replaced. Ask for the change again.')
-  createBackup(); const v = join(versionsDir, f.id), dist = existsSync(join(dir, 'web/dist/index.html')); rmSync(v, { recursive: true, force: true }); mkdirSync(join(v, 'files'), { recursive: true })
+  const v = join(versionsDir, f.id), dist = existsSync(join(dir, 'web/dist/index.html')); rmSync(v, { recursive: true, force: true }); mkdirSync(join(v, 'files'), { recursive: true })
   for (const x of files) if (!x.isNew) { mkdirSync(dirname(join(v, 'files', x.path)), { recursive: true }); cpSync(join(config.root, x.path), join(v, 'files', x.path)) } if (dist && existsSync(join(config.root, 'web/dist'))) cpSync(join(config.root, 'web/dist'), join(v, 'dist'), { recursive: true })
   writeFileSync(join(v, 'manifest.json'), JSON.stringify({ id: f.id, title: f.ask, at: now(), files: files.map((x) => ({ path: x.path, existed: !x.isNew })), dist }))
   for (const to of [config.root, src]) if (to) for (const x of files) { mkdirSync(dirname(join(to, x.path)), { recursive: true }); cpSync(join(dir, x.path), join(to, x.path)) }
@@ -205,7 +205,7 @@ export function workshopRoutes(route: Route) {
   route('POST', '/api/app/change/:id/undo', { admin: true, kind: 'admin', about: 'Undid or redid an app change' }, (_a, q) => { const c = one('SELECT * FROM app_changes WHERE id=?', q.params.id); if (!c) throw notFound('That change'); update('app_changes', c.id, { undone_at: c.undone_at ? null : now() }); loadChanges(); q.note({ target: c.title }) })
   route('POST', '/api/app/issue/:id/done', { ...O, about: 'Marked a problem as solved' }, (_a, q) => { const i = one('SELECT * FROM issues WHERE id=?', q.params.id); if (!i) throw notFound('That problem'); update('issues', i.id, { fixed_at: i.fixed_at ? null : now() }) })
   route('POST', '/api/app/fix', { ...O, about: 'Asked the Brain to change the app', body: z.object({ ask: z.string().trim().min(5).max(4000), issue: z.string().max(60).optional() }) }, (a, q) => { q.note({ target: q.body.ask.slice(0, 120), link: '/admin/workshop' }); const simple = q.body.issue ? null : plainMenu(q.body.ask); if (simple) return { done: makeChange(a, simple).title }; return { id: askForFix(a, q.body.ask, q.body.issue) } })
-  route('POST', '/api/app/fix/:id/live', { ...O, about: 'Put a code change live', body: Pw }, async (a, q) => { const f = fix(q.params.id!); q.note({ target: String(f.ask).slice(0, 120), detail: { files: json<any[]>(f.files, []).map((x) => x.path) } }); if (f.state !== 'ready') throw new AppError(409, 'state', 'That change is not ready to go live.'); await proven(a, q.body.password); if (fix(f.id).state !== 'ready') throw new AppError(409, 'changed', 'That proposal is no longer ready.'); putLive(f); update('fixes', f.id, { state: 'live', live_at: now() }); if (f.issue_id) update('issues', f.issue_id, { fixed_at: now() }); return { restarting: restart() } })
+  route('POST', '/api/app/fix/:id/live', { ...O, about: 'Put a code change live', body: Pw }, async (a, q) => { const f = fix(q.params.id!); q.note({ target: String(f.ask).slice(0, 120), detail: { files: json<any[]>(f.files, []).map((x) => x.path) } }); if (f.state !== 'ready') throw new AppError(409, 'state', 'That change is not ready to go live.'); await proven(a, q.body.password); await makeBackup(); if (fix(f.id).state !== 'ready') throw new AppError(409, 'changed', 'That proposal is no longer ready.'); putLive(f); update('fixes', f.id, { state: 'live', live_at: now() }); if (f.issue_id) update('issues', f.issue_id, { fixed_at: now() }); return { restarting: restart() } })
   route('POST', '/api/app/fix/:id/undo', { ...O, about: 'Took back a code change', body: Pw }, async (a, q) => { const f = fix(q.params.id!), last = one("SELECT id FROM fixes WHERE state='live' ORDER BY live_at DESC LIMIT 1"), v = join(versionsDir, f.id); q.note({ target: String(f.ask).slice(0, 120), detail: {} }); if (f.state !== 'live' || last?.id !== f.id) throw new AppError(409, 'order', 'Take back the newest change first.'); if (!existsSync(join(v, 'manifest.json'))) throw new AppError(409, 'gone', 'The earlier version is no longer kept.'); await proven(a, q.body.password)
     if (fix(f.id).state !== 'live' || one("SELECT id FROM fixes WHERE state='live' ORDER BY live_at DESC LIMIT 1")?.id !== f.id) throw new AppError(409, 'changed', 'The live version changed. Refresh and try again.')
     const src = source(), review = reviewFor(f.id)

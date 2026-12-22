@@ -9,16 +9,26 @@ import { basename, dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { AwsClient } from 'aws4fetch'
-import { AppError, config, log } from './config.ts'
-import { all, database, now, one, run, uuid } from './db.ts'
+import { AppError, config, log, seal, unseal } from './config.ts'
+import { all, database, now, one, run, saveSetting, setting, uuid } from './db.ts'
 
 const env = process.env
-const S = { bucket: env.R2_BUCKET ?? '', id: env.R2_ACCESS_KEY_ID ?? '', secret: env.R2_SECRET_ACCESS_KEY ?? '', endpoint: (env.R2_ENDPOINT || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '')).replace(/\/$/, '') }
-export const r2On = () => env.R2_OFF !== '1' && !!(S.endpoint && S.bucket && S.id && S.secret)
+type Conf = { bucket: string; id: string; secret: string; endpoint: string }
+const ENV: Conf = { bucket: env.R2_BUCKET ?? '', id: env.R2_ACCESS_KEY_ID ?? '', secret: env.R2_SECRET_ACCESS_KEY ?? '', endpoint: (env.R2_ENDPOINT || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '')).replace(/\/$/, '') }
+const complete = (c: Conf) => !!(c.endpoint && c.bucket && c.id && c.secret)
+/** Set up on the server itself: then R2 is where the files live. */
+export const r2Env = () => env.R2_OFF !== '1' && complete(ENV)
+/** Set up by the main admin in Settings: then R2 only holds a second copy, and everything also stays on this server. */
+export type Outside = { on: boolean; account: string; bucket: string; id: string; secret: string; since: string; endpoint?: string }
+let typed: Conf | null | undefined, typedSince = ''
+const mine = (): Conf | null => { if (typed !== undefined) return typed; const o = setting<Outside | null>('r2_copy', null); typedSince = o?.since ?? ''; return (typed = o?.on ? { bucket: o.bucket, id: o.id, secret: unseal(o.secret), endpoint: o.endpoint || `https://${o.account}.r2.cloudflarestorage.com` } : null) }
+export const copyOnly = () => !r2Env() && !!mine()
+const S: Conf = { get bucket() { return (r2Env() ? ENV : mine() ?? ENV).bucket }, get id() { return (r2Env() ? ENV : mine() ?? ENV).id }, get secret() { return (r2Env() ? ENV : mine() ?? ENV).secret }, get endpoint() { return (r2Env() ? ENV : mine() ?? ENV).endpoint } }
+export const r2On = () => r2Env() || copyOnly()
 export const storagePaused = () => env.STORAGE_PAUSED === '1'
 export const pausedError = () => new AppError(503, 'storage_paused', 'Adding files is turned off for now. Stored files can still be opened, but new ones cannot be added until an admin turns storage back on.')
 let client: AwsClient | null = null
-const aws = () => (client ??= new AwsClient({ accessKeyId: S.id, secretAccessKey: S.secret, service: 's3', region: 'auto' }))
+const aws = () => (client ??= new AwsClient({ accessKeyId: S.id, secretAccessKey: S.secret, service: 's3', region: 'auto', retries: 1 }))
 // A second client that does not retry on its own: a stream can only be read once, so a streamed upload is retried here, reopening the file each time.
 let bigClient: AwsClient | null = null
 const awsBig = () => (bigClient ??= new AwsClient({ accessKeyId: S.id, secretAccessKey: S.secret, service: 's3', region: 'auto', retries: 0 }))
@@ -36,12 +46,14 @@ const remember = (key: string, size: number) => { ready(); run('INSERT INTO r2_o
 export const known = (key: string) => { ready(); return !!one('SELECT 1 x FROM r2_objects WHERE key=?', key) }
 export const inR2 = (h: string) => r2On() && known(fileKey(h))
 
+/** The pause before another try. */
+const rest = (i: number) => new Promise((ok) => setTimeout(ok, (config.test ? 30 : 1000) * 2 ** i))
 /** One request, tried again a few times when the network or R2 has a bad moment. */
 async function send(method: string, key: string, init: { body?: BodyInit; headers?: Record<string, string> } = {}) {
   let last: unknown
   for (let i = 0; i < 4; i++) {
     try { const r = await aws().fetch(url(key), { method, ...init }); if (r.status < 500) return r; last = new Error(`R2 answered ${r.status}`); await r.body?.cancel() } catch (e) { last = e }
-    await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i))
+    await rest(i)
   }
   throw last
 }
@@ -69,7 +81,7 @@ async function putStream(key: string, path: string, size: number, type = 'applic
       }
       last = new Error(`R2 answered ${r.status}`); await r.body?.cancel()
     } catch (e) { last = e }
-    await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i))
+    await rest(i)
   }
   throw last
 }
@@ -106,12 +118,30 @@ export function pullFile(h: string) {
   return p
 }
 
+/** The main admin's own R2 storage. It is tried before it is saved: a small file goes up and is asked for again. */
+export async function setOutside(o: { account: string; bucket: string; id: string; secret?: string }) {
+  if (r2Env()) throw new AppError(409, 'r2', 'R2 is already set up on the server itself.')
+  const old = setting<Outside | null>('r2_copy', null), secret = o.secret || (old?.secret ? unseal(old.secret) : ''); if (!secret) throw new AppError(422, 'secret', 'Paste the secret access key.')
+  const endpoint = config.test && env.R2_TEST_ENDPOINT ? env.R2_TEST_ENDPOINT : `https://${o.account}.r2.cloudflarestorage.com`, c = new AwsClient({ accessKeyId: o.id, secretAccessKey: secret, service: 's3', region: 'auto', retries: 1 }), at = `${endpoint}/${o.bucket}/omira-check.txt`; let s = 0
+  try { const r = await c.fetch(at, { method: 'PUT', body: 'OMIRA DATA', headers: { 'content-type': 'text/plain' } }); s = r.status; await r.body?.cancel(); if (r.ok) { const h = await c.fetch(at, { method: 'HEAD' }); s = h.status } } catch { s = 0 }
+  if (s !== 200) throw new AppError(422, 'r2', s === 401 || s === 403 ? 'Cloudflare did not accept those keys. Check that the token may read and write this bucket.' : s === 404 ? 'Cloudflare has no bucket with that name in this account.' : 'Cloudflare could not be reached with those details. Check the account ID.')
+  const where = `${endpoint}/${o.bucket}`; ready(); if (setting('r2_where', '') !== where) { run('DELETE FROM r2_objects'); saveSetting('r2_where', where) }
+  saveSetting('r2_copy', { on: true, account: o.account, bucket: o.bucket, id: o.id, secret: seal(secret), since: old?.on ? old.since : now(), ...(config.test && env.R2_TEST_ENDPOINT ? { endpoint } : {}) } satisfies Outside); typed = undefined; client = null; bigClient = null
+}
+export function stopOutside() { const o = setting<Outside | null>('r2_copy', null); if (o) saveSetting('r2_copy', { ...o, on: false }); typed = undefined; client = null; bigClient = null }
+/** The newest backup outside this server, for the settings page and the alarm. */
+export const lastOutside = () => (r2On() ? (ready(), one<{ key: string; size: number; at: string }>("SELECT key, size, at FROM r2_objects WHERE key LIKE 'backups/%' ORDER BY key DESC LIMIT 1") ?? null) : null)
+/** Free storage at Cloudflare ends at 10 GB, so the oldest backups there make room. At least the newest two always stay. */
+async function pruneOutside() {
+  if (!copyOnly()) return; const cap = (Number(env.R2_KEEP_GB) || 8) * 1e9; let used = Number(one("SELECT COALESCE(SUM(size),0) n FROM r2_objects WHERE key LIKE 'files/%'")!.n), i = 0
+  for (const b of all<{ key: string; size: number }>("SELECT key, size FROM r2_objects WHERE key LIKE 'backups/%' ORDER BY key DESC")) { used += b.size; if (++i <= 2 || (used <= cap && i <= 30)) continue; const r = await send('DELETE', b.key); await r.body?.cancel(); if (r.ok || r.status === 404) run('DELETE FROM r2_objects WHERE key=?', b.key) }
+}
 export async function pushBackup(file: string) {
   const key = `backups/${basename(file)}`; if (!r2On() || storagePaused() || known(key) || !existsSync(file)) return false
   const size = statSync(file).size
   if (size > streamOver()) await putStream(key, file, size)
   else await putObject(key, readFileSync(file))
-  return true
+  await pruneOutside(); return true
 }
 
 const stored = () => { const d = config.filesDir; return existsSync(d) ? readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => readdirSync(join(d, e.name)).filter((n) => HASH.test(n))) : [] }
@@ -120,20 +150,20 @@ const backups = () => (existsSync(config.backupsDir) ? readdirSync(config.backup
 /** Sends everything that is on this server and not yet in R2: the files that were here before R2, any upload that failed, and the backups. */
 let sweeping = false
 export async function sweep() {
-  if (!r2On() || storagePaused() || sweeping) return; sweeping = true
+  if (!r2On() || storagePaused() || sweeping) return; sweeping = true; let wrong = ''
   try {
-    const waiting = stored().filter((h) => !known(fileKey(h))), extra = backups().filter((f) => !known(`backups/${basename(f)}`)); if (!waiting.length && !extra.length) return
+    const waiting = stored().filter((h) => !known(fileKey(h))), /* Backups from before the second copy was turned on open only on this server, so they are of no use elsewhere. */ extra = backups().filter((f) => !known(`backups/${basename(f)}`) && (!copyOnly() || statSync(f).mtime.toISOString() >= typedSince)); if (!waiting.length && !extra.length) return
     log('info', 'r2: copying to R2', { files: waiting.length, backups: extra.length }); let sent = 0, failed = 0
-    for (const h of waiting) { try { if (await pushFile(h)) sent++ } catch (e) { failed++; log('warn', 'r2: upload failed, will try again', { file: h, error: String((e as Error).message ?? e) }) } if ((sent + failed) % 100 === 0 && sent + failed) log('info', 'r2: progress', { sent, failed, of: waiting.length }) }
-    for (const f of extra) { try { await pushBackup(f) } catch (e) { failed++; log('warn', 'r2: backup upload failed, will try again', { file: basename(f), error: String((e as Error).message ?? e) }) } }
-    log(failed ? 'warn' : 'info', 'r2: copy finished', { sent, failed, backups: extra.length })
+    for (const h of waiting) { try { if (await pushFile(h)) sent++ } catch (e) { failed++; wrong = String((e as Error).message ?? e); log('warn', 'r2: upload failed, will try again', { file: h, error: wrong }) } if ((sent + failed) % 100 === 0 && sent + failed) log('info', 'r2: progress', { sent, failed, of: waiting.length }) }
+    for (const f of extra) { try { await pushBackup(f) } catch (e) { failed++; wrong = String((e as Error).message ?? e); log('warn', 'r2: backup upload failed, will try again', { file: basename(f), error: wrong }) } }
+    log(failed ? 'warn' : 'info', 'r2: copy finished', { sent, failed, backups: extra.length }); return wrong
   } finally { sweeping = false }
 }
 
 /** Removes this server's copy of files R2 holds, once they have sat unused for an hour. R2 is asked first, each time. */
 let evicting = false
 export async function evict(age = 3_600_000) {
-  if (!r2On() || evicting || env.STORAGE_RESTORE === '1') return; evicting = true
+  if (!r2On() || copyOnly() || evicting || env.STORAGE_RESTORE === '1') return; evicting = true
   try {
     let removed = 0
     for (const h of stored()) {
@@ -144,7 +174,7 @@ export async function evict(age = 3_600_000) {
   } finally { evicting = false }
 }
 /** Every 10 minutes: send what is waiting, then clear the server copies R2 holds. */
-export async function tend() { await sweep(); await evict() }
+export async function tend() { const wrong = await sweep(); await evict(); /* Counted as a failure, so the alarm goes off when it keeps happening. */ if (wrong) throw new Error(wrong) }
 
 /** Brings every file the app still uses back from R2 onto this server's own disk, so storage can move off R2.
  * Safe to run again: files that are already here are left alone. Set STORAGE_RESTORE=1 to run it once at startup. */

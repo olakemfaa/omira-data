@@ -14,6 +14,7 @@ import { rowZone } from './geo.ts'
 import { bothTimes, E, timeIn, zoneName } from '../shared/zones.ts'
 import { inIcl } from './workspace-db.ts'
 import { mustCall } from './callfirst.ts'
+import { chaseRoutes, confirmDue } from './chase.ts'
 
 // ---------- who is who ----------
 /** Everyone with the setter leader badge. */
@@ -66,14 +67,14 @@ export function remindSales() {
 
 // ---------- what needs doing now, for the bar on every page ----------
 /** What a person closed on the bar: one key for each callback or meeting, so a new one shows again. */
-const closedKey = (a: Actor) => `alerts_closed:${a.userId}`, callKey = (f: any) => `f:${f.id}:${f.due_at}`, meetKey = (m: any) => `m:${m.id}:${m.starts_at}`, askKey = (m: any) => `u:${m.id}`
+const closedKey = (a: Actor) => `alerts_closed:${a.userId}`, callKey = (f: any) => `f:${f.id}:${f.due_at}`, meetKey = (m: any) => `m:${m.id}:${m.starts_at}`, askKey = (m: any) => `u:${m.id}`, sureKey = (m: any) => `c:${m.id}:${m.starts_at}`, stepKey = (m: any) => `n:${m.id}`
 /** The call this person is on, or has not given a result yet, with that business. */
 const callOpen = (a: Actor, lead: string | null) => { const c = lead ? one("SELECT id FROM calls WHERE user_id=? AND lead_id=? AND deleted_at IS NULL AND confirmed_at IS NULL AND direction='Outbound' AND provider<>'upload' AND started_at>? ORDER BY started_at DESC LIMIT 1", a.userId, lead, new Date(Date.now() - 4 * 864e5).toISOString()) : null; return !c ? null : one('SELECT 1 x FROM dial_sessions WHERE call_id=? AND ended_at IS NULL', c.id) ? 'dialer' : 'phone' }
 /** `whole` leaves in what was closed. An appointment setter's own callbacks and meetings are never closed: they go away when they are done. */
 function alerts(a: Actor, whole = false) {
-  const t = Date.now(), iso = (ms: number) => new Date(ms).toISOString(), hold = mustCall(a), closed = whole ? {} : setting<Record<string, string>>(closedKey(a), {}), shown = (k: string) => hold || !closed[k], out: any = { hold, callbacks: [], late: 0, team: [], meetings: [], unsure: [] }
+  const t = Date.now(), iso = (ms: number) => new Date(ms).toISOString(), hold = mustCall(a), closed = whole ? {} : setting<Record<string, string>>(closedKey(a), {}), shown = (k: string) => hold || !closed[k], out: any = { hold, callbacks: [], late: 0, team: [], meetings: [], unsure: [], confirm: [], nextstep: [] }
   if (level(a, 'followups') >= 1) {
-    out.callbacks = all("SELECT f.id, f.lead_id, f.due_at, f.reason, f.timezone, l.state, l.zip_code, l.town, l.business_name, CASE WHEN l.do_not_call=1 THEN NULL ELSE l.phone END phone FROM followups f LEFT JOIN leads l ON l.id=f.lead_id WHERE f.owner_id=? AND f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=? ORDER BY f.due_at", a.userId, iso(t + 15 * 60_000)).filter((c) => shown(callKey(c)))
+    out.callbacks = all("SELECT f.id, f.lead_id, f.due_at, f.reason, f.kind, f.tries, f.timezone, l.state, l.zip_code, l.town, COALESCE(l.business_name, (SELECT p.name FROM proposals p WHERE p.id=f.proposal_id), (SELECT m.title FROM meetings m WHERE m.id=f.meeting_id)) business_name, CASE WHEN l.do_not_call=1 THEN NULL ELSE l.phone END phone FROM followups f LEFT JOIN leads l ON l.id=f.lead_id WHERE f.owner_id=? AND f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=? ORDER BY f.due_at", a.userId, iso(t + 15 * 60_000)).filter((c) => shown(callKey(c)))
     out.late = out.callbacks.filter((c: any) => c.due_at < iso(t)).length
     // The oldest one that can be called is always in the list, also when many without a number are older.
     if (!whole) { const L = out.callbacks, first = L.find((c: any) => c.phone); out.callbacks = L.filter((c: any, i: number) => i < 20 || c === first).map((c: any) => ({ ...c, tz: rowZone(c), call: callOpen(a, c.lead_id) })) }
@@ -87,6 +88,9 @@ function alerts(a: Actor, whole = false) {
     const s = level(a, 'meetings') >= 2 || leaders().includes(a.userId) ? { sql: '1=1', p: [] as any[] } : scope(a, byKey.meetings!)
     out.meetings = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.status, t.timezone, t.link, t.setter_id FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at>? AND t.starts_at<? ORDER BY t.starts_at`, ...s.p, iso(t - 3 * 36e5), period('today').to).filter((m) => endOf(m) > t && shown(meetKey(m))).map((m) => ({ ...m, tz: m.timezone || E }))
     out.unsure = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.setter_id, t.timezone tz FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at<? AND t.starts_at>? ORDER BY t.starts_at`, ...s.p, iso(t), iso(t - 30 * 864e5)).filter((m) => endOf(m) <= t && shown(askKey(m)))
+    // Meetings to confirm belong to whoever booked them. Held ones without a next step belong to whoever held them.
+    out.confirm = all("SELECT t.id, t.title, t.contact_name, t.starts_at, t.created_at, t.status, t.timezone tz FROM meetings t WHERE (t.setter_id=? OR t.closer_id=?) AND t.deleted_at IS NULL AND t.status='Scheduled' AND t.starts_at>? AND t.starts_at<? ORDER BY t.starts_at", a.userId, a.userId, iso(t), iso(t + 5 * 864e5)).filter((m) => confirmDue(m, t) && !one("SELECT 1 x FROM tasks WHERE meeting_id=? AND about='confirm' AND status='Done' AND deleted_at IS NULL", m.id) && !closed[sureKey(m)])
+    out.nextstep = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.timezone tz FROM meetings t LEFT JOIN leads l ON l.id=t.lead_id WHERE (t.closer_id=? OR ?) AND t.deleted_at IS NULL AND t.status='Held' AND COALESCE(t.next_step,'')='' AND t.starts_at>? AND COALESCE(l.stage,'') NOT IN ('Won','Lost') AND NOT EXISTS (SELECT 1 FROM proposals p WHERE (p.lead_id=t.lead_id OR LOWER(TRIM(p.name))=LOWER(TRIM(t.title))) AND p.status IN ('Sent','Waiting on decision','Won','Lost') AND p.deleted_at IS NULL) ORDER BY t.starts_at`, a.userId, level(a, 'meetings') >= 2 ? 1 : 0, iso(t - 14 * 864e5)).filter((m) => !closed[stepKey(m)])
   }
   return out
 }
@@ -94,9 +98,9 @@ function alerts(a: Actor, whole = false) {
 export function setterRoutes(route: Route) {
   route('GET', '/api/alerts', { quiet: true }, (a) => alerts(a))
   /** Closes a message on the bar for this person only. The callback or meeting itself does not change. Callbacks without ids means every one that is due. */
-  route('POST', '/api/alerts/close', { about: 'Closed a message', body: z.object({ kind: z.enum(['callbacks', 'team', 'meeting', 'unsure']), ids: z.array(z.string().max(80)).max(500) }) }, (a, q) => {
-    const x = alerts(a, true), { kind } = q.body, ids = new Set(q.body.ids); if (x.hold && kind !== 'team') throw new AppError(409, 'call_first', kind === 'callbacks' ? 'Make the call first. This goes away by itself when the call has a result.' : 'This goes away by itself when it is done.')
-    const keys: string[] = kind === 'team' ? x.team.filter((p: any) => ids.has(p.id ?? '')).flatMap((p: any) => p.keys) : kind === 'callbacks' ? x.callbacks.filter((c: any) => (ids.size ? ids.has(c.id) : c.due_at <= now())).map(callKey) : kind === 'meeting' ? x.meetings.filter((m: any) => ids.has(m.id)).map(meetKey) : x.unsure.filter((m: any) => ids.has(m.id)).map(askKey)
+  route('POST', '/api/alerts/close', { about: 'Closed a message', body: z.object({ kind: z.enum(['callbacks', 'team', 'meeting', 'unsure', 'confirm', 'nextstep']), ids: z.array(z.string().max(80)).max(500) }) }, (a, q) => {
+    const x = alerts(a, true), { kind } = q.body, ids = new Set(q.body.ids); if (x.hold && !['team', 'confirm', 'nextstep'].includes(kind)) throw new AppError(409, 'call_first', kind === 'callbacks' ? 'Make the call first. This goes away by itself when the call has a result.' : 'This goes away by itself when it is done.')
+    const keys: string[] = kind === 'team' ? x.team.filter((p: any) => ids.has(p.id ?? '')).flatMap((p: any) => p.keys) : kind === 'callbacks' ? x.callbacks.filter((c: any) => (ids.size ? ids.has(c.id) : c.due_at <= now())).map(callKey) : kind === 'meeting' ? x.meetings.filter((m: any) => ids.has(m.id)).map(meetKey) : kind === 'confirm' ? x.confirm.filter((m: any) => ids.has(m.id)).map(sureKey) : kind === 'nextstep' ? x.nextstep.filter((m: any) => ids.has(m.id)).map(stepKey) : x.unsure.filter((m: any) => ids.has(m.id)).map(askKey)
     const old = new Date(Date.now() - 90 * 864e5).toISOString(), t = now(), kept = Object.entries(setting<Record<string, string>>(closedKey(a), {})).filter(([, at]) => at > old); saveSetting(closedKey(a), Object.fromEntries([...kept, ...keys.map((k) => [k, t])])); return alerts(a)
   })
   route('POST', '/api/meetings/:id/result', { needs: ['meetings', 1], about: 'Said whether a meeting was held', kind: 'sales', body: z.object({ held: z.boolean(), note: z.string().max(5000).optional() }) }, (a, q) => {
@@ -105,8 +109,9 @@ export function setterRoutes(route: Route) {
     // The setter leader may answer for every meeting, like an admin.
     const as = leaders().includes(a.userId) && level(a, 'meetings') < 3 ? { ...a, grants: { ...a.grants, meetings: 3 as const } } : a
     const r = save(as, byKey.meetings!, { status: q.body.held ? 'Held' : 'Not held', ...(q.body.note ? { result: q.body.note } : {}) }, m.id)
-    q.note({ action: q.body.held ? 'Marked a meeting held' : 'Marked a meeting not held', target: m.title, link: `/r/meetings/${m.id}` }); return { row: r }
+    q.note({ action: q.body.held ? 'Marked a meeting held' : 'Marked a meeting not held', target: m.title, link: `/r/meetings/${m.id}` }); return { row: r, ask: q.body.held && !r.next_step && (level(a, 'meetings') >= 2 || m.closer_id === a.userId) }
   })
+  chaseRoutes(route)
 
   // ---------- commissions ----------
   /** Commissions that were paid. Each person gets one entry in the payment tracker for each month they earned it in, with the screenshot of the payment on it. */

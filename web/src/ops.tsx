@@ -5,7 +5,7 @@ import { A, Alert, Avatar, Button, Card, Empty, Figures, Head, Icon, Load, Tag, 
 import { Records } from './records.tsx'
 import { ClockCard, useTick } from './clockcard.tsx'
 
-const TONE: Record<string, any> = { Working: 'good', Finished: 'idle', 'On break': 'warn', Late: 'bad', Missed: 'bad', 'Due now': 'warn', 'Later today': 'info', 'On leave': 'idle' }
+const TONE: Record<string, any> = { Working: 'good', Finished: 'idle', 'On break': 'warn', Late: 'bad', Missed: 'bad', 'Due now': 'warn', 'Later today': 'info', Planned: 'info', 'On leave': 'idle' }
 export function WorkLog({ id }: { id?: string }) {
   const boss = can('worklog', 2), u = useUser(), d = useGet<any>('/api/clock', 30), T: any[] = d.data?.today ?? [], n = (s: string[]) => T.filter((x) => s.includes(x.state)).length, extra = (d.data?.now ?? []).filter((k: any) => !T.some((s) => s.staff_id === k.staff_id)); useTick(!!d.data?.now?.length)
   return <Records resource="worklogs" id={id} title="VA work log" text={boss ? 'Who is working now, and everything that was finished.' : 'Your hours and finished work are kept below.'} acts={can('schedule', 1) && <Button icon={CalendarDays} onClick={() => go('/ops/schedule')}>Schedule</Button>} head={<div className="stack" style={{ marginBottom: 20 }}>{u.staffId ? <ClockCard /> : !boss && <Alert>Your account is not linked to a staff record yet, so you cannot clock in. Ask an admin to link it.</Alert>}
