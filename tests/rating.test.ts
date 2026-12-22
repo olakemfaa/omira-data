@@ -51,8 +51,8 @@ test('the answers page of an application form shows, filters and downloads ratin
   const f = one("SELECT * FROM forms WHERE slug='apply'")!; for (const id of [ada, ben, dee]) insert('form_responses', { id: uuid(), form_id: f.id, applicant_id: id, answers: '{}', at: now(), updated_at: now() }); insert('form_responses', { id: uuid(), form_id: f.id, answers: '{}', at: now(), updated_at: now() })
   const get = async (me: Me, q = '') => ok(await req(me, 'GET', `/api/forms/${f.id}/responses${q}`)), who = (x: any) => x.rows.map((r: any) => r.person?.name ?? '-').sort().join()
   const x = await get(hr); assert.equal(x.rates, true); assert.equal(x.canRate, true); assert.equal(who(x), '-,Ada,Ben,Dee'); assert.equal(x.rows.find((r: any) => r.person?.name === 'Ada').person.review, 10); assert.equal(who(await get(hr, '?rate=10|9')), 'Ada'); assert.equal(who(await get(hr, '?rate=Not rated')), '-,Dee'); assert.equal((await get(looker)).canRate, false)
-  const no = await get(noHiring, '?rate=10'); assert.equal(no.rates, false); assert.equal(no.total, 4); assert.ok(!/review|Even better/.test(JSON.stringify(no.rows)))
-  const csv = String((await req(hr, 'GET', `/api/forms/${f.id}/responses.csv?rate=10`)).j); assert.match(csv, /Rating, out of 10/); assert.match(csv, /Even better on a second look/); assert.equal(csv.trim().split('\n').length, 2); assert.doesNotMatch(String((await req(noHiring, 'GET', `/api/forms/${f.id}/responses.csv`)).j), /Rating|Even better/)
+  for (const path of ['responses', 'responses?rate=10', 'responses.csv']) assert.equal((await req(noHiring, 'GET', `/api/forms/${f.id}/${path}`)).s, 403, path)
+  const csv = String((await req(hr, 'GET', `/api/forms/${f.id}/responses.csv?rate=10`)).j); assert.match(csv, /Rating, out of 10/); assert.match(csv, /Even better on a second look/); assert.equal(csv.trim().split('\n').length, 2);
   // The person who applied never sees it.
   const pub = JSON.stringify((await req({ cookie: '', csrf: '', id: '' }, 'GET', '/api/f/apply')).j); assert.doesNotMatch(pub, /review|Even better/)
 })
