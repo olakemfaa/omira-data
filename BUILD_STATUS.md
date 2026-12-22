@@ -7,6 +7,7 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - Every form can be deleted from its three-dot menu, the first one ("Work with Omira Staffing", /apply) too: Ola asked for it. It moves to Deleted forms with its answers and can be brought back. seedForms never makes it again, because the deleted row still holds the address.
 - `web/src/formshare.tsx`: the Send box (link, WhatsApp, email, QR code picture) and the Delete box, used by the list and by the form itself.
 - `server/qr.ts` draws the QR code in black and Naijomi green with the "na" mark in the middle, and the picture has the full Naijomi logo on top (Ola's choice, December 22, 2026; files `web/public/naijomi-*.svg`, traced from Ola's pictures). It always uses error correction H, because the mark covers part of the code. Do not make the mark bigger or the colors lighter without running `tests/qr.test.ts`: it reads the code back at full size, small, blurred, tilted and compressed (`tests/qrread.ts` is the reader).
+- The page people fill in has the Naijomi logo too, and `formPage` in `server/forms.ts` gives it its own title, icon and link preview (WhatsApp and others). A draft, team-only or deleted form shows only "Naijomi form" there. The privacy line at the bottom still names the company in Settings, because that is who keeps the answers.
 - Check: `node tests/forms.try.ts` after a build, and with ENGINE=webkit for Safari's engine.
 
 ## Approved VAs · December 22, 2026 (Claude)
