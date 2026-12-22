@@ -832,6 +832,9 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0 } fieldset.plain
 /* A label only a screen reader gets must stay inside the bar that scrolls, or the whole page can be pushed sideways. */
 .seg, .list-tools { position: relative }
 @media (max-width: 560px) { .list-tools:has(> .seg) { flex-wrap: wrap } .list-tools:has(> .seg) > .look { flex: 1 0 100% } }
+/* The QR code picture of a form beside what can be done with it. */
+.form-qr { display: grid; grid-template-columns: minmax(0, 230px) minmax(0, 1fr); gap: 20px; align-items: start } .form-qr img { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--line) } .form-qr .btn { width: 100% } .form-qr .link { justify-self: start; text-align: left }
+@media (max-width: 560px) { .form-qr { grid-template-columns: minmax(0, 1fr) } .form-qr img { max-width: 270px; margin-inline: auto } }
 /* Approved VAs and the grouped list of skills. */
 .skill-pick { display: grid; gap: 14px } .skill-pick > .look { max-width: 340px; width: 100% } .skill-group { display: grid; gap: 6px } .skill-group > small { font-weight: 600; color: var(--soft) }
 .va-fold { display: grid; gap: 10px; margin-bottom: 14px } .va-fold .va-filters { margin-bottom: 0 }

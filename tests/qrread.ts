@@ -1,0 +1,41 @@
+// Reads a QR code out of a picture, the way a phone does: find the three corner squares, sample the grid, repair, decode.
+// Only for tests, so a code with a logo on it is proven to open the right link.
+import { createRequire } from 'node:module'
+const need = createRequire(import.meta.url), EC = need('qrcode/lib/core/error-correction-code'), UT = need('qrcode/lib/core/utils'), AL = need('qrcode/lib/core/alignment-pattern'), LEVEL = need('qrcode/lib/core/error-correction-level')
+
+const EXP = new Uint8Array(512), LOG = new Uint8Array(256); { let x = 1; for (let i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 0x11d } for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255]! }
+const mul = (a: number, b: number) => (a && b ? EXP[LOG[a]! + LOG[b]!]! : 0), inv = (a: number) => EXP[255 - LOG[a]!]!, at = (p: number[], x: number) => p.reduceRight((r, c) => mul(r, x) ^ c, 0)
+/** Reed-Solomon: gives back the repaired block and how many places were wrong, or throws when there are too many. */
+function repair(b: number[], ec: number): number {
+  const S = Array.from({ length: ec }, (_, i) => b.reduce((r, c) => mul(r, EXP[i]!) ^ c, 0)); if (S.every((x) => !x)) return 0
+  let L = [1], B = [1], l = 0, m = 1, bb = 1
+  for (let n = 0; n < ec; n++) { let d = S[n]!; for (let i = 1; i <= l; i++) d ^= mul(L[i] ?? 0, S[n - i]!); if (!d) { m++; continue } const T = [...L], k = mul(d, inv(bb)); B.forEach((c, i) => { L[i + m] = (L[i + m] ?? 0) ^ mul(k, c) }); for (let i = 0; i < L.length; i++) L[i] ??= 0; if (2 * l <= n) { l = n + 1 - l; B = T; bb = d; m = 1 } else m++ }
+  const bad: number[] = []; for (let i = 0; i < b.length; i++) if (at(L, EXP[(255 - i) % 255]!) === 0) bad.push(i); if (l > ec / 2 || bad.length !== l) throw new Error('too damaged to read')
+  const O = Array.from({ length: ec }, (_, i) => L.reduce((r, c, j) => (j <= i ? r ^ mul(c, S[i - j]!) : r), 0)), D = L.map((c, i) => (i % 2 ? c : 0)).slice(1)
+  for (const i of bad) { const X = EXP[i]!, xi = inv(X); b[b.length - 1 - i]! ^= mul(X, mul(at(O, xi), inv(at(D, xi)))) }
+  if (Array.from({ length: ec }, (_, i) => b.reduce((r, c) => mul(r, EXP[i]!) ^ c, 0)).some(Boolean)) throw new Error('too damaged to read'); return bad.length
+}
+type P = { x: number; y: number }
+/** gray: one byte a pixel. */
+export function readQr(gray: Uint8Array, W: number, H: number): { text: string; level: string; version: number; fixed: number; spare: number } {
+  const dark = (x: number, y: number) => { const i = Math.round(x), j = Math.round(y); return i >= 0 && j >= 0 && i < W && j < H && gray[j * W + i]! < 128 }
+  const found: (P & { s: number; n: number })[] = [], like = (r: number[]) => { const u = r.reduce((a, b) => a + b, 0) / 7; return u >= 1 && [1, 1, 3, 1, 1].every((k, i) => Math.abs(r[i]! - k * u) < (k === 3 ? 1.1 : 0.7) * u) ? u : 0 }
+  const across = (x: number, y: number, dx: number, dy: number) => { const r = [0, 0, 0, 0, 0], go = (s: number) => { let k = s < 0 ? 0 : 1, i = 2, want = true; for (;;) { const d = dark(x + dx * k * s, y + dy * k * s); if (d === want) r[i]!++; else { i += s; if (i < 0 || i > 4) return; want = d; r[i]!++ } if (++k > Math.max(W, H)) return } }; go(-1); const back = [...r]; go(1); const u = like(r); return u ? { u, mid: (r[2]! - back[2]!) - (back[2]! - 1) } : null }
+  for (let y = 0; y < H; y++) { let r = [0, 0, 0, 0, 0], c = false; for (let x = 0; x <= W; x++) { const d = x < W && dark(x, y); if (d === c && x < W) { r[4]!++; continue } if (c && like(r)) { const cx = x - r[4]! - r[3]! - r[2]! / 2, v = across(Math.round(cx), y, 0, 1); if (v) { const cy = y + v.mid / 2, h = across(Math.round(cx), Math.round(cy), 1, 0); if (h) { const o = found.find((f) => Math.hypot(f.x - cx, f.y - cy) < h.u * 3); if (o) { o.x = (o.x * o.n + cx) / (o.n + 1); o.y = (o.y * o.n + cy) / (o.n + 1); o.s = (o.s * o.n + h.u) / (o.n + 1); o.n++ } else found.push({ x: cx, y: cy, s: h.u, n: 1 }) } } } r = [...r.slice(1), 1]; c = d } }
+  const T = found.sort((a, b) => b.n - a.n).slice(0, 3); if (T.length < 3) throw new Error(`only ${T.length} corner squares found`)
+  const far = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y), [A, B, C] = T as unknown as [P, P, P], ab = far(A, B), ac = far(A, C), bc = far(B, C); let [tl, p, q] = bc >= ab && bc >= ac ? [A, B, C] : ac >= ab ? [B, A, C] : [C, A, B]; if ((p.x - tl.x) * (q.y - tl.y) - (p.y - tl.y) * (q.x - tl.x) < 0) [p, q] = [q, p]
+  const unit = T.reduce((a, t) => a + t.s, 0) / 3, version = Math.round(((far(tl, p) + far(tl, q)) / 2 / unit + 7 - 17) / 4), n = 17 + 4 * version, k = n - 7
+  const bit = (x: number, y: number) => { const a = (x - 3) / k, b = (y - 3) / k; return dark(tl.x + (p.x - tl.x) * a + (q.x - tl.x) * b, tl.y + (p.y - tl.y) * a + (q.y - tl.y) * b) ? 1 : 0 }
+  // The format says how strongly it is protected and which mask was laid over it.
+  let f = 0; for (const [x, y] of [[8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8], [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]].reverse() as [number, number][]) f = (f << 1) | bit(x, y)
+  let best = 99, fmt = 0; for (let v = 0; v < 32; v++) { let r = v << 10; for (let i = 14; i >= 10; i--) if (r & (1 << i)) r ^= 0x537 << (i - 10); let d = ((v << 10) | r) ^ 0x5412 ^ f, c = 0; while (d) { c += d & 1; d >>= 1 } if (c < best) { best = c; fmt = v } } if (best > 3) throw new Error('format not readable')
+  const lv = ({ 1: 'L', 0: 'M', 3: 'Q', 2: 'H' } as Record<number, string>)[fmt >> 3]!, ecl = LEVEL[lv], mask = fmt & 7, flip = (x: number, y: number) => [(x + y) % 2, y % 2, x % 3, (x + y) % 3, (Math.floor(y / 2) + Math.floor(x / 3)) % 2, ((x * y) % 2) + ((x * y) % 3), (((x * y) % 2) + ((x * y) % 3)) % 2, (((x * y) % 3) + ((x + y) % 2)) % 2][mask] === 0
+  const pos: [number, number][] = AL.getPositions(version), fixedAt = (x: number, y: number) => (x < 9 && y < 9) || (x >= n - 8 && y < 9) || (x < 9 && y >= n - 8) || x === 6 || y === 6 || (version >= 7 && ((x >= n - 11 && y < 6) || (y >= n - 11 && x < 6))) || pos.some(([r, c]) => Math.abs(y - r) <= 2 && Math.abs(x - c) <= 2)
+  const bits: number[] = []; let up = true; for (let x = n - 1; x > 0; x -= 2) { if (x === 6) x--; for (let i = 0; i < n; i++) { const y = up ? n - 1 - i : i; for (const c of [x, x - 1]) if (!fixedAt(c, y)) bits.push(bit(c, y) ^ (flip(c, y) ? 1 : 0)) } up = !up }
+  const total: number = UT.getSymbolTotalCodewords(version), words = Array.from({ length: total }, (_, i) => bits.slice(i * 8, i * 8 + 8).reduce((a, b) => (a << 1) | b, 0)), blocks: number = EC.getBlocksCount(version, ecl), ec: number = EC.getTotalCodewordsCount(version, ecl) / blocks, small = Math.floor(total / blocks) - ec, big = total % blocks
+  const G = Array.from({ length: blocks }, () => [] as number[]), size = (b: number) => small + (b >= blocks - big ? 1 : 0); let w = 0; for (let i = 0; i <= small; i++) for (let b = 0; b < blocks; b++) if (i < size(b)) G[b]!.push(words[w++]!); for (let i = 0; i < ec; i++) for (let b = 0; b < blocks; b++) G[b]!.push(words[w++]!)
+  const fixes = G.map((g) => repair(g, ec)), data = G.flatMap((g, b) => g.slice(0, size(b))), stream = data.flatMap((b) => Array.from({ length: 8 }, (_, i) => (b >> (7 - i)) & 1)); let c = 0; const take = (k: number) => { let r = 0; for (let i = 0; i < k; i++) r = (r << 1) | (stream[c++] ?? 0); return r }
+  const long = version < 10 ? 0 : version < 27 ? 1 : 2, bytes: number[] = [], AN = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:', say = (s: string) => bytes.push(...Buffer.from(s))
+  while (c + 4 <= stream.length) { const mode = take(4); if (!mode) break; if (mode === 4) { const k = take(long ? 16 : 8); for (let i = 0; i < k; i++) bytes.push(take(8)) } else if (mode === 2) { let k = take([9, 11, 13][long]!); for (; k > 1; k -= 2) { const v = take(11); say(AN[Math.floor(v / 45)]! + AN[v % 45]!) } if (k) say(AN[take(6)]!) } else if (mode === 1) { let k = take([10, 12, 14][long]!); for (; k > 2; k -= 3) say(String(take(10)).padStart(3, '0')); if (k === 2) say(String(take(7)).padStart(2, '0')); if (k === 1) say(String(take(4))) } else throw new Error('unknown part in the code') }
+  return { text: Buffer.from(bytes).toString('utf8'), level: lv, version, fixed: Math.max(...fixes), spare: Math.floor(ec / 2) - Math.max(...fixes) }
+}
