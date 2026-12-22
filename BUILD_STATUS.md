@@ -6,6 +6,7 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 
 - Ola asked for every gym in the U.S. The first gym searches had about 1 in 10 names that are not a gym business: city recreation centers, school, hotel and apartment gyms, homeowners' associations, sports leagues, and gym franchises.
 - `never` on a type in `kinds.ts` holds name words of places that are part of something else. They are kept as unsure ("Part of a school, city, hotel...") and the deeper dive cannot turn them into sure ones. `GYM_BIG` holds the gym franchises and counts only for gyms. Checks: `tests/gyms.test.ts`.
+- `proof` on a type: a place that only one directory lists as this type, with a name that does not say so, stays unsure until its website or a second directory shows the work (horse training and a food bank were listed as gyms). A place marked by `never` stays marked when its website is read.
 - Searches running at the same time never exceed the number of processors (`AT_ONCE`): the server has two, and more made the site stop answering. One search may take two hours.
 - A finished search that was done again later is not offered for sending any more (`NEWEST`); it stays in the list of searches.
 - For a big list: let every state finish before sending. The nationwide chain check then knows every state and marks companies that are only a few in each.
