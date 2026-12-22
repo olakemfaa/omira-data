@@ -22,7 +22,7 @@ const MINE = ['name', 'has_photo', 'has_video', 'client_id', 'assigned_on', 'sta
 /** The last ten digits, so 0803 123 4567 and +234 803 123 4567 are the same number. */
 const digits = (v: any) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : '' }
 const same = (x: any, m: any) => (m.email && String(x.email ?? '').toLowerCase() === String(m.email).toLowerCase() ? 'email address' : [digits(x.phone), digits(x.whatsapp)].filter(Boolean).some((d) => d === digits(m.phone) || d === digits(m.whatsapp)) ? 'phone number' : null)
-const placedAt = (staff: string | null | undefined) => (staff ? one(`SELECT client_id, start_date FROM placements WHERE staff_id=? AND ${LIVE} ORDER BY created_at DESC LIMIT 1`, staff) : undefined)
+const placedAt = (staff: string | null | undefined) => (staff ? one(`SELECT client_id, start_date FROM placements WHERE staff_id=? AND ${LIVE} AND staff_id NOT IN (SELECT id FROM staff WHERE status='Former') ORDER BY created_at DESC LIMIT 1`, staff) : undefined)
 
 before.approved_vas = (_a, s, o) => {
   // The app keeps these itself. The name always follows the first and last name.
@@ -53,7 +53,7 @@ export function vaFollows(staffId: string | null | undefined) {
   if (set) follow(v, set)
 }
 function follow(v: any, set: Record<string, any>) { const ch = Object.fromEntries(Object.entries(set).filter(([k, x]) => (v[k] ?? null) !== x).map(([k, x]) => [k, [v[k] ?? null, x]])); if (!Object.keys(ch).length) return; update('approved_vas', v.id, { ...set, updated_at: now() }); keepHistory(null, 'approved_vas', v.id, 'changed', ch) }
-after.staff = (_a, r, o) => { if (!o || r.status === o.status || (r.status !== 'Former' && o.status !== 'Former')) return; const v = one('SELECT id, status FROM approved_vas WHERE staff_id=? AND deleted_at IS NULL', r.id); if (v && (r.status === 'Former' || v.status === GONE)) follow(v, { status: r.status === 'Former' ? GONE : READY }) }
+after.staff = (_a, r, o) => { if (!o || r.status === o.status || (r.status !== 'Former' && o.status !== 'Former')) return; const v = one('SELECT id, status, client_id, assigned_on FROM approved_vas WHERE staff_id=? AND deleted_at IS NULL', r.id); if (v && (r.status === 'Former' || v.status === GONE)) { follow(v, { status: r.status === 'Former' ? GONE : READY, client_id: null, assigned_on: null }); vaFollows(r.id) } }
 
 const may = (a: Actor, id: string) => { const v = getRow(a, R, id, true); if (v.deleted_at) throw notFound('That approved VA'); return v }
 /** The old picture or video goes, unless another record uses the same file. */
@@ -85,7 +85,7 @@ export function approvedRoutes(route: Route) {
     finish: async (a, u) => { const v = may(a, u.record), f = await storeFrom(partFile(u.id), u.name, { resource: R.key, recordId: v.id, by: a.userId }); setFile(a, v, 'video', f.id); return { file: f.id, name: v.name } },
   })
   route('POST', `${P}/assign`, { about: 'Assigned an approved VA to a client', kind: 'ops', body: z.object({ client_id: z.string().min(1).max(80), status: z.enum(['Trial', 'Active']), role: z.string().trim().max(120).optional(), start_date: z.string().regex(/^\d{4}-\d\d-\d\d$/).optional(), days: z.array(z.enum(WEEK as [string, ...string[]])).max(7).optional(), shift_start: z.string().regex(/^\d\d:\d\d$/).optional(), shift_end: z.string().regex(/^\d\d:\d\d$/).optional(), timezone: z.enum(TIMEZONES as [string, ...string[]]).optional() }) }, (a, q) => {
-    need(a, 'assistants', 3); const v = may(a, q.params.id!), b = q.body, client = one('SELECT id, name FROM clients WHERE id=? AND deleted_at IS NULL', b.client_id); if (!client) throw new AppError(422, 'client', 'Choose the client from the list.'); if (v.status === GONE) throw new AppError(409, 'gone', `${v.name} is marked as no longer available.`)
+    need(a, 'assistants', 3); if (inIcl()) throw new AppError(409, 'business', 'Switch to Omira first. Approved VAs work for Omira clients.'); const v = may(a, q.params.id!), b = q.body, client = one('SELECT id, name FROM clients WHERE id=? AND deleted_at IS NULL', b.client_id); if (!client) throw new AppError(422, 'client', 'Choose the client from the list.'); if (v.status === GONE) throw new AppError(409, 'gone', `${v.name} is marked as no longer available.`)
     const had = onTeam(v); if (had?.status === 'Former') throw new AppError(409, 'former', `${had.name} is a former team member. Bring them back on Team members first.`)
     if (had && one(`SELECT 1 x FROM placements WHERE staff_id=? AND client_id=? AND ${LIVE}`, had.id, client.id)) throw new AppError(409, 'already', `${v.name} already works for ${client.name}.`)
     const made = tx(() => {

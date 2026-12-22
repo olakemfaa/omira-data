@@ -2,6 +2,18 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Approved VAs · December 22, 2026 (Claude)
+
+- Ola's wish: a place under Team for every virtual assistant who was interviewed and vetted and is waiting for a client, with all their details, skills to pick from, a picture, their intro video for clients, and filters by age, gender, skills and more.
+- Table and permission `approved_vas` (page `/r/approved_vas`). It is private like staff pay: a group switch never opens it, only its own choice per person. So at the start only the owner and admins see it.
+- `server/approved.ts`: the rules (nobody twice by email, phone or WhatsApp; the app keeps name, picture, video, client and team record itself), picture and video, and "Assign to a client". Assigning makes the assignment on Virtual assistants, adds the person to Team members if they are not there, and marks their application Hired. When the last assignment ends they are Ready to assign again by themselves (`vaFollows`, called from the placement hooks in rules.ts). Letting them go marks them No longer available.
+- `server/pieces.ts`: sending big files in pieces, shared by interview recordings and intro videos. Its table is still called interview_parts and its column interview_id.
+- `web/src/vaform.tsx` is the form, `web/src/approved.tsx` the cards, filters, charts, video and the assign box. `Records` takes `card` and `bar` for any section that should show cards and filters in view.
+- The skills list is longer and in groups (`SKILL_GROUPS`), shared by clients' needs, the team, applications and approved VAs, so matching still works. Add to it, never rename. The public application form still asks for the first 15 (`COMMON_SKILLS`).
+- Intro videos, like interview recordings, are left out of the packed daily backup (`BIG` in backup.ts). With Cloudflare R2 on, every stored file is copied there by itself.
+- Some phones record a kind of video that a Windows browser cannot play (HEVC). The page says so and offers the download.
+- Checks: `tests/approved.test.ts`, and `node tests/approved.try.ts` after a build.
+
 ## Nothing gets lost: follow-up, clients, reports and phones · December 22, 2026 (Claude)
 
 - Ola picked these from the review list and all of them are built: F1, F2, M1 to M6, M10 to M13, C3, C7, C9 to C11, T6, L1 to L4, L6, and the bugs B1 to B20. The rest of the list is not picked: do not build it unasked.
