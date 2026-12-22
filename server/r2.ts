@@ -143,8 +143,18 @@ export async function evict(age = 3_600_000) {
     if (removed) log('info', 'r2: server copies removed', { removed })
   } finally { evicting = false }
 }
+/** Removes this server's older backups once R2 confirms it holds them. The newest one always stays: it says when the next backup is due. */
+export async function dropBackups() {
+  if (!r2On() || env.STORAGE_RESTORE === '1') return
+  const old = backups().map((f) => ({ f, ...statSync(f) })).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(1); let removed = 0
+  for (const { f, size } of old) {
+    const key = `backups/${basename(f)}`; if (!known(key)) continue
+    const r = await send('HEAD', key); if (r.ok && Number(r.headers.get('content-length')) === size) { rmSync(f, { force: true }); removed++ } else if (r.status === 404) run('DELETE FROM r2_objects WHERE key=?', key)
+  }
+  if (removed) log('info', 'r2: older backups removed from the server', { removed })
+}
 /** Every 10 minutes: send what is waiting, then clear the server copies R2 holds. */
-export async function tend() { await sweep(); await evict() }
+export async function tend() { await sweep(); await evict(); await dropBackups() }
 
 /** Brings every file the app still uses back from R2 onto this server's own disk, so storage can move off R2.
  * Safe to run again: files that are already here are left alone. Set STORAGE_RESTORE=1 to run it once at startup. */

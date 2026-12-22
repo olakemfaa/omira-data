@@ -1,7 +1,7 @@
 // Checks storage in Cloudflare R2 against a stand-in on this computer: old files are copied, new ones go up by themselves,
 // a file the server no longer holds comes back whole, a damaged copy is refused, and backups hold only the database.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -109,6 +109,12 @@ test('a large file and a large backup are streamed up whole, not held in memory'
     const k = createBackup(); await r2.sweep()
     assert.deepEqual(kept.get(`backups/${k.file.split(/[\\/]/).pop()}`), readFileSync(k.file), 'the streamed backup in R2 matches byte for byte')
   } finally { delete process.env.R2_STREAM_OVER }
+})
+
+test('older backups leave the server once R2 confirms them, and the newest stays', async () => {
+  const lost = createBackup().file, held = createBackup().file, newest = createBackup().file, at = Date.now() / 1000; utimesSync(lost, at - 200, at - 200); utimesSync(held, at - 100, at - 100)
+  const key = (f: string) => `backups/${f.split(/[\\/]/).pop()}`; await r2.sweep(); kept.delete(key(lost))
+  await r2.dropBackups(); assert.deepEqual([lost, held, newest].map((f) => existsSync(f)), [true, false, true]); assert.ok(kept.has(key(held)))
 })
 
 test('R2_OFF turns storage off even when the keys are set', () => {
