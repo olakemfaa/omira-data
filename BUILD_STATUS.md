@@ -2,6 +2,13 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Sending and deleting forms · December 22, 2026 (Claude)
+
+- Every form can be deleted from its three-dot menu, the first one ("Work with Omira Staffing", /apply) too: Ola asked for it. It moves to Deleted forms with its answers and can be brought back. seedForms never makes it again, because the deleted row still holds the address.
+- `web/src/formshare.tsx`: the Send box (link, WhatsApp, email, QR code picture) and the Delete box, used by the list and by the form itself.
+- `server/qr.ts` draws the QR code in Omira's black and red with the headset mark in the middle. It always uses error correction H, because the mark covers part of the code. Do not make the mark bigger or the colors lighter without running `tests/qr.test.ts`: it reads the code back at full size, small, blurred, tilted and compressed (`tests/qrread.ts` is the reader).
+- Check: `node tests/forms.try.ts` after a build, and with ENGINE=webkit for Safari's engine.
+
 ## Approved VAs · December 22, 2026 (Claude)
 
 - Ola's wish: a place under Team for every virtual assistant who was interviewed and vetted and is waiting for a client, with all their details, skills to pick from, a picture, their intro video for clients, and filters by age, gender, skills and more.
