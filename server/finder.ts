@@ -12,7 +12,7 @@ import { addRows } from './sheets.ts'
 import { change, closeRun, dropRun, newRun } from './updates.ts'
 import { addCands, joinText, scoreFound } from './mailcheck.ts'
 import { CHECKS, SURE, addNote, type CheckKey } from './trust.ts'
-import { bigFor, boxOf, KINDS, kindOf, madeUp, readAsk, STATES, titleFor, zip3Of, type Kind } from './kinds.ts'
+import { alike, bigFor, boxOf, KINDS, readAsk, STATES, titleFor, typeOf, zip3Of, type Kind } from './kinds.ts'
 import { sameIndustry, scraperFor, searchSheet, sheetName, sheetsFor } from './labels.ts'
 import type { Actor } from './auth.ts'
 import type { Row } from './finder-worker.ts'
@@ -29,7 +29,7 @@ const again = (ms: number) => { look ??= setTimeout(() => { look = null; nextFin
 /** Each search gets its own share of connections. Too many at once makes good websites look dead. */
 function share(me: Job, want: number) { const used = [...jobs.values()].reduce((n, j) => n + (j === me ? 0 : j.conns), 0); me.conns = Math.max(20, Math.min(want, jobs.size > 1 ? Math.floor(CONNS / jobs.size) : CONNS, CONNS - used)); return me.conns }
 const set = (id: string, o: Record<string, any>) => update('finds', id, o), row = (id: string) => { const f = one('SELECT * FROM finds WHERE id=?', id); if (!f) throw notFound('That search'); return f }
-const kindsOf = (f: any): Kind[] => json<string[]>(f.kinds, []).map((k) => kindOf(k) ?? madeUp(k.replace(/^own:/, ''))).filter((k): k is Kind => !!k)
+const kindsOf = (f: any): Kind[] => json<string[]>(f.kinds, []).map(typeOf).filter((k): k is Kind => !!k)
 /** Marks what Omira already has, by phone number, so nothing gets called from two sheets. */
 const mark = (id: string, ks?: Set<number> | null) => ks ? run("UPDATE found SET have=(SELECT l.sheet_id FROM leads l WHERE l.phone_norm=found.phone AND l.deleted_at IS NULL LIMIT 1) WHERE find_id=? AND phone<>'' AND moved IS NULL AND k IN (SELECT value FROM json_each(?))", id, JSON.stringify([...ks])) : run("UPDATE found SET have=(SELECT l.sheet_id FROM leads l WHERE l.phone_norm=found.phone AND l.deleted_at IS NULL LIMIT 1) WHERE find_id=? AND phone<>'' AND moved IS NULL", id)
 function save(id: string, rows: Row[]) { const st = database().prepare(`INSERT INTO found (find_id,k,${FIELDS.join(',')},sources,cands,mail_todo,site,nk) VALUES (?,?,${FIELDS.map(() => '?').join(',')},?,?,?,?,?)`); tx(() => { run('DELETE FROM found WHERE find_id=?', id); for (const r of rows) st.run(id, r.k, ...FIELDS.map((f) => (r as any)[f] ?? (f === 'lat' || f === 'lon' ? null : '')), r.sources.join(','), JSON.stringify(r.cands ?? []), (r.cands ?? []).some((c) => c.t === 'email') || r.email ? 1 : 0, siteKeyOf(r.website), nameKeyOf(r.business_name)) }); mark(id); scoreFound(id) }
@@ -101,10 +101,10 @@ function filter(f: any, q: Record<string, string | undefined>) { const w = ['f.f
 const SORT: Record<string, string> = { business_name: 'f.business_name COLLATE NOCASE', town: 'f.town COLLATE NOCASE', level: "CASE f.level WHEN 'Confirmed' THEN 0 WHEN 'Likely' THEN 1 ELSE 2 END, f.business_name COLLATE NOCASE", person: "f.person='', f.person", email: "f.email='', f.email", email_score: 'COALESCE(f.email_score,-1) DESC', person_score: 'COALESCE(f.person_score,-1) DESC' }
 const shown = (f: any) => ({ ...f, sheet_name: searchSheet(kindsOf(f), json<string[]>(f.states, []), f.town), kinds: json<string[]>(f.kinds, []), labels: kindsOf(f).map((k) => k.label), states: json<string[]>(f.states, []), need: json<string[]>(f.need, []), sources: Object.values(json<Record<string, any>>(f.sources, {})), big: !!f.big, deeper: !!f.deeper, deep: json<any>(f.deep, null) })
 /** What a request means, shown back before anything runs. */
-function understand(text: string) { const w = readAsk(text), dir = join(config.home, 'finder'), here = (s: string) => existsSync(join(dir, `map_${s}.parquet`)) && existsSync(join(dir, `fsq_${s}.parquet`)); return { kinds: w.kinds.map((k) => (k.own ? `own:${k.label}` : k.key)), labels: w.kinds.map((k) => k.label), own: w.kinds.some((k) => k.own), states: w.states, town: w.town, spot: w.spot, miles: w.miles, big: w.big, need: w.need, unsure: w.unsure, first: w.states.filter((s) => !here(s)).map((s) => STATES[s]) } }
+function understand(text: string) { const w = readAsk(text), dir = join(config.home, 'finder'), here = (s: string) => existsSync(join(dir, `map_${s}.parquet`)) && existsSync(join(dir, `fsq_${s}.parquet`)); return { kinds: w.kinds.map((k) => (k.own ? `own:${k.label}` : k.key)), labels: w.kinds.map((k) => k.label), own: w.kinds.some((k) => k.own), near: w.kinds.filter((k) => k.own).flatMap((k) => alike(k.label)).map((k) => [k.key, k.label]), states: w.states, town: w.town, spot: w.spot, miles: w.miles, big: w.big, need: w.need, unsure: w.unsure, first: w.states.filter((s) => !here(s)).map((s) => STATES[s]) } }
 /** Stops a search for something that has a sheet already, until the person says to go ahead. */
 function known(kinds: Kind[], states: string[], sure?: boolean) { const l = sure ? [] : sheetsFor(kinds, states); if (l.length) throw new AppError(409, 'have_sheet', `You already have ${[...new Set(l.map((x) => x.name))].join(', ')}. Searching again would make a duplicate.`) }
-const asKinds = (l: string[]) => l.map((k) => kindOf(k) ?? madeUp(k.replace(/^own:/, ''))).filter((k): k is Kind => !!k)
+const asKinds = (l: string[]) => l.map(typeOf).filter((k): k is Kind => !!k)
 const tidyName = (s: string) => s.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 120)
 const statusOf = (k: any): string => (k && k in CHECKS ? CHECKS[k as CheckKey] : '')
 const unsureEmail = (r: any) => `Unsure email (${r.email_score ?? '?'}% sure, from ${r.email_from || 'the lead scraper'}): ${r.email}.`

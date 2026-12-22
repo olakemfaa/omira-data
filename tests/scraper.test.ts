@@ -107,6 +107,24 @@ test('regions and long state lists keep every state', () => {
   assert.deepEqual(kinds.readAsk('cleaning companies in Washington DC').states, ['DC'])
 })
 
+test('words run together, adult day cares and misspelled types are understood', () => {
+  const said = (t: string) => { const w = kinds.readAsk(t); return [w.kinds.map((k) => k.key).join('+'), w.states.join('+')] }
+  for (const t of ['nevada adultdaycare', 'nevada adult day care', 'Adult daycares in Nevada', 'adult day health centers in NV', 'senior daycare nevada', 'adult care centers in Nevada', 'daycares for adults in Nevada']) assert.deepEqual(said(t), ['adult_daycare', 'NV'], t)
+  assert.deepEqual(said('daycares in Nevada'), ['daycare', 'NV']); assert.deepEqual(said('child care centers in Ohio'), ['daycare', 'OH'])
+  assert.deepEqual(said('daycares and adult daycares in Texas'), ['daycare+adult_daycare', 'TX'])
+  assert.deepEqual(said('medspas in texas'), ['medspa', 'TX']); assert.deepEqual(said('printshops in ohio'), ['print_shop', 'OH']); assert.deepEqual(said('carwash in florida'), ['car_wash', 'FL']); assert.deepEqual(said('lawfirms in Utah'), ['law_firm', 'UT'])
+  assert.equal(said('piano tuners in Ohio')[0], 'own')
+  const like = (t: string) => kinds.alike(t).map((k) => k.key)
+  assert.ok(like('hotls').includes('hotel')); assert.ok(like('resturants').includes('restaurant')); assert.ok(like('adult daycre').includes('adult_daycare')); assert.deepEqual(like('piano tuner'), [])
+  // A search saved with somebody's own words uses the ready-made type when it is run again.
+  assert.equal(kinds.typeOf('own:Adultdaycare')!.key, 'adult_daycare'); assert.equal(kinds.typeOf('own:Piano tuner')!.own, true); assert.equal(kinds.typeOf('hotel')!.key, 'hotel')
+})
+test('adult day care names are told apart from child care, stores and home care', () => {
+  const K = kinds.kindOf('adult_daycare')!, word = (s: string) => new RegExp(`(?<![a-z0-9])(?:${s})(?![a-z0-9])`, 'i'), yes = (n: string) => word(K.name).test(n) && !word(K.not!).test(n)
+  for (const n of ['Arcadia Garden Twain Adult Daycare', 'Aloha Adult Day Healthcare Center', 'Sunny Senior Day Care', 'A Next Generation ADHC LLC', 'Golden Medical Day Care', 'Evergreen Adult Day Services', 'Happy Days Adult Medical Day Care Center']) assert.equal(yes(n), true, n)
+  for (const n of ['Little Stars Daycare', 'Pediatric Medical Day Care', 'Adult Store', 'Smith Adult Family Home', 'Doggie Day Care', 'Comfort Home Care']) assert.equal(yes(n), false, n)
+})
+
 // ---------- moving into a sheet ----------
 test('a business already in the sheet gets the new details, and nothing is lost', async () => {
   const { build } = await import('../server/main.ts'), db = await import('../server/db.ts'), { addRows } = await import('../server/sheets.ts'), { others } = await import('../server/finder.ts')
