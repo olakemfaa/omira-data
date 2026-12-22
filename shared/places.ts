@@ -48,12 +48,29 @@ const works = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZon
 export const PLACES: Place[] = DATA.split('|').flatMap((r) => { const [c, country, z] = r.split('=') as [string, string, string], zones = z.split(' ').filter(works), many = zones.length > 1; return zones.map((tz) => { const town = CITY[tz] ?? tz.split('/').at(-1)!.replaceAll('_', ' '), city = c === 'US' ? `${ZONE_NAMES[tz]} time` : town, label = tz === E && c === 'US' ? 'US' : c === 'GB' ? 'UK' : c === 'US' ? `US ${ZONE_NAMES[tz]}` : c === 'AE' ? 'UAE' : many ? town : country; return { id: `${c}:${tz}`, country, city, tz, label, many, words: plain([country, city, town, ALSO[c] ?? '', ALSO[tz] ?? ''].join(' ')) } }) })
 const byId = new Map(PLACES.map((p) => [p.id, p]))
 
-/** The two clocks everybody has. Nobody can change or remove them, so they are written here and never saved with a person. */
+/** The two clocks everybody has. Nobody can remove them, so they are written here and come back whatever is saved. A person may only choose where they stand. */
 export const FIXED: Place[] = [byId.get('NG:' + NIGERIA)!, byId.get('US:' + E)!]
 /** How many clocks a person can add beside the fixed two. */
 export const MOST_OWN = 4
-/** What a person saved, without anything unknown, doubled or fixed. */
-export const ownPlaces = (saved: unknown): Place[] => (Array.isArray(saved) ? [...new Set(saved)] : []).map((id) => byId.get(String(id))).filter((p): p is Place => !!p && !FIXED.includes(p)).slice(0, MOST_OWN)
+/** A person's clocks in their own order, without anything unknown or doubled. A fixed clock that is not in the list stands first. */
+export function clockPlaces(saved: unknown): Place[] {
+  const all = [...new Set(Array.isArray(saved) ? saved : [])].map((id) => byId.get(String(id))).filter((p): p is Place => !!p), own = all.filter((p) => !FIXED.includes(p)).slice(0, MOST_OWN), keep = all.filter((p) => FIXED.includes(p) || own.includes(p))
+  return [...FIXED.filter((p) => !keep.includes(p)), ...keep]
+}
+
+// ---------- how the clocks look ----------
+export const FACES = [['classic', 'Classic'], ['minimal', 'Minimal'], ['numbers', 'Numbers'], ['roman', 'Roman'], ['dots', 'Dots'], ['bold', 'Bold'], ['square', 'Square'], ['ring', 'Day ring'], ['sky', 'Sky'], ['digital', 'Digital']] as const
+export const TONES = [['auto', 'Light by day, dark at night'], ['white', 'White'], ['black', 'Black'], ['brand', 'Omira'], ['gold', 'Gold'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple']] as const
+export type FaceName = (typeof FACES)[number][0]; export type Tone = (typeof TONES)[number][0]; export type Line = 'gap' | 'date' | 'none'
+export type Look = { face: FaceName; tone: Tone; h24: boolean; sec: boolean; line: Line; cards: boolean; each: Record<string, { name?: string; tone?: Tone }> }
+export const PLAIN_LOOK: Look = { face: 'classic', tone: 'auto', h24: false, sec: false, line: 'gap', cards: false, each: {} }
+export const LONGEST_NAME = 16
+/** The saved look, with the usual choice for anything unknown. The fixed clocks keep their names. */
+export function clockLook(saved: any): Look {
+  const s = saved && typeof saved === 'object' ? saved : {}, pick = <T extends string>(L: readonly (readonly [T, string])[], v: unknown, other: T) => L.find((x) => x[0] === v)?.[0] ?? other, each: Look['each'] = {}
+  for (const [id, v] of Object.entries<any>(s.each && typeof s.each === 'object' ? s.each : {})) { const p = byId.get(id); if (!p || !v) continue; const name = FIXED.includes(p) ? '' : String(v.name ?? '').trim().slice(0, LONGEST_NAME), tone = TONES.find((x) => x[0] === v.tone)?.[0]; if (name || tone) each[id] = { ...(name && { name }), ...(tone && { tone }) } }
+  return { face: pick(FACES, s.face, 'classic'), tone: pick(TONES, s.tone, 'auto'), h24: s.h24 === true, sec: s.sec === true, line: s.line === 'date' || s.line === 'none' ? s.line : 'gap', cards: s.cards === true, each }
+}
 /** The places that fit what is typed: names that start with it first. */
 export function findPlaces(text: string): Place[] { const q = plain(text.trim()); if (!q) return []; const rank = (p: Place) => (plain(p.country) === q || p.words.split(' ').includes(q) ? 0 : plain(p.country).startsWith(q) ? 1 : p.words.split(' ').some((w) => w.startsWith(q)) ? 2 : p.words.includes(q) ? 3 : 9); return PLACES.map((p) => [rank(p), p] as const).filter((x) => x[0] < 9).sort((a, b) => a[0] - b[0]).map((x) => x[1]) }
 export const COMMON = ['GB:Europe/London', 'US:America/Los_Angeles', 'CA:America/Toronto', 'GH:Africa/Accra', 'KE:Africa/Nairobi', 'ZA:Africa/Johannesburg', 'AE:Asia/Dubai', 'IN:Asia/Calcutta', 'PH:Asia/Manila', 'AU:Australia/Sydney'].map((id) => byId.get(id)!).filter(Boolean)

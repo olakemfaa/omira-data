@@ -277,6 +277,6 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 
 ## World clock on the dashboard (December 22, 2026)
 
-- Everybody in the Omira workspace sees it under the banner. Nigeria (WAT) and US Eastern (EST, EDT in summer) are fixed in `shared/places.ts` for the whole team: nobody can change or remove them, and Customize does not hide them.
-- Each person adds up to 4 more countries. They are saved in that person's `prefs.clocks`.
+- Everybody in the Omira workspace sees it under the banner. Nigeria (WAT) and US Eastern (EST, EDT in summer) are fixed in `shared/places.ts` for the whole team: nobody can rename or remove them, and Customize does not hide them. Their place in the row and their color are up to each person.
+- Each person adds up to 4 more countries. All clocks are saved in their order in that person's `prefs.clocks`, the look (10 designs, 8 colors, 24-hour time, date, second hand, cards, own names) in `prefs.clockLook`. `clockLook` in `shared/places.ts` turns anything unknown into the usual look.
 - `tests/worldclock.test.ts` checks the places and time differences, `tests/worldclock.try.ts` the screens for every job and width.
