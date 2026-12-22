@@ -362,6 +362,8 @@ h1, h2, h3 { letter-spacing: -.005em } h1 { font-size: 34px; line-height: 1.15 }
   .hero { padding: 26px 22px; min-height: 0; border-radius: 22px } .hero::after { width: 60%; opacity: .55 } .hero h1 { font-size: 36px } .hero p { font-size: 15px } .goal { padding: 24px 22px; border-radius: 22px } .goal b { font-size: 42px; margin-top: 8px }
   .gate { grid-template-columns: minmax(0, 1fr) } .gate .formside { padding: 32px 22px } .gate .box > .logo { margin-bottom: 28px; width: 130px } .gate .box h1 { font-size: 28px } .gate .in { min-height: 56px }
 }
+/* The sign-in / onboarding split is decorative; collapse to the single-column form on tablets and large phones in landscape (wider than the 900px phone breakpoint), so the form is never squeezed into half the screen. */
+@media (max-width: 1024px) { .gate { grid-template-columns: minmax(0, 1fr) } .gate .brandside { display: none } .gate .formside { padding: 32px 22px } }
 .hero > * { max-width: 560px } .hero::after { width: min(42%, 430px); -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%); mask-image: linear-gradient(90deg, transparent, #000 22%) }
 .figures { grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)) } .fig > span { font-size: 14.5px; line-height: 1.3 }
 .rail-me .grow { white-space: nowrap; flex: 1 0 auto; min-width: auto }
