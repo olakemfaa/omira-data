@@ -23,6 +23,8 @@ const HOME = (process.env.RINGCENTRAL_SERVER || 'https://platform.ringcentral.co
 type Keys = { client: string; secret: string; jwt: string; hook: string; sub: string }
 const keys = (): Keys | null => { const k = setting<any>('ringcentral', null); return k?.client ? { client: k.client, secret: k.secret ? unseal(k.secret) : '', jwt: k.jwt ? unseal(k.jwt) : '', hook: k.hook ? unseal(k.hook) : '', sub: k.sub ?? '' } : null }
 export const rcReady = () => !!keys()?.jwt
+// Which RingCentral extensions to bring recordings in from. An explicit list (chosen in Admin → Connections) wins; with none chosen, only extensions that belong to an active person here sync, so the other businesses on a shared RingCentral account are never imported until they are picked on purpose.
+const syncExts = (): string[] | null => { const k = setting<any>('ringcentral', null); return Array.isArray(k?.exts) ? k.exts.map(String) : null }
 let token = { v: '', until: 0 }
 
 /** RingCentral allows about 10 call-log and recording requests a minute for each user, so those are spaced out. */
@@ -70,6 +72,7 @@ async function take(rec: any): Promise<boolean> {
   if (!rec.recording?.id || !rec.recording.contentUri) return false
   const ext = rec.extension?.id ?? rec.from?.extensionId ?? rec.to?.extensionId ?? rec.legs?.find((l:any)=>l.extension?.id)?.extension?.id
   const uid = await personOf(ext)
+  const allow = syncExts(); if (allow ? !allow.includes(String(ext ?? '')) : !uid) return false // only chosen extensions (or, until any are chosen, only our own people's) sync
   const profile = callProfile('rc:' + rec.recording.id, /^in/i.test(rec.direction) ? undefined : rec.to?.phoneNumber, rec.startTime, uid)
   return workspace.run(profile, () => takeRecording(rec,uid))
 }
@@ -103,7 +106,12 @@ async function makeHook() {
 let checked = 0
 async function keepHook() { const k = keys(); if (!k || !HOOK() || Date.now() - checked < 6 * 36e5) return; checked = Date.now(); if (!k.sub) return makeHook(); const s = await api(`/restapi/v1.0/subscription/${k.sub}`).catch(() => null); if (!s || s.status !== 'Active') { if (s) await api(`/restapi/v1.0/subscription/${k.sub}`, { method: 'DELETE' }).catch(() => undefined); await makeHook() } }
 
-export const rcState = () => { const k = setting<any>('ringcentral', null); return { connected: !!k?.jwt, client: k?.client ?? '', server: HOME, last: setting('rc_sync', null), instant: !!k?.sub, instantNote: k?.subNote ?? null, webhook: HOOK(), lastEvent: setting('rc_event', null), paused: storagePaused(), unmatched: all("SELECT COUNT(*) n FROM calls WHERE provider='ringcentral' AND user_id IS NULL AND deleted_at IS NULL")[0]?.n ?? 0 } }
+/** Every extension on the RingCentral account, each marked with whether it belongs to a person here, so an admin can choose which ones to bring recordings in from. */
+export async function listExtensions() { const out: { id: string; name: string; email: string; ext: string; type: string; status: string; matched: boolean }[] = []; let page = 1
+  do { const r = await api(`/restapi/v1.0/account/~/extension?perPage=1000&page=${page}`); for (const e of r.records ?? []) { const mail = String(e.contact?.email ?? '').toLowerCase(), name = [e.contact?.firstName, e.contact?.lastName].filter(Boolean).join(' ') || e.name || ''; const matched = !!(mail ? one('SELECT id FROM users WHERE LOWER(email)=? OR LOWER(zoom_email)=?', mail, mail) : name ? one("SELECT id FROM users WHERE LOWER(name)=LOWER(?) AND status='active'", name) : null); out.push({ id: String(e.id), name: name || `Extension ${e.extensionNumber ?? e.id}`, email: e.contact?.email ?? '', ext: String(e.extensionNumber ?? ''), type: String(e.type ?? ''), status: String(e.status ?? ''), matched }) } page = r.navigation?.nextPage ? page + 1 : 0 } while (page && page < 10)
+  return out.sort((a, b) => Number(b.matched) - Number(a.matched) || a.name.localeCompare(b.name)) }
+
+export const rcState = () => { const k = setting<any>('ringcentral', null); return { connected: !!k?.jwt, client: k?.client ?? '', server: HOME, last: setting('rc_sync', null), instant: !!k?.sub, instantNote: k?.subNote ?? null, webhook: HOOK(), lastEvent: setting('rc_event', null), paused: storagePaused(), exts: Array.isArray(k?.exts) ? (k.exts as string[]) : null, unmatched: all("SELECT COUNT(*) n FROM calls WHERE provider='ringcentral' AND user_id IS NULL AND deleted_at IS NULL")[0]?.n ?? 0 } }
 
 export function ringcentralRoutes(route: Route) {
   route('GET', '/api/ringcentral', { needs: ['connections', 2] }, () => rcState())
@@ -113,6 +121,10 @@ export function ringcentralRoutes(route: Route) {
     people.at = 0; checked = 0; if (HOOK() && !k.sub) await makeHook().catch(() => undefined); void rcSync(24).catch(() => undefined); return rcState()
   })
   route('DELETE', '/api/ringcentral', { needs: ['connections', 4], about: 'Disconnected RingCentral', kind: 'admin' }, async () => { const k = keys(); if (k?.sub) await api(`/restapi/v1.0/subscription/${k.sub}`, { method: 'DELETE' }).catch(() => undefined); saveSetting('ringcentral', null); token = { v: '', until: 0 } })
+  // The list of extensions on the account, so an admin can tick which ones sync. Not stored until saved.
+  route('GET', '/api/ringcentral/extensions', { needs: ['connections', 4], kind: 'admin' }, async () => { if (!rcReady()) throw new AppError(409, 'ringcentral', 'Connect RingCentral first.'); people.at = 0; return { extensions: await listExtensions(), chosen: syncExts() } })
+  // Choose which extensions sync. An empty list means none sync; leaving it unset (null) means only our own people's extensions do.
+  route('PUT', '/api/ringcentral/extensions', { needs: ['connections', 4], about: 'Chose which RingCentral extensions sync', kind: 'admin', body: z.object({ ids: z.array(z.string().trim().max(40)).max(500) }) }, (_a, q) => { const k = setting<any>('ringcentral', null); if (!k?.jwt) throw new AppError(409, 'ringcentral', 'Connect RingCentral first.'); saveSetting('ringcentral', { ...k, exts: [...new Set(q.body.ids.map(String))] }); return rcState() })
   route('POST', '/api/ringcentral/sync', { needs: ['connections', 3], limit: 6, about: 'Checked RingCentral for new recordings', kind: 'admin', body: z.object({ days: z.number().int().min(1).max(30).optional() }).optional() }, async (_a, q) => { if (!rcReady()) throw new AppError(409, 'ringcentral', 'Connect RingCentral first.'); people.at = 0; return rcSync(24 * (q.body?.days ?? 7)) })
   // Play or download a recording that is kept at RingCentral. The same people who may open the call may hear it.
   route('GET', '/api/calls/:id/recording', { needs: ['calls', 1], kind: 'download' }, async (a, q) => {

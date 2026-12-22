@@ -99,6 +99,20 @@ function PhoneAccess({ connected }: { connected: boolean }) {
   }}</Load>
 }
 
+function Extensions({ r, done }: { r: any; done: () => void }) {
+  const [list, setList] = useState<any[] | null>(null), [sel, setSel] = useState<Set<string>>(new Set(r.exts ?? [])), [busy, act] = useAct()
+  const load = () => act(async () => { const x = await api('GET', '/api/ringcentral/extensions'); setList(x.extensions); setSel(new Set(x.chosen ?? x.extensions.filter((e: any) => e.matched).map((e: any) => e.id))) })
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const save = () => act(async () => { await api('PUT', '/api/ringcentral/extensions', { ids: [...sel] }); setList(null); done() }, 'Saved which extensions sync')
+  return <div className="stack"><h3>Which extensions sync</h3>
+    {r.exts == null ? <p className="soft">Right now only your own team’s extensions sync, so the other businesses on this RingCentral account are left out. Choose an exact list below if you want to add others, such as your call queue.</p>
+      : r.exts.length === 0 ? <Alert tone="warn">No extensions are chosen, so no recordings are syncing. Pick at least one below.</Alert>
+      : <p className="soft">{r.exts.length} {r.exts.length === 1 ? 'extension syncs' : 'extensions sync'}. Everything else on the account is left out.</p>}
+    {list == null ? <div><Button busy={busy} onClick={load}>Choose extensions</Button></div>
+      : <>{list.length ? <div className="stack tight">{list.map((e) => <Switch key={e.id} value={sel.has(e.id)} onChange={() => toggle(e.id)} label={`${e.name}${e.ext ? ` · ${e.ext}` : ''}${e.matched ? ' — your team' : e.email ? ` · ${e.email}` : ''}`} />)}</div> : <p className="soft">No extensions found on the account.</p>}
+        <div className="row wrap"><Button kind="main" busy={busy} onClick={save}>Save choice</Button><span className="soft">{sel.size} chosen. Only these sync; nothing from the others comes in.</span></div></>}
+  </div>
+}
 function RingCentral({ r, done }: { r: any; done: () => void }) {
   const [v, setV] = useState({ client: r.client ?? '', secret: '', jwt: '' }), [busy, act] = useAct(), [ask, setAsk] = useState(false), edit = can('connections', 4)
   return <Card title="RingCentral" text="Your team can call from the dock or the RingCentral app. Recorded calls are filed against the caller and lead. The AI writes it out, rates it against your script and coaches the caller." acts={<Tag tone={r.connected ? 'good' : 'idle'}>{r.connected ? 'Connected' : 'Not connected'}</Tag>}><div className="stack">
@@ -110,6 +124,7 @@ function RingCentral({ r, done }: { r: any; done: () => void }) {
     <h3>2. Make the app in RingCentral</h3><p>Sign in at developers.ringcentral.com with a Super Admin account. Choose Register App, REST API App, Server-only (No UI), and JWT auth flow. Give it these permissions: Read Call Log, Read Call Recording, Read Accounts, and Call Control (for instant updates). Then open Credentials, JWT, and create one for this app. Copy the three values here.</p>
     <div className="stack"><Text label="Client ID" value={v.client} onChange={(client) => setV({ ...v, client })} disabled={!edit} /><Text label="Client secret" type="password" autoComplete="off" placeholder={r.connected ? 'Saved. Type a new one to change it' : ''} value={v.secret} onChange={(secret) => setV({ ...v, secret })} disabled={!edit} /><Text label="JWT" type="password" autoComplete="off" placeholder={r.connected ? 'Saved. Paste a new one to change it' : ''} value={v.jwt} onChange={(jwt) => setV({ ...v, jwt })} disabled={!edit} />
       {edit && <div className="row wrap"><Button kind="main" icon={Plug} busy={busy} disabled={!v.client || (!r.connected && (!v.secret || !v.jwt))} onClick={() => act(async () => { await api('PUT', '/api/ringcentral', { client: v.client, secret: v.secret || undefined, jwt: v.jwt || undefined }); setV((x) => ({ ...x, secret: '', jwt: '' })); done() }, 'RingCentral is connected')}>Connect</Button>{r.connected && <><Button icon={RefreshCw} busy={busy} onClick={() => act(async () => { await api('POST', '/api/ringcentral/sync', { days: 7 }); done() }, 'Checked RingCentral for calls')}>Bring in the last 7 days</Button><Button kind="risk" onClick={() => setAsk(true)}>Disconnect</Button></>}</div>}</div>
+    {r.connected && edit && <Extensions r={r} done={done} />}
     <h3>3. Instant updates</h3>{r.webhook ? <p className="soft">{r.instant ? `On. RingCentral tells the app when a call ends${r.lastEvent ? `. Last news ${ago(r.lastEvent.at)}` : ''}.` : `Off${r.instantNote ? `: ${r.instantNote}` : ''}. The app still checks RingCentral every 5 minutes.`}</p> : <p className="soft">The app checks RingCentral every 5 minutes.</p>}
     <h3>4. What the AI listens for</h3><p className="soft">The AI grades each call against your approved script and your grading checklist. Change them under Sales, Scripts and rules.</p>
   </div>{ask && <Confirm title="Disconnect RingCentral?" text="New calls stop coming in. Calls already here stay, but recordings kept only at RingCentral will no longer play." yes="Disconnect" onClose={() => setAsk(false)} onYes={async () => { await api('DELETE', '/api/ringcentral'); done() }} />}</Card>
