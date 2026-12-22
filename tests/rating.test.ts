@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 const dir = mkdtempSync(join(tmpdir(), 'omira-rating-')); Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', LOG_LEVEL: 'error' })
 const { build } = await import('../server/main.ts'), { all, closeDb, insert, json, now, one, run, uuid } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts'), { settle } = await import('../server/jobs.ts'), { today } = await import('../server/time.ts')
 const { NOT_RATED, ratingFits, ratingText, wanted } = await import('../shared/rating.ts')
-const app = await build(); after(async () => { await settle(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) })
+const app = await build(); after(async () => { await settle(); await new Promise((r) => setTimeout(r, 1500)); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) })
 type Me = { cookie: string; csrf: string; id: string }
 async function req(me: Me, method: string, url: string, body?: any) { const r = await app.inject({ method: method as any, url, headers: { host: '127.0.0.1:4780', cookie: me.cookie, 'x-csrf': me.csrf, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, payload: body !== undefined ? JSON.stringify(body) : undefined }); let j: any; try { j = r.json() } catch { j = r.body } return { s: r.statusCode, j } }
 const ok = (x: { s: number; j: any }) => { assert.equal(x.s, 200, JSON.stringify(x.j).slice(0, 400)); return x.j }

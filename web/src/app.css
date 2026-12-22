@@ -816,9 +816,9 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0 } fieldset.plain
 
 /* Phones: list pages start sooner, and no text is too small to read */
 @media (max-width: 760px) {
-  .records > .ph { flex-wrap: nowrap; align-items: center; margin-bottom: 10px } .records > .ph > div:first-child { flex: 1 1 0 } .records > .ph p { display: none } .records > .ph .acts { flex: none; width: auto; flex-wrap: nowrap; gap: 6px } .records > .ph h1 { overflow: hidden; text-overflow: ellipsis } .records > .ph .stats-btn { width: 38px; padding: 0; justify-content: center }
-  /* More than three buttons do not fit beside the title, so they go under it. */
-  .records > .ph:has(> .acts > :nth-child(4)) { flex-wrap: wrap } .records > .ph:has(> .acts > :nth-child(4)) > div:first-child { flex: 1 0 100% } .records > .ph > .acts:has(> :nth-child(4)) { flex: 1 0 100%; flex-wrap: wrap }
+  .records > .ph { align-items: center; margin-bottom: 10px } .records > .ph > div:first-child { flex: 1 1 110px } .records > .ph p { display: none } .records > .ph .acts { flex: none; width: auto; flex-wrap: nowrap; gap: 6px } .records > .ph h1 { overflow: hidden; text-overflow: ellipsis } .records > .ph .stats-btn { width: 38px; padding: 0; justify-content: center }
+  /* Buttons that do not fit beside the title go under it, and more than three always do. */
+  .records > .ph:has(> .acts > :nth-child(4)) > div:first-child { flex: 1 0 100% } .records > .ph > .acts:has(> :nth-child(4)) { flex: 1 0 100%; flex-wrap: wrap }
   .list-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none } .list-tools::-webkit-scrollbar { display: none } .list-tools > * { flex: none } .list-tools > .look { flex: 1 0 170px; min-width: 0; order: -1 } .list-tools > select, .list-tools > .field { width: auto; max-width: 180px } .status-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px } .status-chips::-webkit-scrollbar { display: none } .status-chips > * { flex: none }
   .sheet-paper { padding: 20px 18px } .sheet-paper > header { gap: 12px } .sheet-paper > header img { height: 32px } .sheet-paper dl { grid-template-columns: 1fr 1fr } .win-tools { display: grid; grid-template-columns: 1fr 1fr } .win-tools > * { min-width: 0; width: 100% }
 }
