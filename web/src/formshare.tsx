@@ -1,4 +1,4 @@
-// Sending a form: its link, and a QR code in Omira's colors with the logo, ready to send or print. And deleting one.
+// Sending a form: its link, and a QR code in Naijomi green with the logo, ready to send or print. And deleting one.
 import { useEffect, useState } from 'react'
 import { Copy, Download, Link2, Mail, MessageCircle, Share2 } from 'lucide-react'
 import { api, copy, go, isAdmin, many, stale, toast, useAct, useGet } from './lib.ts'
@@ -8,10 +8,10 @@ const load = (src: string) => new Promise<HTMLImageElement>((ok, no) => { const 
 /** One picture to send or print: the logo, the code, and what to do with it. */
 async function poster(qr: string, words: string, link: string): Promise<Blob> {
   const W = 1200, H = 1640, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!, side = 940
-  const [logo, code] = await Promise.all([load('/logo-light.svg'), load('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr)), document.fonts.load('600 78px Poppins'), document.fonts.load('500 34px Poppins')])
-  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); const lw = 560, lh = lw * 550 / 1140; g.drawImage(logo, (W - lw) / 2, 60, lw, lh); g.drawImage(code, (W - side) / 2, 350, side, side)
-  g.fillStyle = '#000'; g.fillRect(0, 1330, W, H - 1330); g.fillStyle = '#dc0505'; g.fillRect(0, 1330, W, 14); g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '600 78px Poppins, sans-serif'; g.fillText(words, W / 2, 1478)
-  const short = link.replace(/^https?:\/\//, ''); let px = 38; do g.font = `500 ${px}px Poppins, sans-serif`; while (g.measureText(short).width > W - 120 && --px > 16); g.fillStyle = '#d6d6d6'; g.fillText(short, W / 2, 1556)
+  const [logo, code] = await Promise.all([load('/naijomi-logo.svg'), load('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr)), document.fonts.load('600 78px Poppins'), document.fonts.load('500 34px Poppins')])
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); const lw = 720, lh = lw * 447 / 1280; g.drawImage(logo, (W - lw) / 2, 74, lw, lh); g.drawImage(code, (W - side) / 2, 350, side, side)
+  g.fillStyle = '#007a3f'; g.fillRect(0, 1330, W, H - 1330); g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '600 78px Poppins, sans-serif'; g.fillText(words, W / 2, 1478)
+  const short = link.replace(/^https?:\/\//, ''); let px = 38; do g.font = `500 ${px}px Poppins, sans-serif`; while (g.measureText(short).width > W - 120 && --px > 16); g.fillStyle = '#e6f4ec'; g.fillText(short, W / 2, 1556)
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('The picture could not be made. Try again.'))), 'image/png'))
 }
 const keep = (b: Blob, name: string) => { const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60_000) }

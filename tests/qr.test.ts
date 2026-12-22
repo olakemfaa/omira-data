@@ -21,4 +21,4 @@ test('the branded code opens the right link, with room to spare under the logo',
     assert.equal((await read(sharp(await sharp(svg).rotate(9, { background: '#fff' }).png().toBuffer()))).text, l, 'tilted'); assert.equal((await read(sharp(await sharp(svg).resize(420).jpeg({ quality: 35 }).toBuffer()))).text, l, 'squeezed by a chat app')
   }
 })
-test('it has the logo and colors of Omira, and nothing that could clash with the page', () => { const s = brandQr(LINKS[0]!); assert.match(s, /#DC0505/); assert.match(s, /#F50808/); assert.ok(!/ id="/.test(s)); assert.ok(!/<script|<title/.test(s)) })
+test('it has the logo and green of Naijomi, and nothing that could clash with the page', () => { const s = brandQr(LINKS[0]!); assert.match(s, /#007A3F/); assert.match(s, /#007a3f/); assert.ok(!/#DC0505|#F50808/i.test(s), 'nothing red'); assert.ok(!/ id="/.test(s)); assert.ok(!/<script|<title/.test(s)) })
