@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BriefcaseBusiness, Camera, ChartColumn, Clock, Download, Film, GraduationCap, Mail, MapPin, MessageCircle, Phone, Play, SlidersHorizontal, UserCheck } from 'lucide-react'
 import { AGE_GROUPS, byKey, ENGLISH, EXPERIENCE, GENDERS, NG_STATES, TIMEZONES, WEEK } from '../../shared/schema.ts'
 import { zoneName } from '../../shared/zones.ts'
-import { api, can, day, download, go, many, num, size, stale, toast, todayIso, useAct, useGet } from './lib.ts'
+import { api, can, day, download, go, many, num, size, stale, toast, todayIso, useAct, useGet, useWide } from './lib.ts'
 import { A, Alert, Avatar, Button, Card, Confirm, Dialog, Drop, Field, Figures, Pick, RefPick, Seg, SkillPick, Stars, Tag, Text } from './ui.tsx'
 import { Bars, Ring } from './charts.tsx'
 import { Bar, useUps } from './interviews.tsx'
@@ -19,7 +19,7 @@ const live = (v: any) => v.status !== 'No longer available'
 function Numbers() {
   const s = useGet<any>('/api/stats/approved_vas?period=all'), x = s.data; if (!x?.total) return null
   const D = (k: string) => x.dims.find((d: any) => d.key === k), of = (k: string, v: string) => D(k)?.rows.find((r: any) => r.k === v)?.n ?? 0, link = (k: string) => (v: string) => (v === 'Other' ? null : yes(k, v)), age = (v: string) => { const g = AGE_GROUPS.find((y) => y[0] === v); return g ? `${HERE}?f.age.gte=${g[1]}&f.age.lte=${g[2]}` : null }
-  return <div className="stack" style={{ marginBottom: 18 }}><Figures items={[{ label: 'Ready to assign', value: num(of('status', 'Ready to assign')), to: yes('status', 'Ready to assign') }, { label: 'With a client', value: num(of('status', 'With a client')), to: yes('status', 'With a client') }, { label: 'All approved VAs', value: num(x.total), note: `${num(x.when.week)} added this week`, to: HERE }, { label: 'No intro video yet', value: num(of('has_video', 'No')), to: yes('has_video', 'No') }, { label: 'No picture yet', value: num(of('has_photo', 'No')), to: yes('has_photo', 'No') }]} />
+  return <div className="stack" style={{ marginBottom: 18 }}><Figures items={[{ label: 'Ready to assign', value: num(of('status', 'Ready to assign')), to: yes('status', 'Ready to assign') }, { label: 'With a client', value: num(of('status', 'With a client')), to: yes('status', 'With a client') }, { label: 'All approved VAs', value: num(x.total), note: `${num(x.when.week)} added this week`, to: HERE }, { label: 'No intro video yet', value: num(of('has_video', 'No')), note: `${num(of('has_photo', 'No'))} without a picture`, to: yes('has_video', 'No') }]} />
     <details><summary className="link" style={{ cursor: 'pointer' }}>Charts</summary><div className="cols mt">
       {D('skills')?.rows.length > 0 && <Card className="s6" title="Skills we have ready"><Bars rows={D('skills').rows} max={10} to={link('skills')} /></Card>}
       {D('state')?.rows.length > 0 && <Card className="s6" title="Where they live"><Bars rows={D('state').rows} max={10} to={link('state')} /></Card>}
@@ -37,7 +37,7 @@ export function VaFilters({ q, put }: { q: Record<string, string>; put: Put }) {
   const [skills, setSkills] = useState(false), all = q['f.skills.all'], any = q['f.skills'], has = (all ?? any ?? '').split('|').filter(Boolean), [way, setWay] = useState(any && !all ? 'any' : 'all')
   const set = (l: string[], w = way) => put({ 'f.skills.all': w === 'all' && l.length ? l.join('|') : null, 'f.skills': w === 'any' && l.length ? l.join('|') : null }), on = Object.keys(q).some((k) => k.startsWith('f.'))
   const pick = (label: string, k: string, anyone: string, options: (string | [string, string])[]) => <label className="va-f"><span>{label}</span><Pick small label={label} any={anyone} value={q[k] ?? ''} options={options} onChange={(v) => put({ [k]: v || null })} /></label>
-  return <div className="va-filters" role="group" aria-label="Filter the approved VAs">
+  const phone = !useWide(760), [open, setOpen] = useState(on), box = <div className="va-filters" role="group" aria-label="Filter the approved VAs">
     <div className="va-f"><span>Skills</span><Button size="small" icon={SlidersHorizontal} on={has.length > 0} onClick={() => setSkills(true)}>{has.length ? many(has.length, 'skill', 'skills') : 'Any skill'}</Button></div>
     {pick('Gender', 'f.gender', 'Anyone', GENDERS)}
     <div className="va-f va-age"><span>Age</span><div className="row"><Pick small label="Youngest age" any="From" value={q['f.age.gte'] ?? ''} options={AGES} onChange={(v) => put({ 'f.age.gte': v || null })} /><Pick small label="Oldest age" any="To" value={q['f.age.lte'] ?? ''} options={AGES} onChange={(v) => put({ 'f.age.lte': v || null })} /></div></div>
@@ -49,6 +49,7 @@ export function VaFilters({ q, put }: { q: Record<string, string>; put: Put }) {
     {on && <button type="button" className="link va-clear" onClick={() => put(Object.fromEntries(Object.keys(q).filter((k) => k.startsWith('f.')).map((k) => [k, null])))}>Clear all filters</button>}
     {skills && <Dialog wide title="Which skills do you need?" onClose={() => setSkills(false)} foot={<><Button onClick={() => set([])}>Clear</Button><Button kind="main" onClick={() => setSkills(false)}>Show results</Button></>}><div className="stack"><Seg label="How to match" value={way} options={[['all', 'Has every one'], ['any', 'Has at least one']]} onChange={(w) => { setWay(w); set(has, w) }} /><SkillPick opts={byKey.approved_vas!.fields.find((f) => f.k === 'skills')!.opts} value={has} onChange={(l) => set(l)} /></div></Dialog>}
   </div>
+  return phone ? <div className="va-fold"><Button wide icon={SlidersHorizontal} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide the filters' : 'Filter by skills, age, gender and more'}</Button>{open && box}</div> : box
 }
 
 // ---------- one card ----------
