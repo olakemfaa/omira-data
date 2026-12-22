@@ -806,6 +806,7 @@ test('alerts: admins hear about a problem once, and again when it is fixed', asy
   checkAlerts(); assert.equal(mine(), start + 1, 'the same problem is not sent again right away'); assert.equal(count(`SELECT COUNT(*) n FROM notifications WHERE user_id=? AND kind='system'`, setter.id), 0, 'only admins are told')
   taskOk('RingCentral check'); checkAlerts(); assert.equal(mine(), start + 2); assert.equal(one(`SELECT title FROM notifications WHERE user_id=? ORDER BY at DESC, rowid DESC LIMIT 1`, boss.id)!.title, 'Back to normal')
   for (let i = 0; i < 4; i++) insert('jobs', { id: uuid(), kind: 'call', ref: 'x', state: 'failed', created_at: now(), finished_at: now(), attempts: 3 }); assert.ok(checkAlerts().some((x) => x.key === 'jobs')); run("DELETE FROM jobs WHERE ref='x'"); checkAlerts()
+  const { healthBeat, freeDiskIfLow } = await import('../server/alerts.ts'); const h = healthBeat(); assert.equal(typeof h.diskFreePct, 'number'); assert.ok(h.errors1h >= 0 && h.jobsFailing >= 0, 'health snapshot counts are sane'); const heal = freeDiskIfLow(); assert.ok(heal === null || Array.isArray(heal.actions), 'self-heal returns nothing or a list of actions it took')
 })
 
 test('passwords: six characters is the least, and the same rule runs in the forms and on the server', async () => {

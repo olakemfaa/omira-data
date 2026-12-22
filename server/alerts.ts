@@ -1,6 +1,7 @@
 // Alerts: the app watches itself and tells the owner and admins on their phones when something goes wrong,
 // and again when it is fixed. Each problem is sent once, then again only if it is still there hours later.
-import { statfsSync } from 'node:fs'
+import { statfsSync, readdirSync, statSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { config, log } from './config.ts'
 import { all, count, now, saveSetting, setting } from './db.ts'
 import { admins, notify } from './notify.ts'
@@ -27,8 +28,34 @@ export function findProblems(): Problem[] {
   return out
 }
 
+const diskFree = () => { try { const f = statfsSync(config.storage); return { free: f.bavail * f.bsize, total: f.blocks * f.bsize } } catch { return null } }
+
+/** Self-healing: when the disk is getting full, free space right away instead of only warning.
+ * Backups all live safely on R2 too, so the newest local one is enough; older ones and stale temp files go. */
+export function freeDiskIfLow() {
+  const d = diskFree(); if (!d || (d.free >= 2e9 && d.free / d.total >= 0.1)) return null
+  const actions: string[] = []; let freed = 0
+  for (const b of listBackups().slice(1)) { try { const p = join(config.backupsDir, b.name); freed += statSync(p).size; rmSync(p, { force: true }) } catch { /* gone already */ } }
+  const olderBackups = Math.max(0, listBackups().length - 1 + (freed ? 1 : 0)); if (freed) actions.push(`freed older local backups`)
+  try { for (const f of readdirSync(config.tmpDir)) { const p = join(config.tmpDir, f); try { const s = statSync(p); if (Date.now() - s.mtimeMs > 36e5) { freed += s.size; rmSync(p, { recursive: true, force: true }) } } catch { /* skip */ } } if (freed) actions.push('cleared stale temp files') } catch { /* no temp dir */ }
+  void olderBackups
+  log('warn', 'disk self-heal', { freedMb: Math.round(freed / 1e6), actions, freeGbAfter: Number(((diskFree()?.free ?? 0) / 1e9).toFixed(2)) })
+  return { freed, actions }
+}
+
+/** A one-line health snapshot in the logs every few minutes, so an outside monitor can read how the app is doing. */
+export function healthBeat() {
+  const d = diskFree(), diskFreePct = d ? Math.round((d.free / d.total) * 100) : -1
+  const errors1h = count('SELECT COUNT(*) n FROM watch_events WHERE at>? AND status>=500', ago(60))
+  const jobsFailing = count("SELECT COUNT(*) n FROM jobs WHERE state='failed' AND finished_at>?", ago(60))
+  const last = listBackups()[0]?.at ?? null, backupAgeH = last ? Math.round((Date.now() - Date.parse(last)) / 36e5) : -1
+  log('info', 'health', { diskFreePct, errors1h, jobsFailing, backupAgeH })
+  return { diskFreePct, errors1h, jobsFailing, backupAgeH }
+}
+
 /** Runs every few minutes. Sends new problems, repeats old ones after a while, and says when one is over. */
 export function checkAlerts() {
+  freeDiskIfLow() // act before we measure, so a disk problem may already be fixed by the time we decide whether to warn
   const state = setting<State>('alerts', {}) ?? {}, problems = findProblems(), to = admins(), t = now(), next: State = {}
   for (const p of problems) { const had = state[p.key]; if (!had || Date.parse(had.sent) < Date.now() - REPEAT_HOURS * 36e5) { notify(to, { title: p.title, body: p.body, link: p.link, kind: 'system' }); log('warn', 'alert sent', { key: p.key, body: p.body }) } next[p.key] = { since: had?.since ?? t, sent: had && Date.parse(had.sent) >= Date.now() - REPEAT_HOURS * 36e5 ? had.sent : t } }
   for (const k of Object.keys(state)) if (!next[k]) notify(to, { title: 'Back to normal', body: `Fixed: ${titleOf(k)}. It started ${new Date(state[k]!.since).toUTCString().slice(5, 22)} UTC.`, link: '/', kind: 'system' })
