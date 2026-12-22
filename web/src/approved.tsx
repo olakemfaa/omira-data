@@ -36,7 +36,7 @@ const AGES = Array.from({ length: 48 }, (_, i) => String(18 + i)), FULL = 'Full 
 export function VaFilters({ q, put }: { q: Record<string, string>; put: Put }) {
   const [skills, setSkills] = useState(false), all = q['f.skills.all'], any = q['f.skills'], has = (all ?? any ?? '').split('|').filter(Boolean), [way, setWay] = useState(any && !all ? 'any' : 'all')
   const set = (l: string[], w = way) => put({ 'f.skills.all': w === 'all' && l.length ? l.join('|') : null, 'f.skills': w === 'any' && l.length ? l.join('|') : null }), on = Object.keys(q).some((k) => k.startsWith('f.'))
-  const pick = (label: string, k: string, anyone: string, options: (string | [string, string])[]) => <label className="va-f"><span>{label}</span><Pick small any={anyone} value={q[k] ?? ''} options={options} onChange={(v) => put({ [k]: v || null })} /></label>
+  const pick = (label: string, k: string, anyone: string, options: (string | [string, string])[]) => <label className="va-f"><span>{label}</span><Pick small label={label} any={anyone} value={q[k] ?? ''} options={options} onChange={(v) => put({ [k]: v || null })} /></label>
   return <div className="va-filters" role="group" aria-label="Filter the approved VAs">
     <div className="va-f"><span>Skills</span><Button size="small" icon={SlidersHorizontal} on={has.length > 0} onClick={() => setSkills(true)}>{has.length ? many(has.length, 'skill', 'skills') : 'Any skill'}</Button></div>
     {pick('Gender', 'f.gender', 'Anyone', GENDERS)}
