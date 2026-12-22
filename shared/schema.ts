@@ -54,6 +54,8 @@ export const LEADER_BADGE = 'Lead appointment setter'
 export const DELIVERABLES = ['booking', 'callback', 'dm_name', 'email'] as const
 export const DELIVERABLE_NAMES: Record<(typeof DELIVERABLES)[number], string> = { booking: 'Meeting booked', callback: 'Callback', dm_name: "Decision maker's name", email: 'Email' }
 export const isSetterJob = (t?: string | null) => /appointment\s*sett|\bsetter\b/i.test(String(t ?? ''))
+/** Setter statistics are only about people whose job is appointment setter. Whoever leads them is not one, and neither is somebody else who makes a call. */
+export const countsAsSetter = (role: string, job?: string | null, badge?: string | null) => badge !== LEADER_BADGE && (String(job ?? '').trim() ? isSetterJob(job) && !/\b(director|manager|supervisor|leader|head|coach|trainer)\b|\blead (appointment )?setter|setters? (team )?lead\b/i.test(String(job)) : role === 'setter')
 export const JOIN_JOBS = ['Appointment setter', 'Virtual assistant', 'Omira Staff', 'Omira management']
 export const STAFF_KINDS = ['Virtual assistant', 'Omira Staff', 'Omira management']
 /** Assistants work for clients, so we also ask about their skills, English, internet, backup power and computer. Nobody else is asked. */

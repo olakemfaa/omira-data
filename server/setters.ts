@@ -9,7 +9,7 @@ import { byKey, LEADER_BADGE } from '../shared/schema.ts'
 import { keepHistory, save, scope } from './crud.ts'
 import type { Route } from './http.ts'
 import { notify } from './notify.ts'
-import { numbers } from './sales.ts'
+import { numbers, setterIds } from './sales.ts'
 import { DateTime, local, period, today, zone } from './time.ts'
 import { inIcl } from './workspace-db.ts'
 
@@ -66,11 +66,9 @@ export function remindSales() {
 // ---------- the scoreboard ----------
 const AWARDS: [string, string, string][] = [['dials', 'Most calls', 'calls'], ['bookings', 'Most meetings booked', 'booked'], ['held', 'Most meetings held', 'held'], ['dms', 'Most decision makers reached', 'decision makers'], ['dm_names', 'Most decision maker names', 'names'], ['emails', 'Most emails collected', 'emails'], ['callbacks', 'Most callbacks set', 'callbacks'], ['spoken', 'Most people spoken to', 'conversations']]
 function board(from: string, to: string, fromDay: string, toDay: string, label: string) {
-  const n = numbers({ from, to, fromDay, toDay, label }), meet = new Map(all("SELECT setter_id k, SUM(status='Held') held, SUM(status='Not held') missed, SUM(status IN ('Scheduled','Confirmed') AND starts_at<?) waiting FROM meetings WHERE deleted_at IS NULL AND starts_at>=? AND starts_at<? AND setter_id IS NOT NULL GROUP BY setter_id", now(), from, to).map((r) => [r.k, r]))
-  const people = all("SELECT u.id, u.name, u.avatar, s.badge FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL WHERE u.status='active' AND (u.role='setter' OR s.badge=?)", LEADER_BADGE), ids = new Set(people.map((p) => p.id))
-  for (const p of n.people) if (p.id !== '-' && !ids.has(p.id)) { const u = one('SELECT u.id, u.name, u.avatar, s.badge FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL WHERE u.id=?', p.id); if (u) { people.push(u); ids.add(u.id) } } for (const id of meet.keys()) if (!ids.has(id)) { const u = one('SELECT u.id, u.name, u.avatar, s.badge FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL WHERE u.id=?', id); if (u) { people.push(u); ids.add(u.id) } }
-  const by = new Map(n.people.map((p) => [p.id, p])), z = (v: any) => Number(v ?? 0)
-  const rows = people.map((u) => { const p: any = by.get(u.id) ?? {}, m = meet.get(u.id) ?? {}, held = z(m.held), missed = z(m.missed); return { id: u.id, name: u.name, avatar: u.avatar, leader: u.badge === LEADER_BADGE, dials: z(p.dials), spoken: z(p.spoken), dms: z(p.dms), dm_names: z(p.dm_names), emails: z(p.emails), callbacks: z(p.callbacks), bookings: z(p.bookings), held, missed, waiting: z(m.waiting), showRate: held + missed ? Math.round((held / (held + missed)) * 100) : null, connectRate: p.connectRate ?? null, bookingRate: p.bookingRate ?? null, dmRate: p.dmRate ?? null, emailRate: p.emailRate ?? null, perBooking: p.perBooking ?? null, talk: Math.round(z(p.talk) / 60), avgTalk: p.avgTalk ?? null, avgScore: p.avgScore ?? null } })
+  const S = setterIds(), n = numbers({ from, to, fromDay, toDay, label }, undefined, S), meet = new Map(all("SELECT setter_id k, SUM(status='Held') held, SUM(status='Not held') missed, SUM(status IN ('Scheduled','Confirmed') AND starts_at<?) waiting FROM meetings WHERE deleted_at IS NULL AND starts_at>=? AND starts_at<? AND setter_id IS NOT NULL GROUP BY setter_id", now(), from, to).filter((r) => S.has(r.k)).map((r) => [r.k, r]))
+  const by = new Map(n.people.map((p) => [p.id, p])), people = all('SELECT id, name, avatar, status FROM users').filter((u) => S.has(u.id) && (u.status === 'active' || by.has(u.id) || meet.has(u.id))), z = (v: any) => Number(v ?? 0)
+  const rows = people.map((u) => { const p: any = by.get(u.id) ?? {}, m = meet.get(u.id) ?? {}, held = z(m.held), missed = z(m.missed); return { id: u.id, name: u.name, avatar: u.avatar, dials: z(p.dials), spoken: z(p.spoken), dms: z(p.dms), dm_names: z(p.dm_names), emails: z(p.emails), callbacks: z(p.callbacks), bookings: z(p.bookings), held, missed, waiting: z(m.waiting), showRate: held + missed ? Math.round((held / (held + missed)) * 100) : null, connectRate: p.connectRate ?? null, bookingRate: p.bookingRate ?? null, dmRate: p.dmRate ?? null, emailRate: p.emailRate ?? null, perBooking: p.perBooking ?? null, talk: Math.round(z(p.talk) / 60), avgTalk: p.avgTalk ?? null, avgScore: p.avgScore ?? null } })
   // The ranking: meetings held first, then booked, then calls.
   rows.sort((a, b) => b.held - a.held || b.bookings - a.bookings || b.dials - a.dials || a.name.localeCompare(b.name))
   const total = rows.reduce((o: any, r) => { for (const k of ['dials', 'spoken', 'dms', 'dm_names', 'emails', 'callbacks', 'bookings', 'held', 'missed', 'waiting', 'talk']) o[k] = (o[k] ?? 0) + (r as any)[k]; return o }, {})

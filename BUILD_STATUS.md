@@ -2,7 +2,14 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
-## Setter statistics and reports Â· December 22, 2026 (Claude)
+## Only appointment setters are in setter statistics · December 22, 2026 (Claude)
+
+- Ola's rule: making calls does not make somebody a setter. Only people whose job is appointment setter are on the scoreboard or in any setter statistic. The setter leader is not one.
+- `countsAsSetter()` in `shared/schema.ts` decides, from the job title on the staff record (or the account role when there is no job title). A leader badge, or a title such as director, manager or lead, does not count. `setterIds()` in `server/sales.ts` gives the people. It is worked out each time, so changing a job title changes the statistics, past ones included.
+- Used by: scoreboard and awards, setter statistics, weekly, monthly and quarterly reports and their messages, today's goals, the setter hub for managers, the daily log, and the "calling much less" and "no bookings yesterday" warnings.
+- Not changed: Calling numbers and the Calls page still count every call by everybody, and commissions work as before.
+
+## Setter statistics and reports · December 22, 2026 (Claude)
 
 - `server/setterstats.ts`, `web/src/setterstats.tsx`. Pages `/sales/stats` and `/sales/reports`, each with its own permission (`setterstats`, `setterreports`; 1 is their own numbers, 2 is everybody's). `statsGrants()` in `db.ts` gave them once to whoever already had calling numbers or the setter hub.
 - Nothing is stored for a report. It reads `numbers()` for its own days, so a corrected result is right in old reports too. A report is ready at 6 PM on the last day of its week, month or quarter; `reportReminders()` (from `remind()`) tells everybody who sees all numbers, and each setter who called gets their own. An unfinished report is compared with the same days of the period before.

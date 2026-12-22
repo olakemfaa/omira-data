@@ -15,7 +15,7 @@ import { leadStage } from './rules.ts'
 import { enqueue, jobFor } from './jobs.ts'
 import { onTheClock } from './hub.ts'
 import { DateTime, dayOf, laterMonths, local, period, today, zone, type Span } from './time.ts'
-import { byKey, setterGoal, DEFAULT_RUBRIC, DELIVERABLES, NO_TALK, OUTCOMES, type Criterion } from '../shared/schema.ts'
+import { byKey, countsAsSetter, setterGoal, DEFAULT_RUBRIC, DELIVERABLES, NO_TALK, OUTCOMES, type Criterion } from '../shared/schema.ts'
 
 export const rubric = () => setting<Criterion[]>('rubric', DEFAULT_RUBRIC)
 export const TALKED = (o: string) => !NO_TALK.includes(o) && !['Wrong number', 'Other'].includes(o)
@@ -106,9 +106,11 @@ type N = Record<(typeof KEYS)[number], number> & { answered: number; interested:
 const zero = (): N => ({ dials: 0, spoken: 0, dms: 0, dm_names: 0, emails: 0, callbacks: 0, bookings: 0, talk: 0, answered: 0, interested: 0, scored: 0, score: 0, wrap: 0, wraps: 0 })
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : null)
 export const ratios = (n: N) => ({ ...n, connectRate: pct(n.spoken, n.dials), dmRate: pct(n.dms, n.dials), emailRate: pct(n.emails, n.dials), dmNameRate: pct(n.dm_names, n.dials), callbackRate: pct(n.callbacks, n.dials), bookingRate: pct(n.bookings, n.dials), dmBookingRate: pct(n.bookings, n.dms), perBooking: n.bookings ? Math.round(n.dials / n.bookings) : null, avgTalk: n.spoken ? Math.round(n.talk / n.spoken) : null, avgWrap: n.wraps ? Math.round(n.wrap / n.wraps) : null, avgScore: n.scored ? Math.round(n.score / n.scored) : null })
-/** Counts come from real calls. A day somebody typed in by hand replaces that person's counted day. */
-export function numbers(s: Span, userId?: string) {
-  const calls = all(`SELECT user_id, started_at, outcome, got_callback, human, dm_reached, dm_name_got, email_got, seconds, wrap_seconds, COALESCE(manager_score, score) score FROM calls WHERE deleted_at IS NULL AND direction='Outbound' AND confirmed_at IS NOT NULL AND started_at>=? AND started_at<? ${userId ? 'AND user_id=?' : ''}`, ...[s.from, s.to, ...(userId ? [userId] : [])]), manual = all(`SELECT * FROM setter_days WHERE day>=? AND day<=? ${userId ? 'AND user_id=?' : ''}`, ...[s.fromDay, s.toDay, ...(userId ? [userId] : [])]), typed = new Set(manual.map((m) => `${m.user_id}|${m.day}`))
+/** Everybody whose job is appointment setter, by the job title on their staff record, or by their role when there is none. Every setter statistic is about these people only. */
+export const setterIds = () => new Set(all('SELECT u.id, u.role, s.job_title, s.badge FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL').filter((u) => countsAsSetter(u.role, u.job_title, u.badge)).map((u) => u.id as string))
+/** Counts come from real calls. A day somebody typed in by hand replaces that person's counted day. With `only`, everybody else's calls are left out. */
+export function numbers(s: Span, userId?: string, only?: Set<string>) {
+  const calls = all(`SELECT user_id, started_at, outcome, got_callback, human, dm_reached, dm_name_got, email_got, seconds, wrap_seconds, COALESCE(manager_score, score) score FROM calls WHERE deleted_at IS NULL AND direction='Outbound' AND confirmed_at IS NOT NULL AND started_at>=? AND started_at<? ${userId ? 'AND user_id=?' : ''}`, ...[s.from, s.to, ...(userId ? [userId] : [])]).filter((c) => !only || only.has(c.user_id)), manual = all(`SELECT * FROM setter_days WHERE day>=? AND day<=? ${userId ? 'AND user_id=?' : ''}`, ...[s.fromDay, s.toDay, ...(userId ? [userId] : [])]).filter((m) => !only || only.has(m.user_id)), typed = new Set(manual.map((m) => `${m.user_id}|${m.day}`))
   const total = zero(), people = new Map<string, N>(), days = new Map<string, N>(), cell = new Map<string, N>(), hours = Array.from({ length: 24 }, () => ({ dials: 0, spoken: 0, bookings: 0 })), results: Record<string, number> = {}, get = (m: Map<string, N>, k: string) => { let x = m.get(k); if (!x) m.set(k, (x = zero())); return x }
   for (const c of calls) { const d = dayOf(c.started_at), u = c.user_id ?? '-', bins = [total, get(people, u), get(days, d), get(cell, `${u}|${d}`)], over = typed.has(`${u}|${d}`); results[c.outcome ?? 'Other'] = (results[c.outcome ?? 'Other'] ?? 0) + 1; const h = hours[local(c.started_at).hour]!; h.dials++; if (c.human) h.spoken++; if (c.outcome === 'Meeting booked') h.bookings++; for (const b of bins) { if (!over) { b.dials++; if (c.human) b.spoken++; if (c.dm_reached) b.dms++; if (c.dm_name_got) b.dm_names++; if (c.email_got) b.emails++; if (c.outcome === 'Callback requested' || c.got_callback) b.callbacks++; if (c.outcome === 'Meeting booked') b.bookings++; if (c.human) b.talk += c.seconds ?? 0 } if (c.outcome === 'Interested') b.interested++; if (c.score !== null) { b.scored++; b.score += c.score } if (c.wrap_seconds !== null) { b.wraps++; b.wrap += c.wrap_seconds } } }
   for (const m of manual) for (const b of [total, get(people, m.user_id), get(days, m.day), get(cell, `${m.user_id}|${m.day}`)]) for (const k of KEYS) b[k] += m[k] ?? 0
@@ -119,7 +121,7 @@ export function numbers(s: Span, userId?: string) {
 export function setterProgress(n: ReturnType<typeof numbers>, userId?: string) {
   if (n.span.fromDay !== n.span.toDay || n.span.fromDay !== today()) return []
   const byId = new Map(n.people.map(p => [p.id, p]))
-  const setters = all("SELECT id, name FROM users WHERE role='setter' AND status='active'" + (userId ? ' AND id=?' : '') + ' ORDER BY name', ...(userId ? [userId] : []))
+  const S = setterIds(), setters = all("SELECT id, name FROM users WHERE status='active'" + (userId ? ' AND id=?' : '') + ' ORDER BY name', ...(userId ? [userId] : [])).filter((u) => S.has(u.id))
   return setters.map(({ id, name }) => {
     const entry = byId.get(id)
     const { dials, bookings } = entry ?? zero()

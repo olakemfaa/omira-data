@@ -9,7 +9,7 @@ import { byKey, setterGoal, SETTER_DIALS } from '../shared/schema.ts'
 import { save, scope, shape } from './crud.ts'
 import { csv, sendFile, type Route } from './http.ts'
 import { notify } from './notify.ts'
-import { numbers, ratios, stopDialing } from './sales.ts'
+import { numbers, ratios, setterIds, stopDialing } from './sales.ts'
 import { dayOf, local, period, zone } from './time.ts'
 
 export const isSetter = (a: Actor) => a.role === 'setter'
@@ -55,8 +55,8 @@ export function closeForgotten() {
 
 const who = (a: Actor, u?: string) => (level(a, 'daylog') >= 2 ? u || undefined : a.userId)
 function log(a: Actor, q: Record<string, string>, only: string | undefined = who(a, q.user)) {
-  const s = period(q.period ?? '30', q.from, q.to), u = only, w = `k.started_at>=? AND k.started_at<?${u ? ' AND k.user_id=?' : ''}`, p = [s.from, s.to, ...(u ? [u] : [])], L = shifts(w, ...p), D = days(L), by = group(L, (x) => x.day), line = [...by].sort((x, y) => x[0].localeCompare(y[0])).map(([day, S]) => ({ day, ...add(S) }))
-  return { span: s, total: add(L), worked: D.length, met: D.filter((d) => d.met).length, days: D, line, results: results(w, ...p), people: [...group(L, (x) => x.user_id).values()].map((S) => { const d = days(S); return { id: S[0]!.user_id, name: S[0]!.name, days: d.length, met: d.filter((x) => x.met).length, ...add(S) } }).sort((x, y) => y.bookings - x.bookings || y.dials - x.dials) }
+  const s = period(q.period ?? '30', q.from, q.to), u = only, w = `k.started_at>=? AND k.started_at<?${u ? ' AND k.user_id=?' : ''}`, p = [s.from, s.to, ...(u ? [u] : [])], S = setterIds(), L = shifts(w, ...p).filter((k) => u || S.has(k.user_id)), D = days(L), by = group(L, (x) => x.day), line = [...by].sort((x, y) => x[0].localeCompare(y[0])).map(([day, S]) => ({ day, ...add(S) }))
+  return { span: s, total: add(L), worked: D.length, met: D.filter((d) => d.met).length, days: D, line, results: results(w + (u ? '' : ' AND k.user_id IN (SELECT value FROM json_each(?))'), ...p, ...(u ? [] : [JSON.stringify([...S])])), people: [...group(L, (x) => x.user_id).values()].map((S) => { const d = days(S); return { id: S[0]!.user_id, name: S[0]!.name, days: d.length, met: d.filter((x) => x.met).length, ...add(S) } }).sort((x, y) => y.bookings - x.bookings || y.dials - x.dials) }
 }
 function mine(a: Actor) {
   const t = period('today'), k = open(a.userId), L = shifts('k.user_id=? AND (k.started_at>=? OR k.ended_at IS NULL)', a.userId, t.from), day = numbers(t, a.userId).total, F = level(a, 'followups') && level(a, 'leads') >= 2 ? scope(a, byKey.followups!) : null, M = level(a, 'meetings') ? scope(a, byKey.meetings!) : null, soon = new Date(Date.now() - 36e5).toISOString()
@@ -70,9 +70,9 @@ function mine(a: Actor) {
   }
 }
 function team(a: Actor) {
-  const t = period('today'), L = shifts('(k.started_at>=? OR k.ended_at IS NULL)', t.from), by = group(L, (x) => x.user_id), n = numbers(t), N = new Map(n.people.map((p) => [p.id, p])), next = level(a, 'followups') < 2 ? [] : all("SELECT owner_id k, COUNT(*) n FROM followups WHERE status='Open' AND deleted_at IS NULL AND due_at<? GROUP BY owner_id", t.to), due = new Map(next.map((x) => [x.k, x.n]))
-  const rows = all("SELECT id, name, avatar FROM users WHERE role='setter' AND status='active' ORDER BY name").map((u) => { const S = by.get(u.id) ?? [], k = S.find((x) => !x.ended_at), d = N.get(u.id) ?? { dials: 0, bookings: 0 }; return { ...u, state: k ? (k.break_at ? 'On a break' : 'Working') : S.length ? 'Finished' : 'Not in yet', since: k?.break_at ?? k?.started_at ?? null, in: S.at(-1)?.started_at ?? null, out: k ? null : S[0]?.ended_at ?? null, due: due.get(u.id) ?? 0, ...add(S), goal: setterGoal(d) } })
-  const order = ['Working', 'On a break', 'Finished', 'Not in yet']; return { setter: false, zone: zone(), rows: rows.sort((x, y) => order.indexOf(x.state) - order.indexOf(y.state) || y.bookings - x.bookings || y.dials - x.dials), total: add(L), results: results('(k.started_at>=? OR k.ended_at IS NULL)', t.from), hours: n.hours, history: log(a, { period: '14' }, ''), target: SETTER_DIALS }
+  const t = period('today'), who = setterIds(), L = shifts('(k.started_at>=? OR k.ended_at IS NULL)', t.from).filter((k) => who.has(k.user_id)), by = group(L, (x) => x.user_id), n = numbers(t, undefined, who), N = new Map(n.people.map((p) => [p.id, p])), next = level(a, 'followups') < 2 ? [] : all("SELECT owner_id k, COUNT(*) n FROM followups WHERE status='Open' AND deleted_at IS NULL AND due_at<? GROUP BY owner_id", t.to), due = new Map(next.map((x) => [x.k, x.n]))
+  const rows = all("SELECT id, name, avatar FROM users WHERE status='active' ORDER BY name").filter((u) => who.has(u.id)).map((u) => { const S = by.get(u.id) ?? [], k = S.find((x) => !x.ended_at), d = N.get(u.id) ?? { dials: 0, bookings: 0 }; return { ...u, state: k ? (k.break_at ? 'On a break' : 'Working') : S.length ? 'Finished' : 'Not in yet', since: k?.break_at ?? k?.started_at ?? null, in: S.at(-1)?.started_at ?? null, out: k ? null : S[0]?.ended_at ?? null, due: due.get(u.id) ?? 0, ...add(S), goal: setterGoal(d) } })
+  const order = ['Working', 'On a break', 'Finished', 'Not in yet']; return { setter: false, zone: zone(), rows: rows.sort((x, y) => order.indexOf(x.state) - order.indexOf(y.state) || y.bookings - x.bookings || y.dials - x.dials), total: add(L), results: results('(k.started_at>=? OR k.ended_at IS NULL) AND k.user_id IN (SELECT value FROM json_each(?))', t.from, JSON.stringify([...who])), hours: n.hours, history: log(a, { period: '14' }, ''), target: SETTER_DIALS }
 }
 
 export function hubRoutes(route: Route) {
@@ -87,7 +87,7 @@ export function hubRoutes(route: Route) {
     if (x !== 'out') throw notFound(); if (busy(a.userId)) throw new AppError(409, 'busy', 'Finish the call you are on first, so its result is not lost.')
     finish(a, k, t, { note: q.body.note || null }); announce(one('SELECT * FROM clock WHERE id=?', k.id), 'out'); const s = shifts('k.id=?', k.id)[0]!; q.note({ action: 'Clocked out', detail: { hours: Math.round(s.worked / 36) / 100, dials: s.dials, bookings: s.bookings } }); return mine(a)
   })
-  route('GET', '/api/hub/log', D, (a, q) => ({ ...log(a, q.query), canPick: level(a, 'daylog') >= 2, canFix: level(a, 'daylog') >= 3, setters: level(a, 'daylog') >= 2 ? all("SELECT id, name FROM users WHERE role='setter' OR id IN (SELECT user_id FROM clock WHERE calling=1) ORDER BY name") : [] }))
+  route('GET', '/api/hub/log', D, (a, q) => ({ ...log(a, q.query), canPick: level(a, 'daylog') >= 2, canFix: level(a, 'daylog') >= 3, setters: level(a, 'daylog') >= 2 ? all("SELECT id, name FROM users WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name", JSON.stringify([...setterIds()])) : [] }))
   route('PUT', '/api/hub/shift/:id', { needs: ['daylog', 3], kind: 'sales', about: 'Corrected a shift', body: z.object({ started_at: z.string().datetime({ offset: true }), ended_at: z.string().datetime({ offset: true }).nullable(), breakMinutes: z.number().int().min(0).max(720) }) }, (a, q) => {
     const k = one('SELECT * FROM clock WHERE id=? AND calling=1', q.params.id); if (!k) throw notFound('That shift'); const b = q.body, from = new Date(b.started_at).toISOString(), to = b.ended_at ? new Date(b.ended_at).toISOString() : null, t = now()
     if (a.userId === k.user_id && a.role !== 'owner') throw denied('Ask somebody else to correct your own hours.'); if (k.ended_at && !to) throw new AppError(422, 'time', 'Give the time they clocked out.'); if (from > t || (to && to > t)) throw new AppError(422, 'time', 'That time has not happened yet.'); if (to && to <= from) throw new AppError(422, 'time', 'Clocking out must be after clocking in.'); if (secs(from, to ?? t) > 24 * 3600) throw new AppError(422, 'time', 'A shift cannot be longer than 24 hours.'); if (b.breakMinutes * 60 > secs(from, to ?? t)) throw new AppError(422, 'time', 'The break is longer than the shift.')
