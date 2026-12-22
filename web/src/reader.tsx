@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BookUser, Check as Yes, ChevronLeft, ChevronRight, ExternalLink, FileText, IdCard, ListOrdered, MonitorCheck, Quote, ScanFace, Shapes, TriangleAlert, UserRound, X as No, BriefcaseBusiness, Paperclip, type LucideIcon } from 'lucide-react'
 import { FILES, say, type Item } from '../../shared/forms.ts'
 import { day, num, oops, size, when } from './lib.ts'
-import { A, Avatar, Button, Pick, Seg, Stars, Tag } from './ui.tsx'
+import { A, Avatar, Button, Pick, Seg, Tag } from './ui.tsx'
+import { RatingCard } from './rating.tsx'
 
 // ---------- moving from one to the next ----------
 export type Steps = { at: number; total: number; prev?: () => void; next?: () => void }
@@ -24,9 +25,9 @@ export const ReadPage = ({ side, tabs, children }: { side: ReactNode; tabs?: Rea
 export function PersonSide({ row, sent, canEdit, busy, stages, set, extra }: { row: any; sent?: any; files: any[]; canEdit: boolean; busy: boolean; stages: readonly string[]; set: (o: any, said: string) => void; extra?: ReactNode }) {
   const quick = ([['Shortlisted', 'Shortlist'], ['Talent pool', 'Talent pool'], ['Rejected', 'Reject']] as const).filter(([k]) => k !== row.stage && row.stage !== 'Hired'), about = [row.gender, row.experience && `${row.experience === 'None yet' ? 'No experience yet' : `${row.experience} of experience`}`].filter(Boolean).join(', ')
   return <><section className="card person"><div className="row"><Avatar size="big" name={row.name} /><div className="grow"><b className="who">{row.age ? `${num(row.age)} years old` : 'Age not known'}</b><p>{[...new Set([row.city, row.state, row.country === 'Nigeria' && row.state ? null : row.country].filter(Boolean))].join(', ') || 'Place not known'}</p>{about && <p className="soft">{about}</p>}</div></div>
-    <div className="stage-now"><span className="soft">Stage</span><Tag v={row.stage} /></div>{canEdit && <>{quick.length > 0 && <div className="quick">{quick.map(([k, t]) => <Button key={k} size="small" busy={busy} onClick={() => set({ stage: k }, `Moved to ${k}`)}>{t}</Button>)}</div>}<Pick small label="Change the stage" value={row.stage ?? ''} options={[...stages]} onChange={(v) => set({ stage: v }, `Moved to ${v}`)} /><div className="row between"><span className="soft">Your rating</span><Stars size={17} value={Number(row.score ?? 0)} onChange={(v) => set({ score: v || null }, 'Rating saved')} /></div></>}</section>
+    <div className="stage-now"><span className="soft">Stage</span><Tag v={row.stage} /></div>{canEdit && <>{quick.length > 0 && <div className="quick">{quick.map(([k, t]) => <Button key={k} size="small" busy={busy} onClick={() => set({ stage: k }, `Moved to ${k}`)}>{t}</Button>)}</div>}<Pick small label="Change the stage" value={row.stage ?? ''} options={[...stages]} onChange={(v) => set({ stage: v }, `Moved to ${v}`)} /></>}</section>
+    <RatingCard key={row.id} p={row} edit={canEdit} />
     {sent?.checks?.length > 0 && <section className="card watch"><h3><TriangleAlert size={17} />Worth checking</h3><ul>{sent.checks.map((x: string) => <li key={x}>{x}</li>)}</ul></section>}
-    {row.review ? <section className="card rated"><h3>Rated {num(row.review)} out of 10{row.review_by ? ` by ${row.review_by}` : ''}</h3>{row.review_why && <p>{row.review_why}</p>}{row.review_on && <p className="faint">{day(row.review_on)}</p>}</section> : null}
     {extra && <section className="card stack person-extra">{extra}</section>}
     {sent?.again?.length > 0 && <section className="card"><h3>Also applied {sent.again.length === 1 ? 'one other time' : `${num(sent.again.length)} other times`}</h3><div className="list">{sent.again.map((x: any) => <A key={x.id} to={`/r/applicants/${x.id}`}><span className="grow">{day(x.at)}</span><Tag v={x.stage} /></A>)}</div></section>}</>
 }

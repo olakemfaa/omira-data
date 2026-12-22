@@ -14,6 +14,7 @@ import { sees, tierOf } from './levels.ts'
 import { rate } from './rules.ts'
 import { leadScores } from './mailcheck.ts'
 import { callFirst } from './callfirst.ts'
+import { NOT_RATED, wanted } from '../shared/rating.ts'
 import { KEPT, REF_TABLES, RESOURCES, byKey, type Level, type Field, type Resource } from '../shared/schema.ts'
 
 export const phoneNorm = (v: any) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d }
@@ -104,6 +105,7 @@ export function where(a: Actor, r: Resource, q: Record<string, string>) {
     if (key === 'tz' && r.key === 'leads') { const L = new Set(v.split('|')), sid = q['f.sheet_id'], z = inZones('t', all(`SELECT DISTINCT state FROM leads${sid ? ' WHERE sheet_id=?' : ''}`, ...(sid ? [sid] : [])).map((x) => x.state), (tz) => L.has(tz)); w.push(z?.sql ?? '0'); if (z) p.push(...z.p); continue }
     if (key === 'age' && have.has('birthday')) { const n = Number(v); if (!Number.isFinite(n)) continue; w.push("t.birthday IS NOT NULL AND t.birthday<>''"); if (op !== 'lte') { w.push('t.birthday<=?'); p.push(bornBefore(n)) } if (op !== 'gte') { w.push('t.birthday>?'); p.push(bornBefore(n + 1)) } continue }
     if (key === 'born_month' && have.has('birthday')) { w.push('SUBSTR(t.birthday,6,2)=?'); p.push(String(v).padStart(2, '0')); continue }
+    if (key === 'review' && r.key === 'applicants' && op === 'eq' && !v.startsWith('(')) { const L = wanted(v), n = L.filter((x) => x !== NOT_RATED), or = [...(n.length ? [`CAST(t.review AS INTEGER) IN (${n.map(() => '?').join(',')})`] : []), ...(L.includes(NOT_RATED) ? ['t.review IS NULL'] : [])]; w.push(or.length ? `(${or.join(' OR ')})` : '0'); p.push(...n.map(Number)); continue }
     if ((!f && !['created_at', 'created_by'].includes(key!)) || (f && !canField(a, f)) || f?.t === 'private') continue
     if (v === '(empty)') w.push(`(t.${key} IS NULL OR t.${key}='')`); else if (v === '(filled)') w.push(`t.${key} IS NOT NULL AND t.${key}<>''`)
     else if (f?.t === 'multi') { const L = v.split('|'), all = op === 'all'; w.push('(' + L.map(() => `t.${key} LIKE ?`).join(all ? ' AND ' : ' OR ') + ')'); p.push(...L.map((x) => '%"' + x.replace(/["%]/g, '') + '"%')) }
