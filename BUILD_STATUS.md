@@ -201,3 +201,11 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Lead quality `leads.quality` (0 to 100) is kept by SQLite triggers. `fillLeadQuality()` scores old rows in batches of 2,000 after the start. Data sheets open best first, and the dialer serves new leads best first.
 - Proposals: "Monthly quote" field, totals of monthly revenue in open proposals, quoted this month, won and lost, and a chart by month. Omira now shows these numbers too.
 - Test: 'setters: best leads first, deliverables on every call, ...' in tests/app.test.ts.
+
+## Team members, page permissions and the payment tracker · December 22, 2026 (Claude)
+- Permissions are one choice a page: hidden, can see, can edit. `shared/access.ts` translates between that and the saved levels; the server still checks levels. Every new page needs its place in `AREAS`.
+- Choices inside a page (`PARTS` in `shared/access.ts`) are saved as `part:<page>.<part>`: 1 hidden, 2 the smaller choice, 3 everything. Nothing saved means it follows its page, so nobody's access changes by itself. The server reads them with `part(actor, key)`. Fields carry `part` in `shared/schema.ts`.
+- `/r/staff` is cards (`web/src/members.tsx`) with a table view. `/api/team-directory` gives the public fields to everybody and contacts, pay and homes only to those allowed. Dollars show only on the total.
+- Fire (`POST /api/staff/:id/fire`) sets Former, the end date, and turns the account off in one step. Bring back is `/rehire`. Both are for admins, never on the owner or yourself.
+- There is no Payroll page. `/money/payroll` goes to `/r/staff_payments`, the payment tracker: salaries by month, and every payment. Payments are typed in naira; dollars are worked out for the profit figures.
+- Browser check: `npm run build`, then `node tests/team.try.ts` (SHOTS=folder saves pictures).

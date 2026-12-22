@@ -150,7 +150,7 @@ try {
         assert.doesNotMatch(await page.locator('dialog').innerText(),/Private owner|Monthly salary|Home address/)
         await page.keyboard.press('Escape')
         await page.locator('.person-card').filter({hasText:'Demo member'}).click()
-        await page.getByText('Private member',{exact:false}).waitFor()
+        await page.locator('dialog').getByText('Private member',{exact:false}).waitFor()
       }
       console.log(role, 'passed')
     } catch(e) { await capture('personal-error'); throw e }

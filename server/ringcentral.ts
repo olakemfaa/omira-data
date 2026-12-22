@@ -3,13 +3,14 @@
 // against the lead and the caller, and hands the recording to the AI to write out, rate and coach.
 // While storage is paused, recordings stay at RingCentral: they are played and downloaded from there, and the AI
 // borrows the audio for a moment and throws it away.
+import { part } from './auth.ts'
 import { workspace } from './workspace-db.ts'
 import { callProfile } from './workspace-calls.ts'
 import { randomBytes } from 'node:crypto'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { AppError, config, log, same, seal, unseal } from './config.ts'
+import { AppError, config, log, same, seal, unseal, denied } from './config.ts'
 import { all, now, one, saveSetting, setting, update } from './db.ts'
 import { store } from './files.ts'
 import type { Route } from './http.ts'
@@ -128,7 +129,7 @@ export function ringcentralRoutes(route: Route) {
   route('POST', '/api/ringcentral/sync', { needs: ['connections', 3], limit: 6, about: 'Checked RingCentral for new recordings', kind: 'admin', body: z.object({ days: z.number().int().min(1).max(30).optional() }).optional() }, async (_a, q) => { if (!rcReady()) throw new AppError(409, 'ringcentral', 'Connect RingCentral first.'); people.at = 0; return rcSync(24 * (q.body?.days ?? 7)) })
   // Play or download a recording that is kept at RingCentral. The same people who may open the call may hear it.
   route('GET', '/api/calls/:id/recording', { needs: ['calls', 1], kind: 'download' }, async (a, q) => {
-    const c = callRow(a, q.params.id!); if (c.provider !== 'ringcentral' || !c.media_url) throw new AppError(404, 'not_found', 'This call has no RingCentral recording.'); const r = await recordingOf(c), size = r.data.length, m = /^bytes=(\d*)-(\d*)$/.exec(String(q.req.headers.range ?? '')), ext = /wav/.test(r.type) ? 'wav' : 'mp3', name = `${String(c.title ?? 'call').slice(0, 60)} ${String(c.started_at ?? '').slice(0, 10)}.${ext}`, dl = q.query.download ? { download: name } : {}
+    const c = callRow(a, q.params.id!); if (part(a, 'calls.recordings') === 1) throw denied('Your account cannot open call recordings. Ask an admin.'); if (c.provider !== 'ringcentral' || !c.media_url) throw new AppError(404, 'not_found', 'This call has no RingCentral recording.'); const r = await recordingOf(c), size = r.data.length, m = /^bytes=(\d*)-(\d*)$/.exec(String(q.req.headers.range ?? '')), ext = /wav/.test(r.type) ? 'wav' : 'mp3', name = `${String(c.title ?? 'call').slice(0, 60)} ${String(c.started_at ?? '').slice(0, 10)}.${ext}`, dl = q.query.download ? { download: name } : {}
     if (m && (m[1] || m[2])) { const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; if (start >= size || start > end) return sendFile(q.reply, new Uint8Array(), r.type, { status: 416, headers: { 'content-range': `bytes */${size}` } }); return sendFile(q.reply, r.data.subarray(start, end + 1), r.type, { status: 206, headers: { 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes' }, ...dl }) }
     return sendFile(q.reply, r.data, r.type, { headers: { 'accept-ranges': 'bytes' }, ...dl })
   })

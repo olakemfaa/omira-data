@@ -1,4 +1,5 @@
 // The parts every screen leans on: talking to the server, moving between pages, and who is signed in.
+import { partAt } from '../../shared/access.ts'
 import { applyHoliday, setPreview } from './holidays.tsx'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
@@ -14,6 +15,8 @@ export const useApp = create<App>(() => ({ session: null, failed: '', version: 0
 export const set = useApp.setState, get = useApp.getState
 export const useUser = () => useApp((s) => s.session!.user!)
 export const can = (m: ModuleKey, l = 2) => (get().session?.user?.grants[m] ?? 0) >= l
+/** One thing inside a page, such as a layer of the map: 2 to see it, 3 for everything. The server checks the same. */
+export const canPart = (key: string, l = 2) => { const u = get().session?.user; return !!u && (u.role === 'owner' || partAt(u.grants, key, u.role === 'admin') >= l) }
 export const isAdmin = () => ['owner', 'admin'].includes(get().session?.user?.role ?? ''), isOwner = () => get().session?.user?.role === 'owner'
 
 // ---------- server ----------

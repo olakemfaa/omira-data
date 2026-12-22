@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'no
 import { promisify } from 'node:util'
 import { AppError, config, denied, seal, unseal } from './config.ts'
 import { all, insert, json, now, one, run, update, uuid } from './db.ts'
+import { partAt } from '../shared/access.ts'
 import { GRANTS, MODULES, type Level, type ModuleKey, type Role } from '../shared/schema.ts'
 
 const derive = promisify(scrypt) as (p: string, s: Buffer, n: number, o: object) => Promise<Buffer>, COST = { N: 32768, r: 8, p: 1, maxmem: 80 * 1024 * 1024 }
@@ -27,6 +28,10 @@ export const level = (a: Actor, m: ModuleKey): Level => {
 }
 /** Their own records, to look at but not change. */
 export const viewOnly = (a: Actor, m: string) => (a.grants as any)[`view:${m}`] === 1 && a.grants[m as ModuleKey] === 1
+/** One thing inside a page: 1 hidden, 2 the smaller choice, 3 everything. See PARTS in shared/access.ts. */
+export const part = (a: Actor, key: string) => (a.role === 'owner' ? 3 : partAt(a.grants, key, isAdmin(a)))
+/** The same, only when somebody chose it for this person: 0 when it just follows its page. */
+export const partChosen = (a: Actor, key: string): number => (a.role === 'owner' ? 0 : (a.grants as Record<string, number>)[`part:${key}`] ?? 0)
 export function need(a: Actor, m: ModuleKey, l: Level) { if (level(a, m) < l) throw denied(`Your account cannot do that in ${MODULES[m]}. Ask an admin.`) }
 export const isAdmin = (a: Actor) => a.role === 'owner' || a.role === 'admin'
 

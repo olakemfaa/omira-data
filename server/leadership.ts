@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PART_KEYS } from '../shared/access.ts'
 import { AREAS } from '../shared/schema.ts'
 import { grantsFor, type Actor } from './auth.ts'
 import { AppError, denied } from './config.ts'
@@ -12,7 +13,7 @@ export const executiveId = () => setting<string | null>(key, null)
 // an edited email address or a staff badge never confers this access.
 
 const permissions = AREAS.filter(([area]) => area !== 'Admin').flatMap(([, modules]) => modules)
-const allowed = new Set(permissions.flatMap(k => [k, 'view:' + k]))
+const allowed = new Set([...permissions.flatMap(k => [k, 'view:' + k]), ...[...PART_KEYS].map(k => 'part:' + k)])
 const visible = (u: any) => Object.fromEntries(Object.entries(grantsFor(u)).filter(([k]) => allowed.has(k)))
 const staff = () => all(`SELECT u.id, u.name, u.role, u.grants, s.tier, s.job_title, s.badge
   FROM users u JOIN staff s ON u.id=s.user_id AND s.deleted_at IS NULL
@@ -83,8 +84,9 @@ export function leadershipRoutes(route: Route) {
       if (grants['view:' + k] !== 1 || grants[k] !== 1) delete grants['view:' + k]
       if (grants[k] === 0 && k !== 'teamclock') delete grants[k]
     }
-    if (fields.some(k => k.startsWith('view:') && edits[k] && grants[k] !== 1))
-      throw new AppError(422, 'access', 'Choose a valid view-only level.')
+    for (const k of Object.keys(grants)) if (k.startsWith('part:') && !grants[k]) delete grants[k]
+    if (fields.some(k => k.startsWith('view:') && edits[k] && grants[k] !== 1 || k.startsWith('part:') && edits[k]! > 3))
+      throw new AppError(422, 'access', 'Choose a valid level.')
     update('users', user.id, { grants })
     q.note({ target: user.name, detail: { changes: edits } })
     return { grants: visible({ ...user, grants: JSON.stringify(grants) }) }

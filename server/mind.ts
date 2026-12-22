@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { config, log } from './config.ts'
 import { all, count, database, json, now, one, run, setting, saveSetting, tx } from './db.ts'
-import { level, type Actor } from './auth.ts'
+import { part, level, type Actor } from './auth.ts'
 import { getRow, phoneNorm, scope } from './crud.ts'
 import { embed, embedReady } from './engines.ts'
 import { byKey, REF_TABLES, type Resource } from '../shared/schema.ts'
@@ -75,7 +75,7 @@ function maySee(a: Actor, d: any) {
     }
     if (d.resource === 'calls') {
       const l = level(a, 'calls'), x = one('SELECT user_id, summary, notes, transcript FROM calls WHERE id=? AND deleted_at IS NULL', d.ref)
-      if (!x || !(l >= 2 || (l === 1 && x.user_id === a.userId))) return false
+      if (!x || !(l >= 2 || (l === 1 && x.user_id === a.userId)) || part(a, 'calls.recordings') === 1) return false
       return [x.summary && 'Summary: ' + x.summary, x.notes && 'Notes: ' + x.notes, x.transcript].filter(Boolean).join('\n').includes(d.body)
     }
     if (d.resource === 'form_responses') {

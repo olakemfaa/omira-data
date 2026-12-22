@@ -6,7 +6,8 @@ import { workspaceRoutes, profileInfo } from './workspaces.ts'
 import { z } from 'zod'
 import { AppError, config, denied, log, notFound, same } from './config.ts'
 import { all, count, insert, json, now, one, run, saveSetting, setting, tx, update, uuid } from './db.ts'
-import { asActor, checkPassword, checkTotp, closeAll, closeSession, createUser, grantsFor, hashPassword, hasOwner, isAdmin, makeToken, mfaUri, newMfa, normalEmail, openSession, passwordProblem, readToken, sha, secondStep, turnOnMfa, useToken, type Actor } from './auth.ts'
+import { part, asActor, checkPassword, checkTotp, closeAll, closeSession, createUser, grantsFor, hashPassword, hasOwner, isAdmin, makeToken, mfaUri, newMfa, normalEmail, openSession, passwordProblem, readToken, sha, secondStep, turnOnMfa, useToken, type Actor } from './auth.ts'
+import { PART_KEYS } from '../shared/access.ts'
 import { level } from './auth.ts'
 import { clearLimit, COOKIE, cookieOpts, limit, type Q, type Route } from './http.ts'
 import { admins, notify, pushKey, subscribe, testPush } from './notify.ts'
@@ -16,7 +17,8 @@ import { homeProblem, nearTown, placeOf, townsIn } from './geo.ts'
 import { anyQuote } from './quotes.ts'
 import { rate } from './rules.ts'
 import { STAFF_KINDS, isSetterJob } from '../shared/schema.ts'
-import { ageOf } from './crud.ts'
+import { ageOf, canField } from './crud.ts'
+import { sees, tierOf } from './levels.ts'
 import { DateTime } from './time.ts'
 import { today } from './time.ts'
 import { save } from './crud.ts'
@@ -35,7 +37,7 @@ function newLoginAlert(userId: string, ip: string, agent: string, prior: { agent
 const begin = (q: Q, userId: string) => { const prior = all('SELECT agent FROM sessions WHERE user_id=?', userId) as { agent: string }[]; const s = openSession(userId, q.req.ip, q.agent); q.reply.setCookie(COOKIE, s.token, cookieOpts()); update('users', userId, { last_login_at: now() }); nameVisitor(q.visitorId, { userId }); newLoginAlert(userId, q.req.ip, q.agent, prior); return { ok: true, csrf: s.csrf } }
 let decoy = ''
 const who = (id: string) => { const u = one('SELECT * FROM users WHERE id=?', id); if (!u) throw notFound('That person'); return u }
-const tidyGrants = (role: Role, g: Record<string, number> | null | undefined) => (g ? JSON.stringify(Object.fromEntries(Object.entries(g).filter(([k, v]) => (k.startsWith('view:') ? k.slice(5) in MODULES && v === 1 && g[k.slice(5)] === 1 : k in MODULES) && k !== 'watch' && (k !== 'team' || role === 'admin') && (role === 'admin' ? v !== GRANTS.admin[k as keyof typeof MODULES] : v > 0 || k === 'teamclock')))) : null)
+const tidyGrants = (role: Role, g: Record<string, number> | null | undefined) => (g ? JSON.stringify(Object.fromEntries(Object.entries(g).filter(([k, v]) => (k.startsWith('part:') ? PART_KEYS.has(k.slice(5)) && v >= 1 && v <= 3 : k.startsWith('view:') ? k.slice(5) in MODULES && v === 1 && g[k.slice(5)] === 1 : k in MODULES) && k !== 'watch' && (k !== 'team' || role === 'admin') && (role === 'admin' ? v !== GRANTS.admin[k as keyof typeof MODULES] : v > 0 || k === 'teamclock')))) : null)
 /** Everybody who joins gets a staff record, so they appear in staff, hours, schedule, payroll, reports, check-ins and statistics straight away. */
 function addToStaff(userId: string, by: string, s: { birthday?: string | null; whatsapp?: string | null; telegram?: string | null; emergency2_name?: string | null; emergency2_phone?: string | null; emergency2_relation?: string | null; address?: string | null; state?: string | null; lat?: any; lon?: any; badge?: string | null; kind?: string; job_title?: string | null; department?: string | null; city?: string | null; emergency_name?: string | null; emergency_phone?: string | null; emergency_relation?: string | null }) {
   const u = who(userId), old = one('SELECT * FROM staff WHERE user_id=? AND deleted_at IS NULL', userId), set: any = { badge: s.badge || (u.role === 'hr' ? 'HR' : null), kind: s.kind, job_title: s.job_title, department: s.department, city: s.city, emergency_name: s.emergency_name, emergency_phone: s.emergency_phone, emergency_relation: s.emergency_relation, phone: u.phone, whatsapp: s.whatsapp || u.phone, telegram: s.telegram, birthday: s.birthday, emergency2_name: s.emergency2_name, emergency2_phone: s.emergency2_phone, emergency2_relation: s.emergency2_relation, email: u.email, address: s.address, state: s.state, ...(s.lat !== null && s.lat !== undefined && s.lon !== null && s.lon !== undefined ? { lat: Number(s.lat), lon: Number(s.lon), pinned: 1 } : {}) }
@@ -185,20 +187,31 @@ export function accountRoutes(route: Route) {
   // The team
   route('GET', '/api/team', { needs: ['team', 2] }, () => ({ rows: all('SELECT * FROM users ORDER BY status, name').map(publicUser), roles: ROLES, presets: GRANTS, modules: MODULES }))
   // A closed list of public fields keeps future staff fields private by default.
-  route('GET', '/api/team-directory', {}, a => {
+  // Somebody who may edit staff records also gets contacts here, and the salaries and homes that record would show them.
+  route('GET', '/api/team-directory', {}, (a, q) => {
     if (!level(a, 'teamclock') && !level(a, 'staff')) throw denied()
-    const r = rate().rate
+    const r = rate().rate, boss = isAdmin(a) || level(a, 'staff') >= 3, gone = q.query.former === '1', mine = tierOf(a), payField = byKey.staff!.fields.find(f => f.k === 'pay_ngn')!
+    if (gone && !boss) throw denied()
     const rows = all(`SELECT s.id, s.user_id, s.name, COALESCE(s.photo,u.avatar) photo, s.job_title,
       s.department, s.badge, s.tier, s.status FROM staff s LEFT JOIN users u ON u.id=s.user_id
-      WHERE s.deleted_at IS NULL AND COALESCE(s.status,'')<>'Former'
+      WHERE s.deleted_at IS NULL AND COALESCE(s.status,'')${gone ? '=' : '<>'}'Former'
       ORDER BY CASE s.tier WHEN 'Executive' THEN 0 WHEN 'Commander' THEN 1 WHEN 'Agent' THEN 2 ELSE 3 END, s.name`)
     for (const row of rows) {
-      if (!isAdmin(a) && row.id !== a.staffId) continue
-      const s = one('SELECT email, phone, whatsapp, city, state, substr(birthday,6,5) birthday, start_date, address, pay_ngn, pay_usd FROM staff WHERE id=?', row.id)!
+      const own = row.id === a.staffId
+      if (!boss && !own) continue
+      const s = one('SELECT email, phone, whatsapp, city, state, substr(birthday,6,5) birthday, start_date, end_date, address, pay_ngn, pay_usd FROM staff WHERE id=?', row.id)!
       Object.assign(row, s, { pay_usd: s.pay_ngn && r ? Math.round(s.pay_ngn / r * 100) / 100 : s.pay_usd,
         pay_ngn: s.pay_ngn ?? (s.pay_usd && r ? Math.round(s.pay_usd * r) : null) })
+      if (boss) row.account = row.user_id ? one('SELECT status FROM users WHERE id=?', row.user_id)?.status ?? null : null
+      const see = sees(a, row, mine)
+      if (!isAdmin(a) && !own && !(see.pay && canField(a, payField))) { delete row.pay_ngn; delete row.pay_usd }
+      if (!isAdmin(a) && !own && !see.home) { delete row.address; delete row.city }
     }
-    return { admin: isAdmin(a), rate: r, rows }
+    // The one figure for everybody's pay. It says whether anybody's is left out.
+    const paid = rows.filter(x => x.pay_ngn !== undefined), others = paid.some(x => x.id !== a.staffId), ngn = paid.reduce((n, x) => n + Number(x.pay_ngn ?? 0), 0)
+    return { admin: isAdmin(a), rate: r, rows, former: boss ? count("SELECT COUNT(*) n FROM staff WHERE deleted_at IS NULL AND status='Former'") : 0,
+      total: others && !gone ? { ngn, usd: r ? Math.round(ngn / r) : null, all: paid.length === rows.length, unset: paid.filter(x => !x.pay_ngn).length } : null,
+      can: { edit: level(a, 'staff') >= 3, remove: level(a, 'staff') >= 4, fire: isAdmin(a), rate: level(a, 'payroll') >= 3 } }
   })
   /** Job titles to pick from: the ones added with "Add new role" and every one already given to somebody. */
   route('GET', '/api/job-titles', {}, () => ({ rows: jobTitles() }))
@@ -230,7 +243,18 @@ export function accountRoutes(route: Route) {
   route('GET', '/api/places/ng', { open: true, limit: 120 }, (_a, q) => ({ rows: townsIn(q.query.state) }))
   route('GET', '/api/places/ng/near', { open: true, limit: 60 }, (_a, q) => { const lat = Number(q.query.lat), lon = Number(q.query.lon); return { place: Number.isFinite(lat) && Number.isFinite(lon) ? nearTown(lat, lon) : null } })
   route('GET', '/api/staff/complete', { needs: ['staff', 2] }, () => { const L = all("SELECT id, name, user_id, photo, agreement_id, emergency_name, emergency_phone, address, lat, pinned FROM staff WHERE deleted_at IS NULL AND status<>'Former' ORDER BY name"), no = (f: (s: any) => any) => L.filter((s) => !f(s)).map((s) => ({ id: s.id, name: s.name })); return { total: L.length, missing: { photo: no((s) => s.photo), emergency: no((s) => s.emergency_name && s.emergency_phone), address: no((s) => s.address && s.lat && s.pinned), account: no((s) => s.user_id), agreement: no((s) => s.agreement_id) } } })
-  route('GET', '/api/staff/:id/papers', {}, (a, q) => { const s = one('SELECT * FROM staff WHERE id=? AND deleted_at IS NULL', q.params.id); if (!s || (level(a, 'staff') < 2 && a.staffId !== s.id)) throw notFound('That staff member'); const mine = a.staffId === s.id, boss = level(a, 'staff') >= 3, f = s.agreement_id ? one('SELECT f.id, f.name, f.type, f.size, f.created_at, u.name who FROM files f LEFT JOIN users u ON u.id=f.created_by WHERE f.id=? AND f.deleted_at IS NULL', s.agreement_id) : null; return { photo: s.photo, signed: !!f, agreement: boss || mine ? f : null, canPhoto: boss || mine, canAgreement: boss || (mine && !f) } })
+  route('GET', '/api/staff/:id/papers', {}, (a, q) => { const s = one('SELECT * FROM staff WHERE id=? AND deleted_at IS NULL', q.params.id); if (!s || (level(a, 'staff') < 2 && a.staffId !== s.id)) throw notFound('That staff member'); const mine = a.staffId === s.id, boss = level(a, 'staff') >= 3, f = s.agreement_id ? one('SELECT f.id, f.name, f.type, f.size, f.created_at, u.name who FROM files f LEFT JOIN users u ON u.id=f.created_by WHERE f.id=? AND f.deleted_at IS NULL', s.agreement_id) : null; return { photo: s.photo, signed: !!f, agreement: (boss && part(a, 'staff.papers') !== 1) || mine ? f : null, canPhoto: boss || mine, canAgreement: boss || (mine && !f) } })
+  // Letting somebody go does everything at once, so nobody is left able to sign in. Their record and payments stay.
+  const linked = (a: Actor, id: string) => { const s = one('SELECT * FROM staff WHERE id=? AND deleted_at IS NULL', id); if (!s) throw notFound('That staff member'); const u = s.user_id ? one('SELECT * FROM users WHERE id=?', s.user_id) : null; if (u) { if (u.id === a.userId) throw denied('You cannot do this to yourself.'); if (u.role === 'owner') throw denied('The main admin cannot be let go.'); guard(a, u) } return { s, u } }
+  route('POST', '/api/staff/:id/fire', { admin: true, about: 'Let a team member go', kind: 'people', body: z.object({ reason: z.string().trim().max(2000).optional(), end_date: z.string().regex(/^\d{4}-\d\d-\d\d$/).optional() }) }, (a, q) => {
+    const { s, u } = linked(a, q.params.id!), b = q.body, on = b.end_date ?? today(); if (s.status === 'Former') throw new AppError(409, 'former', `${s.name} is already a former member.`)
+    tx(() => { save(a, byKey.staff!, { status: 'Former', end_date: on, ...(b.reason ? { notes: [s.notes, `Let go on ${on}: ${b.reason}`].filter(Boolean).join('\n\n') } : {}) }, s.id); if (u) { update('users', u.id, { status: 'off' }); closeAll(u.id); run('DELETE FROM push_subs WHERE user_id=?', u.id) } })
+    q.note({ target: s.name }); return { ok: true, clients: count("SELECT COUNT(*) n FROM placements WHERE staff_id=? AND status IN ('Active','Trial') AND deleted_at IS NULL", s.id) }
+  })
+  route('POST', '/api/staff/:id/rehire', { admin: true, about: 'Brought a former team member back', kind: 'people', body: z.object({ account: z.boolean() }) }, (a, q) => {
+    const { s, u } = linked(a, q.params.id!); if (s.status !== 'Former') throw new AppError(409, 'member', `${s.name} is already on the team.`)
+    tx(() => { save(a, byKey.staff!, { status: 'Available', end_date: null }, s.id); if (u && q.body.account) update('users', u.id, { status: 'active' }) }); q.note({ target: s.name }); return { ok: true }
+  })
   route('POST', '/api/staff/:id/photo', { about: 'Changed a staff photo', kind: 'people' }, async (a, q) => { const s = ownStaff(a, q.params.id!), f = (await q.files()).files[0]; if (!f || !PICTURE.test(f.name) || f.data.length > 6e6) throw new AppError(415, 'photo', 'Choose a photo under 6 MB.'); const r = store(f, { resource: 'avatar', recordId: s.user_id ?? s.id, by: a.userId }); tx(() => { update('staff', s.id, { photo: r.id, updated_at: now() }); if (s.user_id) update('users', s.user_id, { avatar: r.id }) }); q.note({ target: s.name }); return { id: r.id } })
   route('POST', '/api/staff/:id/agreement', { about: 'Added a signed team member agreement', kind: 'people' }, async (a, q) => { const s = ownStaff(a, q.params.id!), have = s.agreement_id && one('SELECT 1 x FROM files WHERE id=? AND deleted_at IS NULL', s.agreement_id); if (have && level(a, 'staff') < 3) throw new AppError(409, 'signed', 'Your signed agreement is already in. Ask an admin if it needs to change.'); const f = (await q.files()).files[0]; if (!f || !PAPER.test(f.name) || f.data.length > 20e6) throw new AppError(415, 'agreement', 'Choose a PDF, Word file or photo under 20 MB.'); const r = store(f, { resource: 'staff', recordId: s.id, by: a.userId }); update('staff', s.id, { agreement_id: r.id, agreement_at: now(), updated_at: now() }); q.note({ target: s.name }); if (level(a, 'staff') < 3) notify(admins(), { title: 'Signed agreement added', body: s.name, link: `/r/staff/${s.id}`, kind: 'people', except: a.userId }); return { id: r.id } })
   route('GET', '/api/me/staff', {}, (a) => { const s = a.staffId ? one('SELECT id, address, city, state, country, lat, lon, pinned, emergency_name, emergency_phone, emergency_relation, emergency2_name, emergency2_phone, emergency2_relation, birthday, phone, whatsapp, telegram FROM staff WHERE id=? AND deleted_at IS NULL', a.staffId) : null; return { staff: s ?? null } })
