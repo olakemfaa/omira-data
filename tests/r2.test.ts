@@ -115,3 +115,15 @@ test('R2_OFF turns storage off even when the keys are set', () => {
   process.env.R2_OFF = '1'; try { assert.equal(r2.r2On(), false) } finally { delete process.env.R2_OFF }
   assert.equal(r2.r2On(), true)
 })
+
+test('storage set up on the server still needs a passphrase from the main admin, and then a copy opens anywhere', async () => {
+  const { build } = await import('../server/main.ts'), { createUser, openSession } = await import('../server/auth.ts'), { listBackups, lockWith } = await import('../server/backup.ts'), { findProblems } = await import('../server/alerts.ts'), { config } = await import('../server/config.ts'), app = await build()
+  try {
+    const id = createUser({ name: 'Olive Owner', role: 'owner', hash: 'unused', email: 'olive@example.test' } as any), cookie = 'omira_session=' + openSession(id).token, h = { host: '127.0.0.1:4780', cookie }, csrf = (await app.inject({ url: '/api/session', headers: h })).json().csrf
+    const put = (payload: any) => app.inject({ method: 'PUT', url: '/api/settings/outside', headers: { ...h, 'x-csrf': csrf }, payload }), health = async () => (await app.inject({ url: '/api/settings', headers: h })).json().health.r2
+    database().exec("UPDATE users SET created_at='2026-01-01T00:00:00.000Z'"); assert.equal((await health()).pass, false); assert.equal((await health()).server, true); assert.ok(findProblems().some((p) => p.key === 'nopass'))
+    assert.equal((await put({ on: true, password: 'short' })).statusCode, 422); assert.equal((await put({ on: false })).statusCode, 422, 'it cannot be turned off from here'); const r = await put({ on: true, password: 'a long made-up phrase' }); assert.equal(r.statusCode, 200, r.body)
+    assert.equal((await health()).pass, true); assert.equal(lockWith(), 'a long made-up phrase'); assert.ok(!findProblems().some((p) => p.key === 'nopass')); assert.ok(!JSON.stringify((await app.inject({ url: '/api/settings', headers: h })).json()).includes('made-up phrase'))
+    const last = join(config.backupsDir, listBackups()[0]!.name); assert.ok(verifyBackup(last, 'a long made-up phrase')); assert.throws(() => verifyBackup(last, 'another long phrase')); await until(() => [...kept.keys()].some((k) => k.endsWith(listBackups()[0]!.name)))
+  } finally { await app.close() }
+})

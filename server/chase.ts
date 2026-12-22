@@ -194,10 +194,10 @@ export function replan(p0: any) {
   const due = dueFor(p, days[step]!, time, tz), at = due <= DateTime.now() ? nextWeekday(tz, time) : iso(due); if (at === f.due_at) return
   update('followups', f.id, { due_at: at, updated_at: now(), reason: String(f.reason).replace(/\(\d+ of \d+\)/, `(${step + 1} of ${days.length})`) }); forget(f.id); syncNext(p.lead_id)
 }
-/** Once: proposals that were already out move their deals along, the way new ones do. */
+/** Once for each business, because both share the settings: proposals that were already out move their deals along, the way new ones do. */
 function catchUp() {
-  if (one("SELECT 1 x FROM settings WHERE key='chase_v1'")) return; const u = one("SELECT * FROM users WHERE role='owner' AND status='active' ORDER BY created_at LIMIT 1"); if (!u) return
-  tx(() => { for (const p of all("SELECT * FROM proposals WHERE status IN ('Sent','Waiting on decision') AND deleted_at IS NULL")) { linkLead(p); moveDeal(asActor(u), { lead_id: p.lead_id, name: p.name, owner_id: p.owner_id }, 'Proposal sent', priceOf(p)) } saveSetting('chase_v1', now()) })
+  const key = inIcl() ? 'chase_v2_icl' : 'chase_v2'; if (one('SELECT 1 x FROM settings WHERE key=?', key)) return; const u = one("SELECT * FROM users WHERE role='owner' AND status='active' ORDER BY created_at LIMIT 1"); if (!u) return
+  tx(() => { for (const p of all("SELECT * FROM proposals WHERE status IN ('Sent','Waiting on decision') AND deleted_at IS NULL")) { linkLead(p); moveDeal(asActor(u), { lead_id: p.lead_id, name: p.name, owner_id: p.owner_id }, 'Proposal sent', priceOf(p)) } saveSetting(key, now()) })
 }
 /** Once a minute, from the reminders. */
 export function chase() { catchUp(); chaseProposals(); askToConfirm() }

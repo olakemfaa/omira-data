@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { config, log } from './config.ts'
 import { all, count, now, one, saveSetting, setting } from './db.ts'
 import { admins, notify } from './notify.ts'
-import { listBackups } from './backup.ts'
+import { listBackups, lockWith } from './backup.ts'
 import { known, lastOutside, r2On } from './r2.ts'
 import { tgSend } from './telegram.ts'
 
@@ -29,6 +29,7 @@ export function findProblems(): Problem[] {
     // No backup at all, and nothing outside this server, are problems too.
     const age = (Date.now() - Date.parse(one('SELECT MIN(created_at) a FROM users')?.a ?? now())) / 36e5, out1 = outsideCopy(); if (!last && age > 30) out.push({ key: 'nobackup', title: 'There is no backup', body: 'Not a single backup was made yet. Open Settings and backups and press Make a backup now.', link: '/admin/settings' })
     if (out1.on && last && (out1.error || !out1.at || Date.parse(last.at) - Date.parse(out1.at) > 30 * 36e5) && (Date.now() - Date.parse(out1.since ?? last.at)) / 36e5 > 6) out.push({ key: 'outside', title: 'The copy outside the server is behind', body: out1.at ? `The last copy that arrived is from ${new Date(out1.at).toUTCString().slice(5, 22)} UTC.${out1.error ? ` ${out1.error}` : ''}` : `No copy has arrived yet.${out1.error ? ` ${out1.error}` : ''}`, link: '/admin/settings' })
+    if (out1.on && !lockWith() && age > 72) out.push({ key: 'nopass', title: 'Choose a passphrase for the backups', body: 'The copies outside the server are locked with a key that is only on this server. If the server is lost, they cannot be opened. Choose a passphrase in Settings and backups.', link: '/admin/settings', every: 7 * 24 })
     if (!out1.on && age > 72) out.push({ key: 'nocopy', title: 'All backups are on one server', body: 'If this server is lost, the backups are lost with it. Settings and backups has the steps to keep a copy somewhere else.', link: '/admin/settings', every: 7 * 24 }) }
   try { const f = statfsSync(config.storage), free = f.bavail * f.bsize, total = f.blocks * f.bsize; if (free < 2e9 || free / total < 0.08) out.push({ key: 'disk', title: 'The server is running out of space', body: `${(free / 1e9).toFixed(1)} GB free of ${(total / 1e9).toFixed(0)} GB.`, link: '/admin/settings' }) } catch { /* not every system reports this */ }
   return out
@@ -71,7 +72,7 @@ export function checkAlerts() {
   for (const k of Object.keys(state)) if (!next[k]) { notify(to, { title: 'Back to normal', body: `Fixed: ${titleOf(k)}. It started ${new Date(state[k]!.since).toUTCString().slice(5, 22)} UTC.`, link: '/', kind: 'system' }); tgSend(`✅ Back to normal: ${titleOf(k)}.`) }
   saveSetting('alerts', next); return problems
 }
-const titleOf = (k: string) => ({ errors: 'the app was showing errors', jobs: 'background work was failing', backup: 'backups had stopped', nobackup: 'there was no backup', outside: 'the copy outside the server was behind', nocopy: 'all backups were on one server', disk: 'the server was running out of space' } as Record<string, string>)[k] ?? (k.startsWith('sync:') ? `calls were not coming in from ${k.includes('rc') ? 'RingCentral' : 'Zoom'}` : `the ${k.replace(/^task:/, '')} was failing`)
+const titleOf = (k: string) => ({ errors: 'the app was showing errors', jobs: 'background work was failing', backup: 'backups had stopped', nobackup: 'there was no backup', outside: 'the copy outside the server was behind', nocopy: 'all backups were on one server', nopass: 'the backups had no passphrase', disk: 'the server was running out of space' } as Record<string, string>)[k] ?? (k.startsWith('sync:') ? `calls were not coming in from ${k.includes('rc') ? 'RingCentral' : 'Zoom'}` : `the ${k.replace(/^task:/, '')} was failing`)
 
 /** The app writes down that it is alive every minute. When it starts after a long gap, the site was down, and admins are told for how long. */
 export function heartbeat() { saveSetting('alive_at', now()) }

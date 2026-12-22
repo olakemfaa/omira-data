@@ -2,6 +2,16 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Nothing gets lost: follow-up, clients, reports and phones · December 22, 2026 (Claude)
+
+- Ola picked these from the review list and all of them are built: F1, F2, M1 to M6, M10 to M13, C3, C7, C9 to C11, T6, L1 to L4, L6, and the bugs B1 to B20. The rest of the list is not picked: do not build it unasked.
+- Pop-ups: Ola works on an iPhone. Safari does not draw a dialog that sits inside a scrolling panel, which is why "Change" on a salary seemed to do nothing. `Dialog` in `web/src/ui.tsx` therefore always hangs on `document.body`, and `Pop` on the open dialog. Never render a `<dialog>` in place. Copying and opening a window must happen right at the tap, not after waiting for the server (`copy()` in `lib.ts` has the older way as a second try).
+- `node tests/taps.try.ts` after a build presses every button on every page at phone size (PART=1/8 for a part, WHO=setter for a setter). Run it after any change to pop-ups, menus or bars. It runs in Edge: only a real iPhone proves Safari.
+- Anything that sticks to the bottom needs room for the phone menu (82 px and the safe area).
+- `server/chase.ts`: callbacks, confirming meetings, next steps, proposals and deals that move together. `remind()` runs for icL first and then for Omira, and both share the settings table: anything done "once" needs a key for each business.
+- `server/clientcare.ts`, `server/winning.ts`, `server/starters.ts` (scripts, loaded only while Scripts and rules is empty) and `shared/guide.ts` (first-day guide) hold the rest. The app never emails a client: weekly reports are checked, sent by a person and marked as sent.
+- Backups are made in a worker. The live server keeps its copies in Cloudflare R2 through its own environment keys. Without a passphrase those copies open only with this server's key, so Settings and backups asks the owner for one.
+- Checks: `tests/followthrough.test.ts`, `tests/outside.test.ts`, `tests/r2.test.ts`, and `node tests/followthrough.try.ts` after a build.
 ## Time zones · December 22, 2026 (Claude)
 
 - Ola's rule: everybody sets their own time zone, and anything with a time shows theirs and the one of the person they are talking to. "Just make sure that the time zones and the time that people are in match."
