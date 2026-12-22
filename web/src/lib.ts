@@ -87,8 +87,13 @@ export function useAct() { const [busy, setBusy] = useState(false), on = useRef(
 
 // ---------- pages ----------
 const moved = new Set<() => void>(), here = () => location.pathname + location.search
-window.addEventListener('popstate', () => moved.forEach((f) => f()))
-export function go(to: string, o: { replace?: boolean; keep?: boolean } = {}) { if (/^https?:/.test(to)) { window.open(to, '_blank', 'noopener'); return } if (to === here()) return; const path = location.pathname; history[o.replace ? 'replaceState' : 'pushState'](null, '', to); moved.forEach((f) => f()); if (!o.keep && location.pathname !== path) document.getElementById('main')?.scrollTo(0, 0) }
+/** How many screens deep this tab is inside the app. It is kept with each screen, so it survives a reload. */
+const depth = () => Number(history.state?.n) || 0
+let lastPath = location.pathname
+/** Puts a page back where it was scrolled to. The rows may still be loading, so it keeps trying for a moment, and stops if the person scrolls. */
+function scrollBack(y: number) { const end = Date.now() + 2500; let on = true; const stop = () => { on = false }, evs = ['wheel', 'touchstart', 'pointerdown', 'keydown']; for (const e of evs) addEventListener(e, stop, { once: true, passive: true }); const at = location.pathname, step = () => { const m = document.getElementById('main'); if (on && at === location.pathname && m) { m.scrollTo(0, y); if (Math.abs(m.scrollTop - y) > 2 && Date.now() < end) { requestAnimationFrame(step); return } } for (const e of evs) removeEventListener(e, stop) }; requestAnimationFrame(step) }
+window.addEventListener('popstate', () => { const other = lastPath !== location.pathname, y = Number(history.state?.y) || 0; lastPath = location.pathname; moved.forEach((f) => f()); if (other) scrollBack(y) })
+export function go(to: string, o: { replace?: boolean; keep?: boolean } = {}) { if (/^https?:/.test(to)) { window.open(to, '_blank', 'noopener'); return } if (to === here()) return; const path = location.pathname; if (!o.replace) history.replaceState({ ...history.state, y: document.getElementById('main')?.scrollTop ?? 0 }, ''); history[o.replace ? 'replaceState' : 'pushState']({ n: depth() + (o.replace ? 0 : 1) }, '', to); lastPath = location.pathname; moved.forEach((f) => f()); if (!o.keep && location.pathname !== path) document.getElementById('main')?.scrollTo(0, 0) }
 /** Everything about the team in Nigeria wears green instead of red. */
 export const ngPage = (p: string) => /^\/(forms|apply|f)(\/|$|\?)/.test(p) || /^\/(r\/(staff|staff_payments|placements|worklogs|applicants|interviews|positions|checkins|misconduct|daily_reports)|stats\/(staff|staff_payments|placements|worklogs|applicants|interviews|positions|checkins|misconduct|daily_reports)|money\/(payroll|archive)|ops|team)(\/|$)/.test(p)
 /** The app's colours on this device: the standard red and black, or Nigerian green and white everywhere. */
@@ -96,6 +101,11 @@ export const palette = (): 'standard' | 'ng' => { try { return localStorage.getI
 let teamOn = false
 export const teamLook = (on: boolean) => { teamOn = on; const ng = palette() === 'ng' && !isIcl(); document.documentElement.toggleAttribute('data-nigerian', ng); if ((on || ng) && !isIcl()) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
 export const setPalette = (v: 'standard' | 'ng') => { try { localStorage.setItem('omira.palette', v) } catch { /* private browsing */ } setPreview(null) }
+/** The page above this one, for when the app was opened straight here from a link or a notification. */
+const above = () => { const p = location.pathname.split('/').filter(Boolean); return p[0] === 'data' && p.length > 1 ? (p.length > 2 ? '/' + p.slice(0, -1).join('/') : '/data') : p.length > 2 || ['chat', 'forms', 'stats'].includes(p[0]!) && p.length > 1 ? '/' + p.slice(0, -1).join('/') : '/' }
+/** There is a screen to go back to, on every page but a dashboard that was opened first. */
+export const useCanBack = () => { useUrl(); return depth() > 0 || location.pathname !== '/' }
+export const goBack = () => { if (depth() > 0) history.back(); else go(above(), { replace: true }) }
 export const useUrl = () => useSyncExternalStore((f) => { moved.add(f); return () => moved.delete(f) }, here)
 export const usePath = () => useUrl().split('?')[0]!
 /** The settings of a page (filters, period, open record) live in the address, so Back works and links can be shared. */

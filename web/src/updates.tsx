@@ -1,24 +1,27 @@
 // The report of a data sheet update: every new business and every new detail it found, sheet by sheet.
+import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { A, Alert, Button, Card, Empty, Figures, Head, Load, Tag, Wide } from './ui.tsx'
 import { Bars, ChartCard, Ring } from './charts.tsx'
-import { can, day, download, go, num, qs, useGet, useParams, usePage, when } from './lib.ts'
+import { api, can, day, download, go, num, oops, qs, refresh, useApp, useGet, useParams, usePage, when } from './lib.ts'
 
 const found = (t: any) => [[t?.added, 'new business', 'new businesses'], [t?.emails, 'new email', 'new emails'], [t?.names, 'new DM name', 'new DM names'], [t?.phones, 'new phone number', 'new phone numbers']].filter(([n]) => Number(n) > 0).map(([n, a, b]) => `${num(Number(n))} ${n === 1 ? a : b}`).join(', ') || 'nothing new'
 
-/** On the Data sheets page: the latest update, running or finished, with a way into its report. */
+/** On the Data sheets page: the latest update, running or finished, with a way into its report.
+ *  Closing it is remembered for that person on every device. A closed update that was still running shows once more when it finishes. */
 export function LastUpdate() {
-  const d = useGet<any>(can('sheets', 2) ? '/api/sheet-updates' : null, 30), r = d.data?.rows?.[0]
-  if (!r || (r.done_at && Date.now() - Date.parse(r.done_at) > 7 * 864e5)) return null
+  const d = useGet<any>(can('sheets', 2) ? '/api/sheet-updates' : null, 30), r = d.data?.rows?.[0], saved = useApp((s) => s.session?.user?.prefs?.closedUpdate), [shut, setShut] = useState('')
+  const key = r ? `${r.id}${r.done_at ? ' done' : ''}` : '', close = async () => { setShut(key); try { await api('PATCH', '/api/me', { prefs: { closedUpdate: key } }); await refresh() } catch (e) { setShut(''); oops(e) } }
+  if (!r || shut === key || saved === key || (r.done_at && Date.now() - Date.parse(r.done_at) > 7 * 864e5)) return null
   return r.done_at
-    ? <Alert tone="good" acts={<><Button size="small" kind="main" onClick={() => go(`/data/updates/${r.id}`)}>See the report</Button>{d.data.rows.length > 1 && <Button size="small" kind="plain" onClick={() => go('/data/updates')}>Earlier updates</Button>}</>}>{`${r.title} finished ${day(r.done_at)}: ${found(r.totals)}, in ${num(r.sheets)} ${r.sheets === 1 ? 'sheet' : 'sheets'}.`}</Alert>
-    : <Alert acts={<Button size="small" onClick={() => go(`/data/updates/${r.id}`)}>See what it found so far</Button>}>{`${r.title}: ${num(r.finished)} of ${num(r.sheets)} sheets done. You will get a notification with the report when the last one finishes.`}</Alert>
+    ? <Alert tone="good" onClose={close} acts={<><Button size="small" kind="main" onClick={() => go(`/data/updates/${r.id}`)}>See the report</Button>{d.data.rows.length > 1 && <Button size="small" kind="plain" onClick={() => go('/data/updates')}>Earlier updates</Button>}</>}>{`${r.title} finished ${day(r.done_at)}: ${found(r.totals)}, in ${num(r.sheets)} ${r.sheets === 1 ? 'sheet' : 'sheets'}.`}</Alert>
+    : <Alert onClose={close} acts={<Button size="small" onClick={() => go(`/data/updates/${r.id}`)}>See what it found so far</Button>}>{`${r.title}: ${num(r.finished)} of ${num(r.sheets)} sheets done. You will get a notification with the report when the last one finishes.`}</Alert>
 }
 
 /** Every update run, newest first. */
 export function Updates() {
   usePage('Update reports'); const d = useGet<any>('/api/sheet-updates', 30)
-  return <div className="page"><Head title="Update reports" text="Every time sheets were updated, and everything each update found." /><Load of={d}>{() => !d.data.rows.length ? <Card><Empty title="No updates yet" text="Press Update sheets on the Data sheets page. A report shows up here when it starts." /></Card>
+  return <div className="page"><Head back={['/data', 'Data sheets']} title="Update reports" text="Every time sheets were updated, and everything each update found." /><Load of={d}>{() => !d.data.rows.length ? <Card><Empty title="No updates yet" text="Press Update sheets on the Data sheets page. A report shows up here when it starts." /></Card>
     : <Card flush><Wide><table className="tap"><thead><tr><th>Update</th><th>Started</th><th>Sheets</th><th className="n">New businesses</th><th className="n">New emails</th><th className="n">New DM names</th><th className="n">New phones</th><th>Status</th></tr></thead><tbody>{d.data.rows.map((r: any) => <tr key={r.id} onClick={() => go(`/data/updates/${r.id}`)}><td className="lead-cell"><A to={`/data/updates/${r.id}`}>{r.title}</A></td><td>{when(r.at)}</td><td>{num(r.sheets)}</td><td className="n">{num(r.totals.added ?? 0)}</td><td className="n">{num(r.totals.emails ?? 0)}</td><td className="n">{num(r.totals.names ?? 0)}</td><td className="n">{num(r.totals.phones ?? 0)}</td><td>{r.done_at ? <Tag tone="good">Finished</Tag> : <Tag tone="warn">{`${num(r.finished)} of ${num(r.sheets)} done`}</Tag>}</td></tr>)}</tbody></table></Wide></Card>}</Load></div>
 }
 

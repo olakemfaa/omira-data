@@ -696,3 +696,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums }
   dialog .body {min-height:0;overflow-y:auto}
   .queue-stop small {overflow-wrap:anywhere}
 }
+
+/* Closing a message, and the Back button at the start of the top bar. */
+.alert-x { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: -5px -6px -5px 0; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer; opacity: .8 } .alert .alert-x svg { margin: 0 } .alert-x:hover { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent) }
+.top .top-back { flex: none; gap: 7px } .top .find { flex: 0 1 330px; min-width: 52px; white-space: nowrap; overflow: hidden } .top .find svg, .top .btn svg { flex: none }
+@media (max-width: 1500px) { .top .find kbd, .top .me-pill .identity { display: none } .top .me-pill { padding: 0 9px } }
+@media (min-width: 901px) and (max-width: 1240px) { .top { gap: 6px; padding-right: 16px } .top .top-back { width: 52px; padding: 0; justify-content: center } .top .top-back > span { display: none } }
+@media (max-width: 900px) { .top .top-back { width: 38px; padding: 0; justify-content: center } .top .top-back ~ .top-logo { display: none } }
+@media (max-width: 560px) { .alert:has(> .alert-x) { flex-wrap: wrap; position: relative; padding-right: 48px } .alert:has(> .alert-x) > div { flex: 1 1 calc(100% - 40px) } .alert > .alert-x { position: absolute; top: 5px; right: 5px; width: 40px; height: 40px; margin: 0 } }
