@@ -6,6 +6,7 @@ import { config, log } from './config.ts'
 import { all, count, now, saveSetting, setting } from './db.ts'
 import { admins, notify } from './notify.ts'
 import { listBackups } from './backup.ts'
+import { tgSend } from './telegram.ts'
 
 type Problem = { key: string; title: string; body: string; link: string }
 type State = Record<string, { since: string; sent: string }>
@@ -57,8 +58,8 @@ export function healthBeat() {
 export function checkAlerts() {
   freeDiskIfLow() // act before we measure, so a disk problem may already be fixed by the time we decide whether to warn
   const state = setting<State>('alerts', {}) ?? {}, problems = findProblems(), to = admins(), t = now(), next: State = {}
-  for (const p of problems) { const had = state[p.key]; if (!had || Date.parse(had.sent) < Date.now() - REPEAT_HOURS * 36e5) { notify(to, { title: p.title, body: p.body, link: p.link, kind: 'system' }); log('warn', 'alert sent', { key: p.key, body: p.body }) } next[p.key] = { since: had?.since ?? t, sent: had && Date.parse(had.sent) >= Date.now() - REPEAT_HOURS * 36e5 ? had.sent : t } }
-  for (const k of Object.keys(state)) if (!next[k]) notify(to, { title: 'Back to normal', body: `Fixed: ${titleOf(k)}. It started ${new Date(state[k]!.since).toUTCString().slice(5, 22)} UTC.`, link: '/', kind: 'system' })
+  for (const p of problems) { const had = state[p.key]; if (!had || Date.parse(had.sent) < Date.now() - REPEAT_HOURS * 36e5) { notify(to, { title: p.title, body: p.body, link: p.link, kind: 'system' }); tgSend(`⚠️ <b>${p.title}</b>\n${p.body}`); log('warn', 'alert sent', { key: p.key, body: p.body }) } next[p.key] = { since: had?.since ?? t, sent: had && Date.parse(had.sent) >= Date.now() - REPEAT_HOURS * 36e5 ? had.sent : t } }
+  for (const k of Object.keys(state)) if (!next[k]) { notify(to, { title: 'Back to normal', body: `Fixed: ${titleOf(k)}. It started ${new Date(state[k]!.since).toUTCString().slice(5, 22)} UTC.`, link: '/', kind: 'system' }); tgSend(`✅ Back to normal: ${titleOf(k)}.`) }
   saveSetting('alerts', next); return problems
 }
 const titleOf = (k: string) => ({ errors: 'the app was showing errors', jobs: 'background work was failing', backup: 'backups had stopped', disk: 'the server was running out of space' } as Record<string, string>)[k] ?? (k.startsWith('sync:') ? `calls were not coming in from ${k.includes('rc') ? 'RingCentral' : 'Zoom'}` : `the ${k.replace(/^task:/, '')} was failing`)
@@ -67,6 +68,6 @@ const titleOf = (k: string) => ({ errors: 'the app was showing errors', jobs: 'b
 export function heartbeat() { saveSetting('alive_at', now()) }
 export function noticeDowntime() {
   const last = setting<string | null>('alive_at', null), clean = setting<string | null>('stopped_at', null); if (!last) return; const gap = (Date.now() - Date.parse(last)) / 60_000, planned = !!clean && Date.parse(clean) >= Date.parse(last) - 5_000
-  if (gap > 10) notify(admins(), { title: planned ? 'The site was restarted' : 'The site was down', body: `It was unreachable for about ${gap < 120 ? `${Math.round(gap)} minutes` : `${Math.round(gap / 60)} hours`}, from ${new Date(last).toUTCString().slice(5, 22)} UTC. It is back now.`, link: '/', kind: 'system' })
+  if (gap > 10) { const body = `It was unreachable for about ${gap < 120 ? `${Math.round(gap)} minutes` : `${Math.round(gap / 60)} hours`}, from ${new Date(last).toUTCString().slice(5, 22)} UTC. It is back now.`; notify(admins(), { title: planned ? 'The site was restarted' : 'The site was down', body, link: '/', kind: 'system' }); tgSend(`${planned ? 'ℹ️ The site was restarted' : '⚠️ The site was down'}\n${body}`) }
 }
 export const stopped = () => saveSetting('stopped_at', now())

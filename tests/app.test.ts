@@ -23,6 +23,10 @@ const rcSeen: string[] = []; const rcAudio = Buffer.alloc(32000, 9); const rc = 
   if (u.pathname.endsWith('/content')) { r.writeHead(200, { 'content-type': 'audio/mpeg' }); return r.end(rcAudio) } send({ message: 'Not found' }, 404) }) })
 await new Promise<void>((ok) => rc.listen(0, '127.0.0.1', ok)); const rcBase = `http://127.0.0.1:${(rc.address() as any).port}`; process.env.RINGCENTRAL_SERVER = rcBase
 
+// A stand-in for the Telegram Bot API: validates the token, offers one pending update (chat 555), and records sent messages.
+const tgSent: any[] = []; const tg = createServer((q, r) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => { const send = (o: any, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)) }; const m = /^\/bot([^/]+)\/(\w+)/.exec(q.url!); if (!m) return send({ ok: false, description: 'bad path' }, 404); const [, token, method] = m, body = b ? JSON.parse(b) : {}; if (token !== 'tg-token-1') return send({ ok: false, description: 'Unauthorized' }, 401); if (method === 'getMe') return send({ ok: true, result: { id: 7, is_bot: true, username: 'omira_bot' } }); if (method === 'getUpdates') return send({ ok: true, result: [{ update_id: 1, message: { chat: { id: 555 }, text: 'hi' } }] }); if (method === 'setWebhook' || method === 'deleteWebhook') return send({ ok: true, result: true }); if (method === 'sendMessage') { tgSent.push(body); return send({ ok: true, result: { message_id: tgSent.length } }) } send({ ok: true, result: {} }) }) })
+await new Promise<void>((ok) => tg.listen(0, '127.0.0.1', ok)); process.env.TELEGRAM_API = `http://127.0.0.1:${(tg.address() as any).port}`
+
 const { build } = await import('../server/main.ts'), { all, one, run, count, closeDb, insert, uuid, now, saveSetting } = await import('../server/db.ts'), sales = await import('../server/sales.ts'), { weigh, findQuote } = await import('../server/callai.ts'), { readVtt } = await import('../server/engines.ts'), geo = await import('../server/geo.ts'), rules = await import('../server/rules.ts'), backup = await import('../server/backup.ts'), { createBackup, restoreBackup } = backup, shop = await import('../server/workshop.ts'), mind = await import('../server/mind.ts'), engines = await import('../server/engines.ts'), { settle } = await import('../server/jobs.ts'), time = await import('../server/time.ts'), auth = await import('../server/auth.ts')
 const { GRANTS } = await import('../shared/schema.ts')
 const app = await build(), PW = 'a quiet river at noon 42'
@@ -38,7 +42,7 @@ async function person(name: string, email: string, role: string, bare = false): 
 /** New accounts start with nothing, so most made-up people are given the usual set of their role. "bare" leaves them as they start. */
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]), clockIn = (me: Me, fields: Record<string, string> = {}, name = 'me.jpg', data: Buffer | string = JPG) => req(me, 'POST', '/api/team-clock/in', undefined, form(fields, [{ field: 'file', name, data }]))
 before(async () => { const r = await req(null, 'POST', '/api/setup', { name: 'Test Owner', email: 'owner@example.test', password: PW }); ok(r); boss = { cookie: cookieOf(r.r), csrf: r.j.csrf, id: one("SELECT id FROM users WHERE role='owner'")!.id }; setter = await person('Sam Setter', 'sam@example.test', 'setter'); va = await person('Vera Assist', 'vera@example.test', 'va'); manager = await person('Mo Manager', 'mo@example.test', 'sales_manager'); ok(await clockIn(setter)) })
-after(async () => { const { stopFinds } = await import('../server/finder.ts'); stopFinds(); engines.stopEngines(); await app.close(); closeDb(); zoom.close(); rc.close(); rmSync(dir, { recursive: true, force: true }) })
+after(async () => { const { stopFinds } = await import('../server/finder.ts'); stopFinds(); engines.stopEngines(); await app.close(); closeDb(); zoom.close(); rc.close(); tg.close(); rmSync(dir, { recursive: true, force: true }) })
 
 test('accounts: one owner, requests, invitations, limits and two-step', async () => {
   assert.equal((await req(null, 'POST', '/api/setup', { name: 'Second Owner', email: 'x@example.test', password: PW })).s, 409); assert.equal((await req(null, 'GET', '/api/dashboard')).s, 401); assert.equal((await req({ ...boss, csrf: 'nope' }, 'POST', '/api/r/clients', { name: 'X' })).s, 403); assert.equal((await req(boss, 'POST', '/api/r/clients', { name: 'X' }, { headers: { origin: 'https://evil.example' } })).s, 403); assert.equal((await app.inject({ url: '/api/session', headers: { host: 'evil.example' } })).statusCode, 421)
@@ -812,6 +816,21 @@ test('alerts: admins hear about a problem once, and again when it is fixed', asy
   taskOk('RingCentral check'); checkAlerts(); assert.equal(mine(), start + 2); assert.equal(one(`SELECT title FROM notifications WHERE user_id=? ORDER BY at DESC, rowid DESC LIMIT 1`, boss.id)!.title, 'Back to normal')
   for (let i = 0; i < 4; i++) insert('jobs', { id: uuid(), kind: 'call', ref: 'x', state: 'failed', created_at: now(), finished_at: now(), attempts: 3 }); assert.ok(checkAlerts().some((x) => x.key === 'jobs')); run("DELETE FROM jobs WHERE ref='x'"); checkAlerts()
   const { healthBeat, freeDiskIfLow } = await import('../server/alerts.ts'); const h = healthBeat(); assert.equal(typeof h.diskFreePct, 'number'); assert.ok(h.errors1h >= 0 && h.jobsFailing >= 0, 'health snapshot counts are sane'); const heal = freeDiskIfLow(); assert.ok(heal === null || Array.isArray(heal.actions), 'self-heal returns nothing or a list of actions it took')
+})
+
+test('telegram: connect, alerts post to the chat, and commands answer', async () => {
+  const { unseal } = await import('../server/config.ts')
+  assert.equal(ok(await req(boss, 'GET', '/api/telegram')).connected, false)
+  assert.equal((await req(setter, 'PUT', '/api/telegram', { token: 'tg-token-1' })).s, 403, 'only an admin can connect')
+  assert.equal((await req(boss, 'PUT', '/api/telegram', { token: 'wrong-token' })).s, 422); assert.equal(ok(await req(boss, 'GET', '/api/telegram')).connected, false, 'a bad token leaves it disconnected')
+  const st = ok(await req(boss, 'PUT', '/api/telegram', { token: 'tg-token-1' })); assert.equal(st.connected, true); assert.equal(st.chat, '555', 'the chat id was found from the pending message')
+  assert.ok(tgSent.some((m) => String(m.chat_id) === '555' && /connected/i.test(m.text)), 'a welcome message was sent')
+  const secret = unseal(JSON.parse(one("SELECT value v FROM settings WHERE key='telegram'")!.v).secret)
+  assert.equal((await req(null, 'POST', '/hooks/telegram', { message: { chat: { id: 555 }, text: '/status' } }, { headers: { 'x-telegram-bot-api-secret-token': 'nope' } })).s, 401, 'a wrong secret is refused')
+  const n0 = tgSent.length; ok(await req(null, 'POST', '/hooks/telegram', { message: { chat: { id: 555 }, text: '/status' } }, { headers: { 'x-telegram-bot-api-secret-token': secret } })); await new Promise((r) => setTimeout(r, 80)); assert.ok(tgSent.length > n0 && /status/i.test(tgSent.at(-1).text), 'the /status reply was sent')
+  const { checkAlerts, taskFailed } = await import('../server/alerts.ts'); saveSetting('alerts', {}); for (let i = 0; i < 3; i++) taskFailed('Telegram selfcheck', 'down'); const n1 = tgSent.length; checkAlerts(); await new Promise((r) => setTimeout(r, 80)); assert.ok(tgSent.some((m, i) => i >= n1 && /keeps failing/.test(m.text)), 'an alert reached telegram')
+  assert.equal((await req(null, 'POST', '/api/ops/telegram', { key: 'x', text: 'hi' })).s, 401, 'the monitor relay is off until an OPS key is set')
+  ok(await req(boss, 'DELETE', '/api/telegram')); assert.equal(ok(await req(boss, 'GET', '/api/telegram')).connected, false)
 })
 
 test('passwords: six characters is the least, and the same rule runs in the forms and on the server', async () => {

@@ -18,6 +18,7 @@ export const config = {
   whisper: env.WHISPER_SERVER || first(join(scribe, 'tools/whisper-cpu/Release/whisper-server.exe')), whisperModel: env.WHISPER_MODEL || first(join(scribe, 'models/ggml-large-v3-turbo-q5_0.bin'), join(scribe, 'models/ggml-small-q8_0.bin')),
   llama: env.LLAMA_SERVER || first(join(scribe, 'tools/llama/llama-server.exe')), llamaModel: env.LLAMA_MODEL || first(join(models, 'Qwen3.5-4B-Q4_0.gguf'), join(scribe, 'models/Qwen3-4B-Q4_K_M.gguf')), bigModel: first(join(models, 'Qwen3.5-9B-Q4_K_M.gguf')), embedModel: env.EMBED_MODEL || first(join(models, 'nomic-embed-text-v1.5.Q8_0.gguf')), python: env.AUDIO_PYTHON || first(join(scribe, 'venv/Scripts/python.exe')), scribeModels: join(scribe, 'models'), scribeApp: env.SCRIBE_APP || first(join(homedir(), 'OneDrive/Desktop/icL AI/icL Scribe/app/engine.py')),
   zoomApi: env.ZOOM_API || 'https://api.zoom.us/v2', zoomAuth: env.ZOOM_AUTH || 'https://zoom.us/oauth/token',
+  telegramApi: env.TELEGRAM_API || 'https://api.telegram.org', opsKey: env.OPS_KEY || '',
 }
 const keyFile = join(home, 'secret.key')
 if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
