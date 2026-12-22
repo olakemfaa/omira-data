@@ -59,12 +59,9 @@ try {
   await p.goto(url + '/r/staff'); await button('Delete', card('Chi Nwosu')).click(); await p.locator('dialog').getByRole('button', { name: 'Delete' }).click(); await card('Chi Nwosu').waitFor({ state: 'detached' }); await p.getByRole('button', { name: 'Undo' }).click(); await card('Chi Nwosu').waitFor()
   await button('Table').click(); await p.locator('table').getByText('Ada Okafor').first().waitFor(); await shot(p, 'team-table'); await button('Cards').click(); await card('Ada Okafor').waitFor()
 
-  // Payroll is gone from the menu, and an old link lands on the payment tracker.
-  await p.goto(url + '/money/payroll?month=2026-12'); await p.waitForURL((u) => u.pathname === '/r/staff_payments'); await p.getByRole('heading', { name: 'Payment tracker' }).waitFor(); await p.getByText('Still to send').first().waitFor()
-  assert.equal(await p.getByRole('link', { name: 'Payroll', exact: true }).count(), 0)
-  await button('Record salaries').click(); await p.getByText('Amount in naira').waitFor(); await shot(p, 'pay-record'); await button('Record them').click(); await p.locator('dialog').waitFor({ state: 'hidden' }); await p.getByText('Paid', { exact: true }).first().waitFor(); await fits(p, 'Payment tracker'); assert.ok(await p.locator('.fig .money').first().evaluate((e: any) => parseFloat(getComputedStyle(e).fontSize) >= 20 && e.closest('.fig').scrollWidth <= e.closest('.fig').clientWidth), 'money figures are full size and fit'); await shot(p, 'pay-month')
-  assert.equal(one("SELECT COUNT(*) n FROM staff_payments WHERE category='Salary'")!.n, 3)
-  await button('All payments').click(); await p.getByText('₦310,000').first().waitFor(); await shot(p, 'pay-all')
+  // Payroll is gone from the menu, and an old link lands on the payment tracker: a plain list, and nothing waiting to be paid.
+  await p.goto(url + '/money/payroll?month=2026-12'); await p.waitForURL((u) => u.pathname === '/r/staff_payments'); await p.getByRole('heading', { name: 'Payment tracker' }).waitFor(); assert.equal(await p.getByRole('link', { name: 'Payroll', exact: true }).count(), 0)
+  assert.doesNotMatch(await p.locator('#main').innerText(), /Not sent yet|Left to send|Still to send|Record salaries|Salaries by month/)
 
   // The page of everybody's permissions.
   await p.goto(url + '/team/permissions'); await p.locator('.perm-people li').first().waitFor(); await fits(p, 'Staff permissions'); await shot(p, 'perms-people')
@@ -77,7 +74,7 @@ try {
   for (const light of [false, true]) { const m = await signin(owner, 390, 844, light), n = light ? 'light' : 'phone'
     await m.goto(url + '/r/staff'); await m.locator('.member').first().waitFor(); await fits(m, 'Team members on a phone'); await shot(m, n + '-team'); await m.locator('.member').nth(1).scrollIntoViewIfNeeded(); await shot(m, n + '-card')
     await m.locator('.member').filter({ hasText: 'Ada Okafor' }).getByRole('button', { name: 'Permissions', exact: true }).click(); await m.locator('.perms').waitFor(); assert.ok(await m.evaluate(() => { const d = document.querySelector('dialog')!; return d.scrollWidth <= d.clientWidth + 1 }), 'Permissions scroll sideways'); await shot(m, n + '-perms')
-    await m.goto(url + '/r/staff_payments'); await m.getByText('Still to send').first().waitFor(); await fits(m, 'Payment tracker on a phone'); await shot(m, n + '-pay'); await m.context().close() }
+    await m.goto(url + '/r/staff_payments'); await m.getByRole('heading', { name: 'Payment tracker' }).waitFor(); await fits(m, 'Payment tracker on a phone'); await shot(m, n + '-pay'); await m.context().close() }
   const l = await signin(owner, 1440, 950, true); await l.goto(url + '/r/staff'); await l.locator('.member').first().waitFor(); await l.getByText('Charts of the team').click(); await shot(l, 'light-desk'); await l.locator('.members').scrollIntoViewIfNeeded(); await shot(l, 'light-cards')
   assert.deepEqual(errors, [])
   console.log('Team members, permissions and the payment tracker passed.')

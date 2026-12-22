@@ -10,14 +10,14 @@ import { Rate, SetRate } from './money.tsx'
 import { Level, Profile } from './people.tsx'
 import { PermissionsDialog, type useAccess } from './permissions.tsx'
 
-export const freshTeam = () => stale('/api/team-directory', '/api/r/staff', '/api/staff', '/api/payroll', '/api/stats', '/api/dashboard', '/api/team')
+export const freshTeam = () => stale('/api/team-directory', '/api/r/staff', '/api/staff', '/api/stats', '/api/dashboard', '/api/team')
 
 /** The only place the team's pay is shown in dollars: the total, at today's rate. */
 export function TotalPay({ x }: { x: any }) {
   const n = x.rows.filter((p: any) => p.pay_ngn > 0).length, fx = useGet<any>('/api/rate', 600), [set, setSet] = useState(false), T = x.total, R = fx.data?.rate; if (!T) return null
   return <section className="card pay-total"><div className="grow"><span className="soft">{T.all ? 'Total monthly pay, all staff' : 'Total monthly pay, for the salaries you can see'}</span><b className="money pay-big">{ngn(T.ngn)}</b>{n > 1 && <small className="soft">{ngn(T.ngn / n)} each on average</small>}{T.unset > 0 && <small className="money-warn">{many(T.unset, 'person has', 'people have')} no salary set</small>}</div>
     <div className="grow"><span className="soft">In dollars</span><b className="money pay-usd">{T.usd === null ? 'Rate not known' : usd(T.usd)}</b><small className="soft">{R ? `At ₦${num(R)} for $1, ${fx.data?.manual ? 'the rate you set' : 'today’s live rate'}` : 'Set the rate to see this'}</small></div>
-    {x.can.rate && <div className="row wrap">{fx.data?.manual && <Button size="small" kind="plain" onClick={() => void api('PUT', '/api/rate', { rate: null }).then(() => { stale('/api/rate', '/api/payroll', '/api/business', '/api/team-directory'); toast('Back to the live rate') }, oops)}>Use the live rate</Button>}<Button size="small" onClick={() => setSet(true)}>Change rate</Button></div>}
+    {x.can.rate && <div className="row wrap">{fx.data?.manual && <Button size="small" kind="plain" onClick={() => void api('PUT', '/api/rate', { rate: null }).then(() => { stale('/api/rate', '/api/business', '/api/team-directory'); toast('Back to the live rate') }, oops)}>Use the live rate</Button>}<Button size="small" onClick={() => setSet(true)}>Change rate</Button></div>}
     {set && <SetRate now={R} manual={fx.data?.manual} onClose={() => { setSet(false); void fx.reload() }} />}</section>
 }
 

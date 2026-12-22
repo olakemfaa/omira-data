@@ -45,9 +45,9 @@ try {
     catch(e){console.log(errors,(await page.locator('body').innerText()).slice(-560));throw e}
     console.log('Opened',path)
   }
-  await visit('/r/staff_payments','Record salaries')
-  await button('Record salaries').click()
-  await page.getByText('Amount in naira').waitFor()
+  await visit('/r/staff_payments','Payments')
+  await button('Add staff payment').click()
+  await page.getByText('Amount in naira').first().waitFor()
   await button('Cancel').click()
   await visit('/team/join','Onboarding progress')
   await page.getByText('Onboarding progress').click()
@@ -66,7 +66,7 @@ try {
   await page.setViewportSize({width:390,height:844})
   await page.locator('.mobile-record summary').first().click()
   assert.equal(await page.locator('.mobile-record details').first().getAttribute('open'),'')
-  await visit('/r/staff_payments','Pay and bank details')
+  await visit('/r/staff_payments','Payments')
   await visit('/team/reports','Your report for today')
   const input=page.getByLabel(/What did you finish today/).first()
   await input.fill('Synthetic draft only')
@@ -74,5 +74,5 @@ try {
   await page.getByText('Draft restored').first().waitFor()
   assert.equal(await input.inputValue(),'Synthetic draft only')
   assert.deepEqual(errors,[])
-  console.log('Mobile, permissions, named views, payroll and draft recovery passed.')
+  console.log('Mobile, permissions, named views, payments and draft recovery passed.')
 } finally { await browser.close();await app.close();closeDb();rmSync(dir,{recursive:true,force:true}) }

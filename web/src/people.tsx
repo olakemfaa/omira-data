@@ -18,7 +18,7 @@ export function PayLevel({ row, reload }: { row: any; reload: () => void }) {
       <span><span className="soft" style={{ display: 'block' }}>Level</span>{row.tier ? <Level v={row.tier} /> : <span className="faint">Not set</span>}</span>
       {sees && <span><span className="soft" style={{ display: 'block' }}>Monthly salary</span><b className="money" style={{ font: '700 24px var(--head)' }}>{row.pay_ngn ? ngn(row.pay_ngn) : 'Not set'}</b></span>}
     </div>
-    {edit && <EditPay row={row} onClose={() => setEdit(false)} done={() => { setEdit(false); reload(); stale('/api/r/staff', '/api/team-directory', '/api/payroll') }} />}
+    {edit && <EditPay row={row} onClose={() => setEdit(false)} done={() => { setEdit(false); reload(); stale('/api/r/staff', '/api/team-directory') }} />}
   </Card>
 }
 function EditPay({ row, onClose, done }: { row: any; onClose: () => void; done: () => void }) {

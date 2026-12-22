@@ -11,16 +11,15 @@ export const PERSONAL = ['tasks', 'setterhub', 'daylog', 'pipeline', 'meetings',
 /** Written by a manager about somebody: with their own only, a person reads these and never changes them. */
 const READ_OWN = ['commissions', 'assistants', 'quality', 'checkins', 'staff_payments']
 /** Private or about money. They are only ever opened one by one. */
-export const PRIVATE = ['staff', 'staff_payments', 'payroll', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'connections', 'settings', 'team']
+export const PRIVATE = ['staff', 'staff_payments', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'connections', 'settings', 'team']
 /** Nothing on these pages can be changed, so there is no "can edit". */
 const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2, setterreports: 2 }
 /** Tools that are used rather than edited: hidden, or theirs to use. */
 const TOOL: Record<string, number> = { chat: 3, brain: 1, dialer: 3 }
 
 const label = (k: string) => (MODULES as Record<string, string>)[k] ?? k
-/** The payment tracker is one page, kept as two settings: the month's pay and the list of payments. */
-export const pageRow = (key: string): PageRow => ({ key, label: label(key), keys: key === 'staff_payments' ? ['staff_payments', 'payroll'] : [key] })
-export const PAGE_GROUPS: [string, PageRow[]][] = AREAS.map(([title, keys]) => [title, keys.filter((k) => k !== 'payroll').map(pageRow)])
+export const pageRow = (key: string): PageRow => ({ key, label: label(key), keys: [key] })
+export const PAGE_GROUPS: [string, PageRow[]][] = AREAS.map(([title, keys]) => [title, keys.map(pageRow)])
 
 const at = (g: Grants, k: string) => g[k] ?? 0
 export const choicesOf = (r: PageRow, now?: Choice): [Choice, string][] => {
@@ -52,7 +51,6 @@ export function setChoice(r: PageRow, c: Choice, g: Grants, was: Grants, all = f
     if (c === 'see') {
       if (k in LOOK) level = own ? 1 : LOOK[k]!
       else if (k === 'teamclock' || k === 'staff') level = 1
-      else if (k === 'payroll') level = own ? 0 : 2
       else { level = own ? 1 : 2; view = own ? 1 : 0 }
     }
     if (c === 'edit') level = k in TOOL ? TOOL[k]! : own && !reads ? 1 : 3
@@ -70,11 +68,6 @@ export function meaning(r: PageRow, g: Grants): string {
   if (r.key === 'teamclock') return c === 'edit' ? 'Clocks in, and can correct everyone’s times' : c === 'see' ? 'Clocks in and sees who is working' : ''
   if (r.key === 'staff') return c === 'edit' ? 'Private details of the whole team' : c === 'see' ? 'Names, photos and job titles only' : ''
   if (r.key === 'scoreboard') return all === null ? '' : all ? 'Every number of every setter' : 'The rankings, and the details of their own numbers only'
-  if (r.key === 'staff_payments') {
-    if (c === 'hidden') return ''
-    if (at(g, 'staff_payments') === 1 && at(g, 'payroll') >= 2) return 'Everyone’s monthly pay, but only their own payment history'
-    return at(g, 'staff_payments') >= 2 ? 'Everyone’s pay and payments' : at(g, 'staff_payments') ? 'Only what they were paid' : 'Everyone’s monthly pay'
-  }
   return all === null ? '' : all ? 'Everyone’s' : 'Only their own'
 }
 // ---------- choices inside a page ----------

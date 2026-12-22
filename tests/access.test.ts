@@ -120,12 +120,12 @@ test('firing somebody closes their account at once, and they can be brought back
   await req(admin, 'POST', `/api/staff/${agent.staff}/rehire`, { account: true }, 409)
 })
 
-test('payments are typed in naira, dollars are worked out, and a repeat salary is caught', async () => {
+test('payments are typed in naira, and the dollars are worked out', async () => {
   const pay = (await req(owner, 'POST', '/api/r/staff_payments', { staff_id: agent.staff, amount_ngn: 150_000, category: 'Bonus' })).row
   assert.deepEqual([pay.amount_ngn, pay.amount_usd, pay.rate], [150_000, 100, 1500])
   const more = (await req(owner, 'PATCH', '/api/r/staff_payments/' + pay.id, { amount_ngn: 300_000 })).row; assert.deepEqual([more.amount_ngn, more.amount_usd], [300_000, 200])
   await req(owner, 'POST', '/api/r/staff_payments', { staff_id: agent.staff, category: 'Bonus' }, 422)
-  const send = (status = 200, extra: any = {}) => req(owner, 'POST', '/api/payroll', { receipt: crypto.randomUUID(), month: '2026-12', paid_on: '2026-12-20', status: 'Sent', people: [{ id: agent.staff, ngn: 100_001 }], ...extra }, status)
-  await send(); await send(409)
-  const row = (await req(owner, 'GET', '/api/payroll?month=2026-12')).rows.find((r: any) => r.id === agent.staff); assert.equal(row.sent, 100_001); assert.equal(row.naira, 300_000)
+  // Nothing waits to be sent: whatever is logged was paid. The old month of salaries is gone, whoever asks.
+  assert.equal(one('SELECT status FROM staff_payments WHERE id=?', pay.id)!.status, 'Sent'); await req(owner, 'POST', '/api/r/staff_payments', { staff_id: agent.staff, amount_ngn: 1000, status: 'Planned' }, 422)
+  await req(owner, 'GET', '/api/payroll', undefined, 404); await req(owner, 'POST', '/api/payroll', {}, 404)
 })

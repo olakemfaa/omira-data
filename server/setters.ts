@@ -91,13 +91,13 @@ export function setterRoutes(route: Route) {
 
   // ---------- commissions ----------
   /** Commissions that were paid. Each person gets one entry in the payment tracker for each month they earned it in, with the screenshot of the payment on it. */
-  const payOut = (a: Actor, ids: string[], o: { paid_on: string; method?: string; note?: string; shots?: Map<string, { name: string; data: Buffer }> }) => {
+  const payOut = (a: Actor, ids: string[], o: { paid_on: string; note?: string; shots?: Map<string, { name: string; data: Buffer }> }) => {
     const want = [...new Set(ids)], rows = all(`SELECT c.*, u.name person FROM commissions c LEFT JOIN users u ON u.id=c.user_id WHERE c.deleted_at IS NULL AND c.id IN (${want.map(() => '?').join(',')}) ORDER BY c.held_on`, ...want)
     if (rows.length !== want.length) throw new AppError(409, 'changed', 'These commissions have changed. Reload the page and try again.'); if (rows.some((r) => r.status === 'Paid')) throw new AppError(409, 'paid', 'One of these is already marked paid. Reload the page and try again.')
     const groups = new Map<string, any[]>(); for (const r of rows) { const k = r.user_id + '|' + r.month; groups.set(k, [...(groups.get(k) ?? []), r]) }
     return tx(() => [...groups.values()].map((L) => { const { user_id, month, person } = L[0], amount = L.reduce((n, r) => n + Number(r.amount), 0), staff = one('SELECT id, name FROM staff WHERE user_id=? AND deleted_at IS NULL', user_id), led = L.filter((r) => r.kind === 'Setter leader').length, held = L.length - led
       const what = [held ? `${held} held ${held === 1 ? 'meeting' : 'meetings'}` : '', led ? `leader share on ${led}` : ''].filter(Boolean).join(' and '), names = L.map((r) => r.title).filter(Boolean)
-      const p = save({ ...a, grants: { ...a.grants, staff_payments: 3 } }, byKey.staff_payments!, { paid_on: o.paid_on, ...(staff ? { staff_id: staff.id } : {}), recipient: staff?.name ?? person ?? 'Unknown', category: 'Commission', amount_ngn: amount, status: 'Sent', method: o.method || null, period: month, notes: [`Commission for ${what}${names.length ? ': ' + names.slice(0, 12).join(', ') + (names.length > 12 ? ` and ${names.length - 12} more` : '') : ''}.`, o.note].filter(Boolean).join('\n') })
+      const p = save({ ...a, grants: { ...a.grants, staff_payments: 3 } }, byKey.staff_payments!, { paid_on: o.paid_on, ...(staff ? { staff_id: staff.id } : {}), recipient: staff?.name ?? person ?? 'Unknown', category: 'Commission', amount_ngn: amount, period: month, notes: [`Commission for ${what}${names.length ? ': ' + names.slice(0, 12).join(', ') + (names.length > 12 ? ` and ${names.length - 12} more` : '') : ''}.`, o.note].filter(Boolean).join('\n') })
       const shot = o.shots?.get(user_id); if (shot) store(shot, { resource: 'staff_payments', recordId: p.id, by: a.userId })
       const t = now(); for (const r of L) run("UPDATE commissions SET status='Paid', paid_at=?, paid_by=?, payment_id=?, note=NULL WHERE id=?", t, a.userId, p.id, r.id); return { id: p.id as string, person: p.recipient as string, amount, month: month as string, shot: !!shot } }))
   }
@@ -130,7 +130,7 @@ export function setterRoutes(route: Route) {
     const on = String(fields.paid_on ?? ''); if (!/^\d{4}-\d\d-\d\d$/.test(on) || !DateTime.fromISO(on).isValid) throw new AppError(422, 'date', 'Choose the day it was paid.'); if (on > today()) throw new AppError(422, 'date', 'The day it was paid cannot be in the future.')
     const shots = new Map(files.filter((f: any) => String(f.field).startsWith('shot:')).map((f: any) => [String(f.field).slice(5), shotOk(f)])), who = all(`SELECT DISTINCT c.user_id id, u.name FROM commissions c LEFT JOIN users u ON u.id=c.user_id WHERE c.id IN (${ids.data.map(() => '?').join(',')})`, ...ids.data), gap = who.filter((w) => !shots.has(w.id))
     if (gap.length && fields.later !== '1') throw new AppError(422, 'screenshot', `Attach the screenshot of the payment to ${gap.map((w) => w.name).join(' and ')}.`)
-    const payments = payOut(a, ids.data, { paid_on: on, method: String(fields.method ?? '').trim().slice(0, 80), note: String(fields.note ?? '').trim().slice(0, 1000), shots })
+    const payments = payOut(a, ids.data, { paid_on: on, note: String(fields.note ?? '').trim().slice(0, 1000), shots })
     q.note({ action: `Paid ${ids.data.length} ${ids.data.length === 1 ? 'commission' : 'commissions'}`, target: payments.map((p) => p.person).join(', '), link: '/r/staff_payments/' + payments[0]!.id, detail: { payments } }); return { payments }
   })
   // A screenshot that was not there on the day. It goes on the entry in the payment tracker.

@@ -47,19 +47,6 @@ test('duplicate checks use a phone lookup per row and keep numbers on different 
   assert.equal(pre.rows.length,1)
   assert.notEqual(pre.rows[0].id,lead)
 })
-test('retry, duplicate, explicit installment and changed receipt',async()=>{
-  const id=uuid()
-  insert('staff',{id,name:'Demo',status:'Working',pay_usd:25,created_at:now(),updated_at:now()})
-  const b={receipt:uuid(),month:now().slice(0,7),paid_on:now().slice(0,10),status:'Planned',people:[{id,usd:25}]}
-  const pay=(body:any,status=200)=>request('POST','/api/payroll',body,status)
-  assert.deepEqual(await pay(b),await pay(b))
-  await pay({...b,receipt:uuid()},409)
-  await pay({...b,status:'Sent'},409)
-  assert.equal(one('SELECT COUNT(*) n FROM staff_payments').n,1)
-  await pay({...b,receipt:uuid(),installment:true})
-  assert.equal(one('SELECT COUNT(*) n FROM staff_payments').n,2)
-  await request('GET','/api/payroll')
-})
 test('closer conflict returns alternatives without meeting details',async()=>{
   const at=new Date(Date.now()+36e5).toISOString()
   insert('meetings',{id:uuid(),starts_at:at,minutes:30,closer_id:boss.id,title:'Private',status:'Scheduled'})

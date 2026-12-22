@@ -1,7 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import { phoneFor } from './phone.ts'
 import { rcReady } from './ringcentral.ts'
-import { createHash } from 'node:crypto'
 // The dashboard, clocking in, the map, chat, search, money helpers and settings.
 import { quoteFor } from './quotes.ts'
 import { existsSync, statfsSync, statSync } from 'node:fs'
@@ -19,7 +18,7 @@ import { placeOf, zoneOf } from './geo.ts'
 import type { Route } from './http.ts'
 import { jobList, retry } from './jobs.ts'
 import { notify } from './notify.ts'
-import { monthlyPay, rate, refreshRate, setRate } from './rules.ts'
+import { rate, refreshRate, setRate } from './rules.ts'
 import { numbers, setterIds } from './sales.ts'; import { leaders } from './setters.ts'
 import { business, collections } from './stats.ts'
 import { DateTime, dayOf, local, month, period, today, zone } from './time.ts'
@@ -115,34 +114,9 @@ export function toolRoutes(route: Route) {
   route('GET', '/api/search', {}, (a, q) => { const t = (q.query.q ?? '').trim(); if (t.length < 2) return { rows: [] }; aiLog(a, { kind: 'search', asked: t, agent: q.agent }); const out: any[] = []; for (const k of ['clients', 'staff', 'leads', 'applicants', 'tasks', 'deals', 'meetings', 'proposals', 'campaigns', 'playbook']) { const r = byKey[k]!; if (level(a, r.module) < 1) continue; const s = scope(a, r); for (const x of all(`SELECT t.id, t.${r.title} name${r.sub ? `, t.${r.sub} sub` : ''}${k === 'leads' ? ', t.lead_at, t.sheet_id' : ''} FROM ${k} t WHERE ${s.sql} AND t.deleted_at IS NULL AND (t.${r.title} LIKE ?${k === 'leads' ? ' OR t.phone_norm LIKE ?' : ['clients', 'staff', 'applicants'].includes(k) ? ' OR t.phone LIKE ?' : ''}) LIMIT 5`, ...s.p, `%${t}%`, ...(['leads', 'clients', 'staff', 'applicants'].includes(k) ? [`%${t.replace(/\D/g, '') || '~'}%`] : []))) out.push(k === 'leads' && !x.lead_at && x.sheet_id ? { kind: 'data sheet business', name: x.name, sub: x.sub, link: `/data/${x.sheet_id}?lead=${x.id}` } : { kind: r.one, name: x.name, sub: x.sub, link: `/r/${k}/${x.id}` }) } if (level(a, 'sheets') >= 2) for (const s of all('SELECT id, name FROM sheets WHERE deleted_at IS NULL AND name LIKE ? LIMIT 5', `%${t}%`)) out.push({ kind: 'data sheet', name: s.name, link: `/data/${s.id}` }); return { rows: out } })
   // Money
   route('GET', '/api/rate', {}, () => { void refreshRate(); return { ...rate(), days: all('SELECT day, rate FROM fx ORDER BY day DESC LIMIT 60').reverse() } })
-  route('PUT', '/api/rate', { needs: ['payroll', 3], about: 'Changed the naira rate', body: z.object({ rate: z.number().min(100).max(100_000).nullable() }) }, async (_a, q) => { setRate(q.body.rate); if (q.body.rate === null) await refreshRate(true); return rate() })
+  route('PUT', '/api/rate', { needs: ['staff_payments', 3], about: 'Changed the naira rate', body: z.object({ rate: z.number().min(100).max(100_000).nullable() }) }, async (_a, q) => { setRate(q.body.rate); if (q.body.rate === null) await refreshRate(true); return rate() })
   route('POST', '/api/money/month', { needs: ['client_payments', 3], about: 'Prepared the month\'s client payments', body: z.object({ month: z.string().regex(/^\d{4}-\d\d$/) }) }, (a, q) => { let n = 0, skipped = 0; tx(() => { for (const c of all("SELECT * FROM clients WHERE status IN ('Active','Onboarding') AND deleted_at IS NULL")) { const fee = c.monthly_fee ?? (c.bill_rate && c.hours_month ? c.bill_rate * c.hours_month : null); if (one('SELECT 1 x FROM client_payments WHERE client_id=? AND month=? AND deleted_at IS NULL', c.id, q.body.month)) continue; if (!fee) { skipped++; continue } const last = DateTime.fromISO(q.body.month + '-01').daysInMonth!; save(a, byKey.client_payments!, { month: q.body.month, client_id: c.id, expected: fee, due_on: `${q.body.month}-${String(Math.min(last, c.billing_day || 1)).padStart(2, '0')}`, method: c.payment_method }); n++ } }); return { added: n, skipped } })
   route('GET', '/api/money', { needs: ['client_payments', 2] }, (a, q) => { const m = /^\d{4}-\d\d$/.test(q.query.month ?? '') ? q.query.month! : month(), rows = shape(a, byKey.client_payments!, all('SELECT * FROM client_payments WHERE month=? AND deleted_at IS NULL', m)).sort((x, y) => String(x.client_id__name).localeCompare(y.client_id__name)); return { month: m, rows, ...collections(m), paid: rows.filter((r) => r.status === 'Paid').length, business: business(a) } })
-  route('GET', '/api/payroll', { needs: ['payroll', 2] }, (_a, q) => { const m = /^\d{4}-\d\d$/.test(q.query.month ?? '') ? q.query.month! : month(), r = rate(); return { month: m, asOf:now(), rate: r, rows: all("SELECT id, name, updated_at, kind, job_title, status, pay_usd, pay_ngn, pay_period, bank_name, account_name, account_number IS NOT NULL bank FROM staff WHERE deleted_at IS NULL AND status<>'Former' ORDER BY name").map((s) => { const p = monthlyPay(s), paid = all("SELECT id, amount_usd, amount_ngn, rate, updated_at, status, category, paid_on FROM staff_payments WHERE staff_id=? AND COALESCE(period,SUBSTR(paid_on,1,7))=? AND deleted_at IS NULL", s.id, m); return { ...s, monthly: p.usd, estimated: p.estimated, naira: s.pay_ngn ? Number(s.pay_ngn) : r.rate ? Math.round(p.usd * r.rate) : null, paid: paid.filter((x) => ['Sent', 'Confirmed'].includes(x.status) && x.category === 'Salary').reduce((n, x) => n + x.amount_usd, 0), sent: Math.round(paid.filter((x) => ['Sent', 'Confirmed'].includes(x.status) && x.category === 'Salary').reduce((n, x) => n + (x.amount_ngn ?? x.amount_usd * (x.rate ?? r.rate ?? 0)), 0)), payments: paid } }) } })
-  route('POST', '/api/payroll', { needs: ['payroll', 3], about: 'Recorded salaries', body: z.object({ month: z.string().regex(/^\d{4}-\d\d$/), paid_on: z.string().regex(/^\d{4}-\d\d-\d\d$/), method: z.string().max(80).optional(), status: z.enum(['Planned', 'Sent']), people: z.array(z.object({ id: z.string(), usd: z.number().min(0).max(100_000).optional(), ngn: z.number().min(0).max(1_000_000_000).optional() })).min(1).max(500), receipt:z.string().uuid().optional(), installment:z.boolean().optional() }) }, (a,q)=>tx(()=>{
-    const b=q.body, receipt=b.receipt||uuid()
-    const fingerprint=createHash('sha256').update(JSON.stringify(b)).digest('hex')
-    const old=one('SELECT * FROM payroll_receipts WHERE id=?',receipt)
-    if(old){
-      if(old.user_id!==a.userId || old.fingerprint!==fingerprint) throw new AppError(409,'receipt','This receipt belongs to a different submission. Refresh payroll.')
-      return {receipt,added:old.added}
-    }
-    const rateNow=rate().rate
-    if(!rateNow && b.people.some(p=>p.ngn)) throw new AppError(422,'rate','Set the naira rate on Team members first.')
-    const people=b.people.map(p=>({ id:p.id, ngn:p.ngn, usd:p.ngn ? Math.round(p.ngn/rateNow!*100)/100 : p.usd ?? 0 })).filter(p=>p.usd>0)
-    if(!people.length || new Set(people.map(p=>p.id)).size!==people.length) throw new AppError(422,'people','Choose each person once with a positive amount.')
-    for(const p of people){
-      const staff=one("SELECT name FROM staff WHERE id=? AND deleted_at IS NULL AND status<>'Former'",p.id)
-      if(!staff) throw new AppError(409,'staff','Refresh payroll. The staff list has changed.')
-      if(!b.installment && one(`SELECT 1 FROM staff_payments WHERE staff_id=? AND COALESCE(period,SUBSTR(paid_on,1,7))=?
-          AND category='Salary' AND status IN ('Planned','Sent','Confirmed') AND deleted_at IS NULL AND ${p.ngn ? 'ROUND(amount_ngn)=ROUND(?)' : 'ROUND(amount_usd,2)=ROUND(?,2)'}`,p.id,b.month,p.ngn || p.usd))
-        throw new AppError(409,'duplicate','A matching salary exists for '+staff.name+'. Review the payments or confirm a separate installment.')
-      save({ ...a, grants: { ...a.grants, staff_payments: 3 } }, byKey.staff_payments!, { paid_on:b.paid_on, staff_id:p.id, category:'Salary', amount_usd:p.usd, ...(p.ngn ? { amount_ngn:p.ngn } : {}), rate:rateNow, status:b.status, method:b.method??null, period:b.month })
-    }
-    insert('payroll_receipts',{id:receipt,user_id:a.userId,fingerprint,added:people.length,created_at:now()})
-    q.note({detail:{month:b.month,people:people.length,receipt,installment:b.installment}})
-    return {receipt,added:people.length}
-  }))
   // Settings and health
   let checking=false
   route('POST','/api/settings/restore-check',{owner:true,about:'Tested a backup in isolated storage'},async()=>{
