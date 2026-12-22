@@ -13,6 +13,7 @@ import { nameOf } from './watch.ts'
 import { sees, tierOf } from './levels.ts'
 import { rate } from './rules.ts'
 import { leadScores } from './mailcheck.ts'
+import { callFirst } from './callfirst.ts'
 import { KEPT, REF_TABLES, RESOURCES, byKey, type Level, type Field, type Resource } from '../shared/schema.ts'
 
 export const phoneNorm = (v: any) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d }
@@ -120,7 +121,7 @@ export function list(a: Actor, r: Resource, q: Record<string, string>, max = 200
 }
 /** A payment in the tracker that paid commissions: when it is deleted or failed they are owed again, and when it comes back they are paid again. */
 export const commissionsPaid = (paymentId: string, paid: boolean, by: string | null) => paid ? run("UPDATE commissions SET status='Paid', paid_at=?, paid_by=? WHERE payment_id=? AND status='Unpaid' AND deleted_at IS NULL", now(), by, paymentId) : run("UPDATE commissions SET status='Unpaid', paid_at=NULL, paid_by=NULL WHERE payment_id=? AND status='Paid' AND deleted_at IS NULL", paymentId)
-export function remove(a: Actor, r: Resource, id: string) { const row = getRow(a, r, id, true), l = rank(a, r); if (l < 4 && !(l !== 2 && row.created_by === a.userId && (l !== 1 || ownHand(a, r)))) throw denied(`Only someone with full control can delete a ${r.one}.`); update(r.key, id, { deleted_at: now(), updated_at: now() }); keepHistory(a, r.key, id, 'deleted', {}); if (r.key === 'staff_payments') commissionsPaid(id, false, null); return row }
+export function remove(a: Actor, r: Resource, id: string) { const row = getRow(a, r, id, true), l = rank(a, r); if (l < 4 && !(l !== 2 && row.created_by === a.userId && (l !== 1 || ownHand(a, r)))) throw denied(`Only someone with full control can delete a ${r.one}.`); if (r.key === 'followups') callFirst(a, null, row); update(r.key, id, { deleted_at: now(), updated_at: now() }); keepHistory(a, r.key, id, 'deleted', {}); if (r.key === 'staff_payments') commissionsPaid(id, false, null); return row }
 
 export function crudRoutes(route: Route) {
   const R = '/api/r/:resource', body = z.record(z.string(), z.any())

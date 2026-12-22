@@ -667,7 +667,8 @@ dialog::backdrop { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px
 
 /* Setters (December 20, 2026): the bar of things that cannot wait, on every page until each is done; the scoreboard; deliverables. */
 :root { --gold: #b8860b; --silver: #868b94; --bronze: #a5622b }
-.must { display: grid; gap: 8px; margin: 0 0 16px }
+.must { display: grid; gap: 8px; max-width: 1680px; box-sizing: border-box; margin: 10px 0 14px; padding: 0 32px } main:has(> .page.full) > .must { margin-bottom: 10px }
+@media (max-width: 900px) { .must { padding: 0 20px } } @media (max-width: 560px) { .must { padding: 0 14px } }
 .must-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 11px 14px; border-radius: var(--r2); border: 1px solid transparent; background: var(--info-bg); color: var(--info) }
 .must-row.bad { background: var(--bad-bg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent) }
 .must-row.warn { background: var(--warn-bg); color: var(--warn) }
@@ -676,8 +677,16 @@ dialog::backdrop { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px
 .must-row b { display: block; color: inherit }
 .must-row small { display: block; color: var(--ink); opacity: .8; font-size: 13.5px }
 .must-row.bad > svg { animation: must-ring 1.8s var(--ease) infinite }
+.must-row.press { position: relative; transition: border-color .15s, box-shadow .15s } .must-row.press:hover { border-color: currentColor }
+.must-press { flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer }
+.must-press::after { content: ''; position: absolute; inset: 0; border-radius: inherit } .must-press:focus-visible { outline: none } .must-row.press:has(> .must-press:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px }
+.must-press > svg { flex: none } .must-row.bad .must-press > svg { animation: must-ring 1.8s var(--ease) infinite } .must-press[disabled] { cursor: progress; opacity: .75 }
+.must-row.press > .link, .must-row > .alert-x { position: relative; z-index: 1 } .must-row > .alert-x { margin: -4px -5px -4px 0 }
+@media (max-width: 560px) { .must-row:has(> .alert-x) { position: relative; padding-right: 50px } .must-row > .alert-x { position: absolute; top: 5px; right: 5px; width: 40px; height: 40px; margin: 0 } .must-row > .grow { flex: 1 1 calc(100% - 40px) } .must-press { flex-basis: 100% } .must-press .grow { flex: 1 1 calc(100% - 40px) } .must-press .btn { flex: 1 1 100%; min-height: 44px; justify-content: center } }
+/* The call window is read in the middle of a call, so nothing shows through it. */
+:root .dock .card, :root[data-theme] .dock .card { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none } .dock.open { z-index: 46 }
 @keyframes must-ring { 0%, 40%, 100% { transform: rotate(0) } 10% { transform: rotate(-14deg) } 20% { transform: rotate(14deg) } 30% { transform: rotate(-8deg) } }
-@media (prefers-reduced-motion: reduce) { .must-row.bad > svg { animation: none } }
+@media (prefers-reduced-motion: reduce) { .must-row.bad > svg, .must-row.bad .must-press > svg { animation: none } }
 .ask-held { border-color: var(--info); background: var(--info-bg) }
 .meet-time { font: 700 16px/1 var(--head); min-width: 74px; white-space: nowrap }
 .chips.got .chip { display: inline-flex; align-items: center; gap: 5px }

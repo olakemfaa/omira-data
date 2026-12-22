@@ -8,7 +8,7 @@ import { askClock, useTick } from './clockcard.tsx'
 import { dialRingCentral, phoneError, readyClient, RingCentralWindow } from './ringcentral.tsx'
 import { WrapUp } from './wrapup.tsx'
 
-const ZOOM = 'https://applications.zoom.us', FRESH = ['/api/call', '/api/dashboard', '/api/setting', '/api/calls', '/api/sheets', '/api/r/leads', '/api/r/followups', '/api/r/meetings', '/api/hub']
+const ZOOM = 'https://applications.zoom.us', FRESH = ['/api/call', '/api/dashboard', '/api/setting', '/api/calls', '/api/sheets', '/api/r/leads', '/api/r/followups', '/api/r/meetings', '/api/hub', '/api/alerts']
 export type PhoneEvent = { event: 'ringing' | 'connected' | 'ended' | 'missed'; id?: string }
 /** Always use the provider and call record returned by the server for this dial. */
 export function ring(number: string, state: any, campaign = false) {
@@ -17,7 +17,7 @@ export function ring(number: string, state: any, campaign = false) {
 /** An appointment setter who is not clocked in is asked to, and what they wanted to do goes on afterwards. */
 export const clockFirst = (e: unknown, again: () => unknown) => { if (!(e instanceof ApiError) || e.code !== 'clock_in') return false; dispatchEvent(new CustomEvent('clock-first', { detail: again })); return true }
 function ClockFirst() { useEffect(() => { const f = (e: Event) => { toast('Clock in first, so this call counts for today.'); askClock('in', (e as CustomEvent).detail) }; addEventListener('clock-first', f); return () => removeEventListener('clock-first', f) }, []); return null }
-export async function callNow(o: { leadId?: string; number?: string; title?: string }): Promise<void> { try { const r = await api('POST', '/api/call/start', { ...o, rcClient: readyClient() }); stale('/api/call'); if (r.provider !== 'ringcentral') dispatchEvent(new Event('call-open')); ring(r.dial, r) } catch (e) { phoneError(e); if (!clockFirst(e, () => callNow(o))) oops(e) } }
+export async function callNow(o: { leadId?: string; number?: string; title?: string }): Promise<void> { try { const r = await api('POST', '/api/call/start', { ...o, rcClient: readyClient() }); stale('/api/call', '/api/alerts'); if (r.provider !== 'ringcentral') dispatchEvent(new Event('call-open')); ring(r.dial, r) } catch (e) { phoneError(e); if (!clockFirst(e, () => callNow(o))) oops(e) } }
 /** A phone number with a Call button. People without the dialer get a plain link. */
 export function CallButton({ leadId, number, title, small = true }: { leadId?: string; number?: string; title?: string; small?: boolean }) { const [busy, act] = useAct(); if (!number || !can('dialer', 3)) return null; return <Button size={small ? 'small' : undefined} kind={small ? undefined : 'main'} className={small ? 'call-btn' : ''} icon={Phone} busy={busy} aria-label={`Call ${title ?? number}`} onClick={(e) => { e.stopPropagation(); void act(() => callNow({ leadId, number, title })) }}>Call</Button> }
 

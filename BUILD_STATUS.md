@@ -275,6 +275,13 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - If a new column of `leads` is ever added to those counts, add it to the `leads_seen_update` trigger too. `tests/counts.test.ts` compares the remembered counts with the database after every kind of change.
 - A search that cannot start is marked Failed (a deeper dive goes back to Done) and never stops the app.
 
+## Closing the bar, and calling from it (December 22, 2026)
+
+- Every message on the bar at the top (`AlertBar` in `web/src/setters.tsx`) has an X. Closing it is saved per person on the server (setting `alerts_closed:<user>`, one key per callback or meeting and its time), so it stays closed on every device and shows again only for something new or a new time.
+- Appointment setters and their leader (`mustCall` in `server/callfirst.ts`) get no X on their own callbacks and meetings, and the server refuses it too. Pressing the callback anywhere calls that business at once. It goes away when the call has a result. Until the call is made they also cannot finish, postpone, give away or delete that callback; admins can.
+- Lasting notices on pages use `<Alert closeAs="key">`: an X, remembered on that device for that person, until the key changes.
+- Tests: `tests/alerts.test.ts` and `tests/alertbar.try.ts` (browser, nothing dials).
+
 ## World clock on the dashboard (December 22, 2026)
 
 - Everybody in the Omira workspace sees it under the banner. Nigeria (WAT) and US Eastern (EST, EDT in summer) are fixed in `shared/places.ts` for the whole team: nobody can rename or remove them, and Customize does not hide them. Their place in the row and their color are up to each person.

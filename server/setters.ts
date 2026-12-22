@@ -13,6 +13,7 @@ import { DateTime, local, period, today } from './time.ts'
 import { rowZone } from './geo.ts'
 import { bothTimes, E, timeIn, zoneName } from '../shared/zones.ts'
 import { inIcl } from './workspace-db.ts'
+import { mustCall } from './callfirst.ts'
 
 // ---------- who is who ----------
 /** Everyone with the setter leader badge. */
@@ -64,23 +65,40 @@ export function remindSales() {
 }
 
 // ---------- what needs doing now, for the bar on every page ----------
-function alerts(a: Actor) {
-  const t = Date.now(), iso = (ms: number) => new Date(ms).toISOString(), out: any = { callbacks: [], late: 0, team: [], meetings: [], unsure: [] }
+/** What a person closed on the bar: one key for each callback or meeting, so a new one shows again. */
+const closedKey = (a: Actor) => `alerts_closed:${a.userId}`, callKey = (f: any) => `f:${f.id}:${f.due_at}`, meetKey = (m: any) => `m:${m.id}:${m.starts_at}`, askKey = (m: any) => `u:${m.id}`
+/** The call this person is on, or has not given a result yet, with that business. */
+const callOpen = (a: Actor, lead: string | null) => { const c = lead ? one("SELECT id FROM calls WHERE user_id=? AND lead_id=? AND deleted_at IS NULL AND confirmed_at IS NULL AND direction='Outbound' AND provider<>'upload' AND started_at>? ORDER BY started_at DESC LIMIT 1", a.userId, lead, new Date(Date.now() - 4 * 864e5).toISOString()) : null; return !c ? null : one('SELECT 1 x FROM dial_sessions WHERE call_id=? AND ended_at IS NULL', c.id) ? 'dialer' : 'phone' }
+/** `whole` leaves in what was closed. An appointment setter's own callbacks and meetings are never closed: they go away when they are done. */
+function alerts(a: Actor, whole = false) {
+  const t = Date.now(), iso = (ms: number) => new Date(ms).toISOString(), hold = mustCall(a), closed = whole ? {} : setting<Record<string, string>>(closedKey(a), {}), shown = (k: string) => hold || !closed[k], out: any = { hold, callbacks: [], late: 0, team: [], meetings: [], unsure: [] }
   if (level(a, 'followups') >= 1) {
-    out.callbacks = all("SELECT f.id, f.lead_id, f.due_at, f.reason, f.timezone, l.state, l.zip_code, l.town, l.business_name, CASE WHEN l.do_not_call=1 THEN NULL ELSE l.phone END phone FROM followups f LEFT JOIN leads l ON l.id=f.lead_id WHERE f.owner_id=? AND f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=? ORDER BY f.due_at LIMIT 20", a.userId, iso(t + 15 * 60_000)).map((c) => ({ ...c, tz: rowZone(c) }))
-    out.late = count("SELECT COUNT(*) n FROM followups WHERE owner_id=? AND status='Open' AND deleted_at IS NULL AND due_at<?", a.userId, iso(t))
-    if (level(a, 'followups') >= 2 || leaders().includes(a.userId)) out.team = all("SELECT f.owner_id id, COALESCE(u.name,'Nobody') name, COUNT(*) n, MIN(f.due_at) oldest FROM followups f LEFT JOIN users u ON u.id=f.owner_id WHERE f.status='Open' AND f.deleted_at IS NULL AND f.due_at<? AND f.due_at>? AND COALESCE(f.owner_id,'')<>? GROUP BY f.owner_id ORDER BY n DESC", iso(t - 30 * 60_000), iso(t - 14 * 864e5), a.userId)
+    out.callbacks = all("SELECT f.id, f.lead_id, f.due_at, f.reason, f.timezone, l.state, l.zip_code, l.town, l.business_name, CASE WHEN l.do_not_call=1 THEN NULL ELSE l.phone END phone FROM followups f LEFT JOIN leads l ON l.id=f.lead_id WHERE f.owner_id=? AND f.status='Open' AND f.deleted_at IS NULL AND f.due_at<=? ORDER BY f.due_at", a.userId, iso(t + 15 * 60_000)).filter((c) => shown(callKey(c)))
+    out.late = out.callbacks.filter((c: any) => c.due_at < iso(t)).length
+    // The oldest one that can be called is always in the list, also when many without a number are older.
+    if (!whole) { const L = out.callbacks, first = L.find((c: any) => c.phone); out.callbacks = L.filter((c: any, i: number) => i < 20 || c === first).map((c: any) => ({ ...c, tz: rowZone(c), call: callOpen(a, c.lead_id) })) }
+    if (level(a, 'followups') >= 2 || leaders().includes(a.userId)) {
+      const by = new Map<string, any>()
+      for (const f of all("SELECT f.id, f.due_at, f.owner_id, COALESCE(u.name,'Nobody') name FROM followups f LEFT JOIN users u ON u.id=f.owner_id WHERE f.status='Open' AND f.deleted_at IS NULL AND f.due_at<? AND f.due_at>? AND COALESCE(f.owner_id,'')<>? ORDER BY f.due_at", iso(t - 30 * 60_000), iso(t - 14 * 864e5), a.userId)) { const k = f.owner_id ?? '', p = by.get(k) ?? { id: f.owner_id, name: f.name, n: 0, oldest: f.due_at, keys: [] }; p.n++; p.keys.push(callKey(f)); by.set(k, p) }
+      out.team = [...by.values()].filter((p) => p.keys.some((k: string) => !closed[k])).sort((x, y) => y.n - x.n).map((p) => (whole ? p : { ...p, keys: undefined }))
+    }
   }
   if (level(a, 'meetings') >= 1) {
     const s = level(a, 'meetings') >= 2 || leaders().includes(a.userId) ? { sql: '1=1', p: [] as any[] } : scope(a, byKey.meetings!)
-    out.meetings = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.status, t.timezone, t.link, t.setter_id FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at>? AND t.starts_at<? ORDER BY t.starts_at`, ...s.p, iso(t - 3 * 36e5), period('today').to).filter((m) => endOf(m) > t).map((m) => ({ ...m, tz: m.timezone || E }))
-    out.unsure = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.setter_id, t.timezone tz FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at<? AND t.starts_at>? ORDER BY t.starts_at`, ...s.p, iso(t), iso(t - 30 * 864e5)).filter((m) => endOf(m) <= t)
+    out.meetings = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.status, t.timezone, t.link, t.setter_id FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at>? AND t.starts_at<? ORDER BY t.starts_at`, ...s.p, iso(t - 3 * 36e5), period('today').to).filter((m) => endOf(m) > t && shown(meetKey(m))).map((m) => ({ ...m, tz: m.timezone || E }))
+    out.unsure = all(`SELECT t.id, t.title, t.contact_name, t.starts_at, t.minutes, t.setter_id, t.timezone tz FROM meetings t WHERE ${s.sql} AND t.deleted_at IS NULL AND t.status IN ('Scheduled','Confirmed') AND t.starts_at<? AND t.starts_at>? ORDER BY t.starts_at`, ...s.p, iso(t), iso(t - 30 * 864e5)).filter((m) => endOf(m) <= t && shown(askKey(m)))
   }
   return out
 }
 
 export function setterRoutes(route: Route) {
   route('GET', '/api/alerts', { quiet: true }, (a) => alerts(a))
+  /** Closes a message on the bar for this person only. The callback or meeting itself does not change. Callbacks without ids means every one that is due. */
+  route('POST', '/api/alerts/close', { about: 'Closed a message', body: z.object({ kind: z.enum(['callbacks', 'team', 'meeting', 'unsure']), ids: z.array(z.string().max(80)).max(500) }) }, (a, q) => {
+    const x = alerts(a, true), { kind } = q.body, ids = new Set(q.body.ids); if (x.hold && kind !== 'team') throw new AppError(409, 'call_first', kind === 'callbacks' ? 'Make the call first. This goes away by itself when the call has a result.' : 'This goes away by itself when it is done.')
+    const keys: string[] = kind === 'team' ? x.team.filter((p: any) => ids.has(p.id ?? '')).flatMap((p: any) => p.keys) : kind === 'callbacks' ? x.callbacks.filter((c: any) => (ids.size ? ids.has(c.id) : c.due_at <= now())).map(callKey) : kind === 'meeting' ? x.meetings.filter((m: any) => ids.has(m.id)).map(meetKey) : x.unsure.filter((m: any) => ids.has(m.id)).map(askKey)
+    const old = new Date(Date.now() - 90 * 864e5).toISOString(), t = now(), kept = Object.entries(setting<Record<string, string>>(closedKey(a), {})).filter(([, at]) => at > old); saveSetting(closedKey(a), Object.fromEntries([...kept, ...keys.map((k) => [k, t])])); return alerts(a)
+  })
   route('POST', '/api/meetings/:id/result', { needs: ['meetings', 1], about: 'Said whether a meeting was held', kind: 'sales', body: z.object({ held: z.boolean(), note: z.string().max(5000).optional() }) }, (a, q) => {
     const m = one('SELECT * FROM meetings WHERE id=? AND deleted_at IS NULL', q.params.id!); if (!m) throw notFound('That meeting')
     if (Date.parse(m.starts_at) > Date.now()) throw new AppError(409, 'early', 'This meeting has not started yet.')

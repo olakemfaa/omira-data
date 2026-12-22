@@ -80,7 +80,7 @@ export default function Dialer() {
         setAuto(false)
       }
       finally { setPhase('') }
-      stale('/api/dashboard', '/api/setting', '/api/calls', '/api/hub')
+      stale('/api/dashboard', '/api/setting', '/api/calls', '/api/hub', '/api/alerts')
     })
     if (!ok) { setArmed(false); void d.reload() }
     return ok && !held

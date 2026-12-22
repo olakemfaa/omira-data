@@ -8,6 +8,7 @@ import { after, before, keepHistory } from './crud.ts'
 import { notify, admins } from './notify.ts'
 import { DateTime, local, month, today, zone } from './time.ts'
 import { rowZone } from './geo.ts'
+import { callFirst } from './callfirst.ts'
 import { bothTimes, E, NIGERIA } from '../shared/zones.ts'
 import { STAGES } from '../shared/schema.ts'
 import { leaders, meetingHeld, meetingUnheld, remindSales } from './setters.ts'
@@ -32,7 +33,7 @@ const rank = (s: string) => STAGES.indexOf(s)
 export function makeLead(id: string | null | undefined, a: Actor | null) { if (!id) return; const l = one('SELECT lead_at FROM leads WHERE id=?', id); if (!l || l.lead_at) return; const t = now(); update('leads', id, { lead_at: t, updated_at: t }); keepHistory(a, 'leads', id, 'moved from the data sheet to leads', {}) }
 /** A meeting or a callback with a business is in that business's time zone, whatever the form started with. */
 function theirZone(s: any, o: any) { if (!s.lead_id || s.lead_id === o?.lead_id || (s.timezone && s.timezone !== E)) return; const l = one('SELECT state, zip_code, town FROM leads WHERE id=?', s.lead_id); if (l?.state) s.timezone = rowZone(l) }
-before.followups = (_a, s, o) => theirZone(s, o)
+before.followups = (a, s, o) => { callFirst(a, s, o); theirZone(s, o) }
 /** A corrected address can move a business to another time zone. What is still to come with it moves along. */
 after.leads = (_a, r, o) => { if (!o) return; const was = rowZone(o), tz = rowZone(r); if (was === tz) return; run("UPDATE meetings SET timezone=? WHERE lead_id=? AND COALESCE(timezone,?)=? AND status IN ('Scheduled','Confirmed') AND deleted_at IS NULL", tz, r.id, was, was); run("UPDATE followups SET timezone=? WHERE lead_id=? AND COALESCE(timezone,?)=? AND status='Open' AND deleted_at IS NULL", tz, r.id, was, was) }
 before.leads = (_a, s, o) => { if (!o?.lead_at && ((s.stage && s.stage !== 'New lead') || (!o && !s.sheet_id))) s.lead_at = now() }
