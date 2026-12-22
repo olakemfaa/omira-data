@@ -15,7 +15,7 @@ import { RecordForm } from './records.tsx'
 import { AlertBar } from './setters.tsx'
 import { MyClock, MyZoneRow } from './zones.tsx'
 import { PhoneDock } from './phone.tsx'
-import { askClock, ClockHost, clocks } from './clockcard.tsx'
+import { ClockHost, clocks } from './clockcard.tsx'
 import { look, MENU } from '../../shared/custom.ts'
 import { InstallButton } from './installbtn.tsx'
 
@@ -147,7 +147,7 @@ function Beat() {
     newNotes(mine(), false, notes.slice(0,s.unread - was.unread)); if (n) toast(n.title + (n.body ? `: ${String(n.body).slice(0, 90)}` : '')) } if (JSON.stringify(s) !== JSON.stringify(was)) set({ session: s }); (navigator as any).setAppBadge?.(s.unread + s.chat).catch?.(() => undefined) } catch { /* tries again */ } }, 25_000); return () => clearInterval(t) }, []); return null
 }
 function Again() { const [on, setOn] = useState(false); return <Icon icon={RefreshCw} label="Refresh" disabled={on} className={on ? 'turning' : ''} onClick={async () => { setOn(true); try { await Promise.all([refreshAll(), new Promise((r) => setTimeout(r, 700))]); toast('Up to date') } catch (e) { oops(e) } finally { setOn(false) } }} /> }
-function ClockChip() { const d = useGet<any>('/api/team-clock/me', 60), k = d.data?.open; return !d.data ? null : k ? <A to="/team/clock" className="btn small hide-s on"><Clock size={16} />{k.break_at ? 'On a break' : 'Clocked in'}</A> : <span className="hide-s"><Button size="small" icon={Clock} onClick={() => askClock('in')}>Clock in</Button></span> }
+function ClockChip() { const d = useGet<any>('/api/team-clock/me', 60), k = d.data?.open; return !d.data || !k ? null : <A to="/team/clock" className="btn small hide-s on"><Clock size={16} />{k.break_at ? 'On a break' : 'On the clock'}</A> }
 
 /** Goes to the screen before this one. It sits in the top bar, so it is there on every page. */
 function Back() { return useCanBack() ? <button type="button" className="btn small top-back" aria-label="Back to the previous screen" title="Back to the previous screen" onClick={goBack}><ArrowLeft size={17} /><span className="hide-s">Back</span></button> : null }

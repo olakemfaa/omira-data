@@ -2,8 +2,8 @@
 // The figures are read from the calls themselves, so a result that arrives late, or is corrected, still lands on the right day.
 import { z } from 'zod'
 import { AppError, denied, notFound } from './config.ts'
-import { all, count, now, one, tx, update } from './db.ts'
-import { announce, noPhoto } from './clocking.ts'
+import { all, count, insert, now, one, tx, update, uuid } from './db.ts'
+import { announce, judge, noPhoto } from './clocking.ts'
 import { asActor, level, peopleWith, type Actor } from './auth.ts'
 import { byKey, setterGoal, SETTER_DIALS } from '../shared/schema.ts'
 import { save, scope, shape } from './crud.ts'
@@ -35,8 +35,9 @@ const results = (where: string, ...p: any[]) => all(`SELECT c.outcome k, COUNT(*
 /** One line for each person and day: first in, last out, hours and everything done. */
 const days = (L: Shift[]) => [...group(L, (x) => `${x.day}|${x.user_id}`).values()].map((S) => { const t = add(S), g = setterGoal(t); return { day: S[0]!.day, user_id: S[0]!.user_id, name: S[0]!.name, in: S.at(-1)!.started_at, out: S.some((x) => !x.ended_at) ? null : S[0]!.ended_at, shifts: S, notes: S.map((x) => x.note).filter(Boolean), met: g.met, reason: g.reason, ...t } })
 
-/** Setters call on the clock, so every call counts for a day. Calling while on a break ends the break. */
-export function onTheClock(a: Actor) { if (!isSetter(a)) return; const k = open(a.userId); if (!k) throw new AppError(409, 'clock_in', 'Clock in first, so this call counts for today.'); if (k.break_at) update('clock', k.id, { break_at: null, break_seconds: (k.break_seconds ?? 0) + secs(k.break_at, now()) }) }
+/** Setters call on the clock, so every call counts for a day. The shift opens by itself on the first
+ * call (there is no clock-in button anymore) and closes by itself; calling while on a break ends it. */
+export function onTheClock(a: Actor) { if (!isSetter(a)) return; const k = open(a.userId); if (!k) { const id = uuid(), t = now(); insert('clock', { id, calling: 1, staff_id: a.staffId, user_id: a.userId, client_id: null, started_at: t, break_seconds: 0, ...judge(a.staffId, t) }); announce(one('SELECT * FROM clock WHERE id=?', id), 'in'); return } if (k.break_at) update('clock', k.id, { break_at: null, break_seconds: (k.break_seconds ?? 0) + secs(k.break_at, now()) }) }
 export const busy = (userId: string) => !!one("SELECT 1 x FROM dial_sessions WHERE user_id=? AND ended_at IS NULL AND state IN ('dialing','talking','wrapping')", userId) || !!one("SELECT 1 x FROM calls WHERE user_id=? AND deleted_at IS NULL AND confirmed_at IS NULL AND ended_at IS NULL AND direction='Outbound' AND COALESCE(provider,'')<>'upload' AND started_at>?", userId, new Date(Date.now() - 3 * 36e5).toISOString())
 const said = (k: Shift) => `${k.dials} dials, ${k.spoken} spoken to, ${k.callbacks} callbacks, ${k.bookings} meetings booked.${k.note ? ` ${k.note}` : ''}`
 /** Ends the shift. Somebody with a staff record also gets the hours in the work log, where pay is worked out from. */

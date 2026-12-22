@@ -8,7 +8,6 @@ import { ago, api, can, clock, day, get, go, many, monthName, num, refresh, set,
 import { A, Alert, Avatar, Button, Card, Check, Count, Dialog, Empty, Figures, Head, Icon, Load, Tag, type Fig } from './ui.tsx'
 import { bothTime, bothWhen } from './zones.tsx'
 import { ChartCard, Columns, Funnel, Line } from './charts.tsx'
-import { ClockCard, clocks } from './clockcard.tsx'
 import { DashClock } from './hub.tsx'
 import { RecordForm } from './records.tsx'
 import { Birthdays } from './people.tsx'
@@ -19,7 +18,7 @@ const TeamToday = lazy(async () => ({ default: (await import('./teamclock.tsx'))
 type Part = { key: string; name: string; size: string; has: (d: any) => boolean; show: (d: any, reload: () => void) => ReactNode }
 const TONE: Record<string, string> = { bad: 'bad', warn: 'warn', info: 'info', brand: 'brand' }
 export const PARTS: Part[] = [
-  { key: 'clock', name: 'My shift', size: 's12', has: () => clocks(), show: (d) => (d.role === 'setter' && can('setterhub', 1) ? <DashClock /> : <ClockCard />) },
+  { key: 'clock', name: 'My shift', size: 's12', has: (d) => d.role === 'setter' && can('setterhub', 1), show: () => <DashClock /> },
   { key: 'teamclock', name: 'Team clock-in', size: 's6', has: () => can('teamclock', 1), show: () => <Suspense fallback={null}><TeamToday /></Suspense> },
   { key: 'attention', name: 'Needs attention', size: 's6', has: (d) => d.attention.length > 0, show: (d) => <Card title="Needs attention"><div className="list">{d.attention.map((x: any, i: number) => <A key={i} to={x.link}><Tag tone={TONE[x.tone] as any}>{x.n ?? 'Now'}</Tag><span className="grow">{x.text[0].toUpperCase() + x.text.slice(1)}</span><ChevronRight size={17} className="soft" /></A>)}</div></Card> },
   { key: 'tasks', name: 'My tasks', size: 's6', has: () => can('tasks', 1), show: (d, reload) => <Tasks d={d} reload={reload} /> },
