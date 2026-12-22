@@ -274,3 +274,9 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - `server/foundcount.ts` remembers what each search found and the zones of each data sheet. Database triggers on both connections say which search or sheet changed, and only that one is counted again. Nothing is remembered inside a change that may be undone. The icL workspace counts for itself.
 - If a new column of `leads` is ever added to those counts, add it to the `leads_seen_update` trigger too. `tests/counts.test.ts` compares the remembered counts with the database after every kind of change.
 - A search that cannot start is marked Failed (a deeper dive goes back to Done) and never stops the app.
+
+## World clock on the dashboard (December 22, 2026)
+
+- Everybody in the Omira workspace sees it under the banner. Nigeria (WAT) and US Eastern (EST, EDT in summer) are fixed in `shared/places.ts` for the whole team: nobody can change or remove them, and Customize does not hide them.
+- Each person adds up to 4 more countries. They are saved in that person's `prefs.clocks`.
+- `tests/worldclock.test.ts` checks the places and time differences, `tests/worldclock.try.ts` the screens for every job and width.

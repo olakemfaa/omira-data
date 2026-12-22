@@ -1,0 +1,35 @@
+/* The world clock on the dashboard: one slim strip, so it never adds another block to the page. */
+:root { --wc-day: #fbfaf6; --wc-day-ink: #17181b; --wc-day-edge: #cfd2d8; --wc-night: #1b1e27; --wc-night-ink: #f3f4f7; --wc-night-edge: #1b1e27 }
+:root[data-theme='dark'] { --wc-day: #f4f2ec; --wc-day-edge: #f4f2ec; --wc-night: #14161c; --wc-night-edge: #3c404b }
+.wclock { display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 24px; border-radius: var(--r3); background: var(--glass-sheen), var(--glass-strong); box-shadow: var(--glass-hi), 0 0 0 1px var(--glass-edge); animation: cardIn .5s var(--ease) backwards }
+.wclock > ul { flex: 1; min-width: 0; display: flex; margin: 0; padding: 0; list-style: none }
+.wclock li { flex: 1 1 0; min-width: 0; max-width: 270px; display: flex; align-items: center; gap: 13px; padding-right: 14px } .wclock li + li { padding-left: 18px; border-left: 1px solid var(--line) }
+.wclock li > span { min-width: 0; display: grid; line-height: 1.25 } .wc-name { font-size: 13.5px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+@media (min-width: 1601px) { .wclock:has(li:nth-child(6)) li { padding-right: 8px } .wclock:has(li:nth-child(6)) li + li { padding-left: 14px } }
+.wclock li b { font: 700 20px/1.2 var(--head); font-variant-numeric: tabular-nums; white-space: nowrap } .wclock li small { font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+.wc-face { flex: none; width: 48px; height: 48px } .wc-face circle:first-child { fill: var(--wc-day); stroke: var(--wc-day-edge); stroke-width: 1 } .wc-face path { stroke: var(--wc-day-ink); stroke-linecap: round; fill: none } .wc-face .tick { stroke-width: 1.4; opacity: .38 } .wc-face .hour { stroke-width: 3 } .wc-face .min { stroke-width: 2 } .wc-face .pin { fill: var(--brand) }
+.wc-face.night circle:first-child { fill: var(--wc-night); stroke: var(--wc-night-edge) } .wc-face.night path { stroke: var(--wc-night-ink) }
+
+.wc-edit { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 40px; height: 40px; border-radius: 50%; color: var(--soft) } .wc-edit:hover { background: var(--hover); color: var(--ink) }
+.wc-edit.first { width: auto; padding: 0 16px 0 13px; border-radius: 999px; font-size: 14px; font-weight: 600; border: 1px dashed var(--line-strong) }
+
+.wc-pick { display: grid; gap: 18px } .wc-rows { margin: 0; padding: 0; list-style: none; display: grid } .wc-rows .wc-face { width: 34px; height: 34px }
+.wc-rows > * { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 6px 0; text-align: left; border-top: 1px solid var(--line) } .wc-rows > :first-child { border-top: 0 }
+.wc-rows .grow { min-width: 0; font-weight: 500 } .wc-rows small { display: block; color: var(--soft); font-size: 12.5px; font-weight: 400 } .wc-rows b { font: 600 15.5px var(--head); font-variant-numeric: tabular-nums; white-space: nowrap }
+.wc-acts { display: inline-flex; justify-content: flex-end; flex: none } .wc-lock { flex: none; width: 30px; display: grid; place-items: center; color: var(--faint) }
+.wc-find { display: grid; gap: 8px } .wc-find .look { position: relative } .wc-find p { font-size: 13.5px } .wc-find p:empty { display: none }
+.wc-found { max-height: 290px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -10px } .wc-found > * { padding: 6px 10px } .wc-found > :hover:not(:disabled) { background: var(--hover) } .wc-found > :disabled { opacity: .5 } .wc-add { flex: none; width: 24px; display: grid; place-items: center; color: var(--brand-text) }
+
+/* Five or six clocks on a small laptop stand in two rows of three. */
+@media (min-width: 901px) and (max-width: 1390px) { .wclock:has(li:nth-child(5)) > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 14px } .wclock:has(li:nth-child(5)) li:nth-child(3n + 1) { border-left: 0; padding-left: 0 } }
+@media (min-width: 1391px) and (max-width: 1600px) { .wclock:has(li:nth-child(6)) .wc-face { width: 42px; height: 42px } .wclock:has(li:nth-child(6)) li { gap: 9px; padding-right: 5px } .wclock:has(li:nth-child(6)) li + li { padding-left: 11px } .wclock:has(li:nth-child(6)) { gap: 4px; padding-left: 18px } }
+@media (min-width: 901px) and (max-width: 1100px) { .wclock { padding-left: 18px; gap: 6px } .wclock .wc-face { width: 38px; height: 38px } .wclock li { gap: 10px; padding-right: 6px } .wclock li + li { padding-left: 12px } .wclock li b { font-size: 18px } }
+@media (min-width: 901px) and (max-width: 1000px) { .wclock:has(li:nth-child(5)) .wc-face { width: 32px; height: 32px } .wclock:has(li:nth-child(5)) li { gap: 8px; padding-right: 2px } .wclock:has(li:nth-child(5)) li b { font-size: 17px } .wclock li small { font-size: 11.5px } }
+@media (max-width: 480px) { .wc-rows > li { gap: 9px } .wc-rows > li .grow { line-height: 1.25 } .wc-acts .icon.small { width: 27px } }
+@media (max-width: 900px) {
+  .wclock { padding: 12px 6px 12px 14px; border-radius: 16px; gap: 2px } .wclock > ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px }
+  .wclock li, .wclock li + li { gap: 10px; padding: 0 6px 0 0; border-left: 0 } .wclock .wc-face { width: 38px; height: 38px } .wclock li b { font-size: 17px } .wc-name { font-size: 12.5px } .wclock li small { font-size: 11.5px }
+  .wc-edit, .wc-edit.first { width: 40px; padding: 0; border: 0 } .wc-edit.first span { display: none }
+}
+@media (max-width: 380px) { .wclock { padding-left: 10px } .wclock .wc-face { width: 32px; height: 32px } .wclock li, .wclock li + li { gap: 7px; padding-right: 2px } .wclock li b { font-size: 16px } .wc-edit, .wc-edit.first { width: 30px } }
