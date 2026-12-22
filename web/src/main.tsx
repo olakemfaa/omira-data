@@ -1,5 +1,5 @@
 // Starts the app and picks the page for each address.
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './app.css'
 import { byKey } from '../../shared/schema.ts'
@@ -54,7 +54,7 @@ function Page({ path }: { path: string }) {
   if (a === 'data') return !can(b === 'finder' ? 'finder' : 'sheets', 2) ? <None /> : b === 'finder' ? !can('finder', 2) ? <None /> : c ? <Found key={c} id={c} /> : <Finder /> : b ? <Sheet key={b} id={b} /> : <Sheets />
   if (a === 'money') return b === 'clients' ? (can('client_payments', 2) ? <ClientPayments /> : <None />) : b === 'payroll' && can('payroll', 2) ? <ToTracker /> : b === 'archive' && can('payarchive', 2) ? <Archive /> : <None />
   if (a === 'forms') return !can('forms', 1) ? <None /> : !b ? <Forms /> : c === 'stats' ? <FormStats key={b} id={b} /> : c === 'responses' ? <Responses key={b} id={b} /> : <FormBuilder key={b} id={b} part={c} />
-  if (a === 'stats') return b !== 'business' && !can('stats', 1) ? <None /> : !b ? <Stats /> : b === 'business' ? (can('ops_stats', 2) ? <Business /> : <None />) : <Section key={b} k={b} />
+  if (a === 'stats' && b === 'staff_payments') return <PaymentTracker stats />; if (a === 'stats') return b !== 'business' && !can('stats', 1) ? <None /> : !b ? <Stats /> : b === 'business' ? (can('ops_stats', 2) ? <Business /> : <None />) : <Section key={b} k={b} />
   if (a === 'team' && b === 'join') return canJoin() ? <Joining /> : <None />
   if (a === 'team' && b === 'permissions') return (isAdmin() && can('team', 2)) || (!!get().session?.executiveId && get().session?.user?.id === get().session?.executiveId) ? <StaffPermissions /> : <None />
   if (a === 'team' && b === 'clock') return can('teamclock', 1) ? <TeamClock /> : <None />
@@ -74,16 +74,19 @@ function Visit({ path }: { path: string }) { useEffect(() => { const at = Date.n
 function App() {
   const path = usePath(), s = useApp((x) => x.session), failed = useApp((x) => x.failed); useApp((x) => x.version)
   const form = path === '/apply' ? 'apply' : /^\/f\/([^/]+)/.exec(path)?.[1], [, kind, token] = /^\/(invite|reset)\/([^/]+)/.exec(path) ?? []
-  useEffect(() => { if (!token) teamLook((!!s?.user || /^\/(f\/|apply)/.test(path)) && ngPage(path)) }, [path, token, !!s?.user]); const [later, setLater] = useState(() => sessionStorage.getItem('later') === '1')
+  useEffect(() => { if (!token) teamLook((!!s?.user || /^\/(f\/|apply)/.test(path)) && ngPage(path)) }, [path, token, !!s?.user])
+  // Asked when somebody signs in or opens the app, never in the middle of what they are doing.
+  const uid = s?.user?.id ?? '', asked = useRef({ id: '', on: false }); if (asked.current.id !== uid) asked.current = { id: uid, on: !!s?.user?.todo?.length }
+  const finish = asked.current.on && !!s?.user?.todo?.length
   if (!s) return failed ? <div className="page"><Empty title="OMIRA DATA cannot be reached" text={failed}><Button kind="main" onClick={() => void refresh()}>Try again</Button></Empty></div> : <Pulse full />
   let body: ReactNode
   if (form) body = <PublicForm key={form} slug={form} />
   else if (kind && token) body = <Link kind={kind as any} token={token} />
   else if (s.site.setup) body = <SetUp />
   else if (!s.user) body = path === '/request' && s.site.requests ? <Request /> : <SignIn />
-  else if (s.user.todo?.length && !later) body = <Finish onLater={() => { sessionStorage.setItem('later', '1'); setLater(true) }} />
+  else if (finish) body = <Finish />
   else body = <Shell brain={<Conversation />}><Safe at={path}><Suspense fallback={<Pulse full />}><Page path={path} /></Suspense></Safe></Shell>
-  return <>{!!(form || token || !s.user || s.site.setup || (s.user.todo?.length && !later)) && <div className="privacy-standalone"><PrivacyButton /></div>}<Visit path={path} /><Safe at={path}><Suspense fallback={<Pulse full />}>{body}</Suspense></Safe><Toasts /></>
+  return <>{!!(form || token || !s.user || s.site.setup || finish) && <div className="privacy-standalone"><PrivacyButton /></div>}<Visit path={path} /><Safe at={path}><Suspense fallback={<Pulse full />}>{body}</Suspense></Safe><Toasts /></>
 }
 watchInstall(); paint(); void refresh(); createRoot(document.getElementById('root')!).render(<App />)
 if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { if (String(e.data.go).includes('workspace=icl')) location.assign(e.data.go); else go(e.data.go) } }) }

@@ -27,7 +27,7 @@ function EditPay({ row, onClose, done }: { row: any; onClose: () => void; done: 
   return <Dialog title={`${row.name}: salary and level`} onClose={onClose} foot={<><Button onClick={onClose}>Cancel</Button><Button kind="main" busy={busy} disabled={n !== '' && !(Number(n) >= 0)} onClick={() => void save()}>Save</Button></>}>
     <div className="stack">
       {setPay && <Text label="Monthly salary in naira" type="number" inputMode="decimal" value={n} onChange={setN} />}
-      {admin && <Field label="Level" help="Executives see every salary and home address. Commanders see the salaries of agents.">{(id) => <Pick id={id} any="Not set" value={tier} options={TIERS} onChange={setTier} />}</Field>}
+      {admin && <Field label="Level" help="Everybody starts as an Agent. Executives see every salary and home address. Commanders see the salaries of agents.">{(id) => <Pick id={id} value={tier || 'Agent'} options={TIERS} onChange={setTier} />}</Field>}
     </div>
   </Dialog>
 }
@@ -72,8 +72,8 @@ export function Everyone() {
     const by = (k: string, none: string) => Object.entries(x.rows.reduce((m: Record<string, number>, p: any) => { const v = p[k] || none; m[v] = (m[v] ?? 0) + 1; return m }, {})).map(([k, n]) => ({ k, n: n as number })).sort((a, b) => b.n - a.n)
     if (!x.rows.length) return <Empty title="Nobody on the team yet" text="People show here once their account is accepted." />
     return <div className="stack">
-      <Figures items={[{ label: 'On the team', value: num(x.rows.length) }, ...TIERS.map((t) => ({ label: t + 's', value: num(x.rows.filter((p: any) => p.tier === t).length) })), { label: 'No level yet', value: num(x.rows.filter((p: any) => !p.tier).length) }]} />
-      <details><summary className="link" style={{ cursor: 'pointer' }}>Charts of the team</summary><div className="cols mt"><Card className="s4" title="By level"><Ring size={130} rows={by('tier', 'No level yet')} /></Card><Card className="s4" title="By department"><Ring size={130} rows={by('department', 'Not given')} /></Card><Card className="s4" title="By job"><Ring size={130} rows={by('job_title', 'Not given')} /></Card></div></details>
+      <Figures items={[{ label: 'On the team', value: num(x.rows.length) }, ...TIERS.map((t) => ({ label: t + 's', value: num(x.rows.filter((p: any) => p.tier === t).length) }))]} />
+      <details><summary className="link" style={{ cursor: 'pointer' }}>Charts of the team</summary><div className="cols mt"><Card className="s4" title="By level"><Ring size={130} rows={by('tier', 'Agent')} /></Card><Card className="s4" title="By department"><Ring size={130} rows={by('department', 'Not given')} /></Card><Card className="s4" title="By job"><Ring size={130} rows={by('job_title', 'Not given')} /></Card></div></details>
       <div style={{ maxWidth: 360 }}><Text label="Find someone" type="search" value={find} onChange={setFind} placeholder="Name, job or level" /></div>
       <div className="people-grid">{rows.map((p) => <button key={p.id} className="person-card" onClick={() => setOpen(p.id)}><Avatar size="big" name={p.name} src={p.photo} /><b>{p.name}</b><span className="row wrap" style={{ gap: 6, justifyContent: 'center' }}><Level v={p.tier} /><Badge v={p.badge} userId={p.user_id} /></span><small className="soft">{[p.job_title, p.department].filter(Boolean).join(', ')}</small></button>)}</div>
       {!rows.length && <p className="soft">Nobody matches that.</p>}

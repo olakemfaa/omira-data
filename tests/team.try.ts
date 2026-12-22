@@ -10,6 +10,7 @@ Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', PUBLIC_URL: '', 
 const { build } = await import('../server/main.ts')
 const { closeDb, insert, now, one, saveSetting, update, uuid } = await import('../server/db.ts')
 const { createUser, openSession } = await import('../server/auth.ts')
+const { settle } = await import('./ready.ts')
 const app = await build(), url = await app.listen({ host: '127.0.0.1', port: 0 })
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
 try {
@@ -19,8 +20,8 @@ try {
   const ada = add('Ada Okafor', 'setter', { tier: 'Agent', job_title: 'Appointment setter', department: 'Sales', badge: 'Lead appointment setter', pay_ngn: 296000, phone: '08031234567', email: 'ada@example.test', address: '12 Demo Close', city: 'Ikeja', state: 'Lagos', start_date: '2026-02-10', bank_name: 'Demo Bank' })
   const ben = add('Ben Adeyemi', 'member', { tier: 'Commander', job_title: 'Operations manager', department: 'Operations', pay_ngn: 450000, phone: '08039876543', email: 'a.very.long.address.for.ben.adeyemi@example.test', city: 'Ibadan', state: 'Oyo', start_date: '2025-09-01' })
   add('Chi Nwosu', 'member', { job_title: 'Virtual assistant', status: 'Training' }, false)
-  saveSetting('rate_manual', null); void ben
-  const signin = async (who: { id: string }, width: number, height: number, light = false) => { const c = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height }, reducedMotion: 'reduce' }); await c.route('**/*', (r) => (r.request().url().startsWith(url + '/') ? r.continue() : r.abort())); await c.addCookies([{ name: 'omira_session', value: openSession(who.id).token, url }]); const p = await c.newPage(); await p.addInitScript((l: boolean) => { sessionStorage.setItem('later', '1'); if (l) localStorage.setItem('look', 'light') }, light); if (light) await p.clock.setFixedTime(new Date('2026-11-12T12:00:00Z')); p.setDefaultTimeout(8000); p.on('pageerror', (e) => errors.push(p.url() + ' ' + e.message)); p.on('response', (r) => { if (r.status() >= 500) errors.push(r.status() + ' ' + r.url()) }); return p }
+  saveSetting('rate_manual', null); void ben; settle()
+  const signin = async (who: { id: string }, width: number, height: number, light = false) => { const c = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height }, reducedMotion: 'reduce' }); await c.route('**/*', (r) => (r.request().url().startsWith(url + '/') ? r.continue() : r.abort())); await c.addCookies([{ name: 'omira_session', value: openSession(who.id).token, url }]); const p = await c.newPage(); await p.addInitScript((l: boolean) => { if (l) localStorage.setItem('look', 'light') }, light); if (light) await p.clock.setFixedTime(new Date('2026-11-12T12:00:00Z')); p.setDefaultTimeout(8000); p.on('pageerror', (e) => errors.push(p.url() + ' ' + e.message)); p.on('response', (r) => { if (r.status() >= 500) errors.push(r.status() + ' ' + r.url()) }); return p }
   const shot = async (p: any, name: string, full = false) => { if (shots) { await p.waitForTimeout(350); await p.screenshot({ path: join(shots, name + '.png'), fullPage: full }) } }
   const fits = async (p: any, what: string) => assert.ok(await p.evaluate(() => { const m = document.getElementById('main')!; return m.scrollWidth <= m.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1 }), what + ' scrolls sideways')
 

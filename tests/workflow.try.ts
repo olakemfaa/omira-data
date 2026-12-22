@@ -9,6 +9,7 @@ Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', PUBLIC_URL: '', 
 const { build } = await import('../server/main.ts')
 const { closeDb, saveSetting, insert, uuid, now, update } = await import('../server/db.ts')
 const { createUser, openSession } = await import('../server/auth.ts')
+const { settle } = await import('./ready.ts')
 const app = await build()
 const url = await app.listen({host:'127.0.0.1', port:0})
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true})
@@ -20,6 +21,7 @@ try {
   const sheet=uuid()
   insert('sheets',{id:sheet,name:'Example',created_at:now()})
   insert('leads',{id:uuid(),business_name:'Sample business',created_at:now(),lead_at:now(),sheet_id:sheet})
+  settle()
   const session=openSession(owner)
   saveSetting('fx_manual',1500)
     const context = await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:940},reducedMotion:'no-preference'})
@@ -27,7 +29,6 @@ try {
     await context.addCookies([{name:'omira_session',value:session.token,url}])
     const page = await context.newPage()
     await page.addInitScript(() => {
-      sessionStorage.setItem('later','1')
       const start = OscillatorNode.prototype.start
       OscillatorNode.prototype.start = function(when?: number) {
         document.documentElement.dataset.tone = 'played'

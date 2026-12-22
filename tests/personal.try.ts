@@ -9,6 +9,7 @@ Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', PUBLIC_URL: '', 
 const { build } = await import('../server/main.ts')
 const { closeDb, saveSetting, insert, uuid, now, update } = await import('../server/db.ts')
 const { createUser, openSession } = await import('../server/auth.ts')
+const { settle } = await import('./ready.ts')
 const app = await build()
 const url = await app.listen({host:'127.0.0.1', port:0})
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true})
@@ -20,13 +21,13 @@ try {
     const id = role === 'assistant' ? assistant : createUser({ role, email:uuid()+'@example.test', name:'Demo '+role, hash:'unused' })
     if (role === 'member') update('users',id,{ grants:{ staff:2 } })
     insert('staff',{ id:uuid(),user_id:id,name:'Demo '+role, status:'Working', created_at:now(),updated_at:now(), country:'Nigeria', pay_ngn:431820, address:'Private '+role, birthday:'1990-05-04' })
+    settle()
     const session = openSession(id)
     const context = await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:940},reducedMotion:'no-preference'})
     await context.route('**/*',r => r.request().url().startsWith(url+'/') ? r.continue() : r.abort())
     await context.addCookies([{name:'omira_session',value:session.token,url}])
     const page = await context.newPage()
     await page.addInitScript(() => {
-      sessionStorage.setItem('later','1')
       const start = OscillatorNode.prototype.start
       OscillatorNode.prototype.start = function(when?: number) {
         document.documentElement.dataset.tone = 'played'

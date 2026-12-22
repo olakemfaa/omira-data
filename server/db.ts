@@ -83,8 +83,11 @@ export function database() {
   if (db) return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : db
   const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;')
   d.exec('BEGIN IMMEDIATE'); try {
-    d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city', 'emergency_name', 'emergency_phone', 'emergency_relation', 'address', 'state', 'lat', 'lon', 'birthday', 'whatsapp', 'telegram', 'emergency2_name', 'emergency2_phone', 'emergency2_relation']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
-    try { d.exec("UPDATE staff SET kind='Omira office staff' WHERE kind='Office staff'"); d.exec("UPDATE tokens SET kind_of='Omira office staff' WHERE kind_of='Office staff'") } catch { /* a table not made yet */ }
+    d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city', 'emergency_name', 'emergency_phone', 'emergency_relation', 'address', 'state', 'lat', 'lon', 'birthday', 'whatsapp', 'telegram', 'emergency2_name', 'emergency2_phone', 'emergency2_relation', 'photo']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
+    // The type was called "Office staff", then "Omira office staff". It is "Omira Staff" since December 22, 2026.
+    for (const [t, c] of [['staff', 'kind'], ['tokens', 'kind_of'], ['staff', 'job_title'], ['tokens', 'job_title'], ['account_requests', 'job_title']]) try { d.exec(`UPDATE ${t} SET ${c}='Omira Staff' WHERE ${c} IN ('Office staff','Omira office staff')`) } catch { /* a table not made yet */ }
+    // Everybody on the team is an Agent until an admin chooses another level.
+    try { d.exec("UPDATE staff SET tier='Agent' WHERE tier IS NULL OR tier=''") } catch { /* a table not made yet */ }
     for (const [t, l] of Object.entries(LATER)) { const have = new Set(d.prepare(`PRAGMA table_info(${t})`).all().map((c: any) => c.name)); for (const c of l) if (!have.has(c.split(' ')[0]!)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`) }
     d.exec('CREATE INDEX IF NOT EXISTS clock_user ON clock(user_id, started_at)')
     // The nationwide chain check counts each website across every search (national.ts).
@@ -103,6 +106,8 @@ export function database() {
     d.exec(`CREATE TABLE IF NOT EXISTS commissions (id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, held_on TEXT, title TEXT, status TEXT NOT NULL DEFAULT 'Unpaid', paid_at TEXT, paid_by TEXT, marked_by TEXT, note TEXT, created_at TEXT, deleted_at TEXT);
       CREATE UNIQUE INDEX IF NOT EXISTS commissions_one ON commissions(meeting_id, kind) WHERE deleted_at IS NULL;
       CREATE INDEX IF NOT EXISTS commissions_month ON commissions(month, user_id)`)
+    // Which entry in the payment tracker paid each commission.
+    if (!d.prepare('PRAGMA table_info(commissions)').all().some((c: any) => c.name === 'payment_id')) d.exec('ALTER TABLE commissions ADD COLUMN payment_id TEXT')
     salesGrants(d)
     // Work lists for the background mailbox check and scoring. Without these, every round read the whole database and froze the site (2026-12-19).
     // Each WHERE must stay word for word the same as the query in mailcheck.ts, or SQLite will not use the index.
