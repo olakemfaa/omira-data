@@ -2,6 +2,24 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Time zones · December 22, 2026 (Claude)
+
+- Ola's rule: everybody sets their own time zone, and anything with a time shows theirs and the one of the person they are talking to. "Just make sure that the time zones and the time that people are in match."
+- `shared/zones.ts` holds the table and every way of saying a time (`bothTimes`, `callMoment`). `server/geo.ts` gives the zone of a business: `zoneOf(state, zip, town)`; `rowZone(row)` lets a zone written on a meeting or callback count first. Fifteen or so states keep two zones: the ZIP code decides, then the town. In queries use `tz_of(state,zip_code,town)` or `inZones()`. Never guess a zone from the state alone.
+- A person's zone is `users.timezone` (chosen: top bar, Profile, phone More page). Without one the screen uses the device, and notifications use `users.zone_seen`, which the page reports by itself. Notification texts that name a time are functions of the zone: `(tz) => text`.
+- The dialer asks each business's own clock (`openIn`, `openNow`). "Calling opens at" reads the zones of the businesses still waiting, not every zone of their states.
+- A meeting or callback takes its zone from the lead unless somebody chose another one, and moves along when the lead's state, ZIP code or town changes. `rightZones()` corrected the old ones once (setting `right_zones_v1`).
+- On a phone, a callback or meeting card shows who and when on the card itself, never behind Details.
+- The top bar is full. Anything new there must still pass `node tests/back.try.ts` (360 to 1280 wide).
+
+## Scraping several things at once · December 22, 2026 (Claude)
+
+- Lead scraper, "Several at once": line up searches (typed, one on each line, or picked), press Start once. `POST /api/finder/list`, `addList()` in `finder.ts`, `web/src/scrapelist.tsx`. Every type in every state is a search of its own; repeats and the ones already on their way are left out. Up to 200 on a list, four run at once.
+- `finds.auto=1` marks a list search with no sheet yet. When it is done `sheetFor()` uses a sheet that exists by then or makes one, and makes none when nothing is sure enough to add. Then `mergeUpdate()` runs, the same as an update, so nothing is added twice.
+- A list is an `update_runs` row with `kind='list'`: one report and one notification at the end. `lists()` in `updates.ts` gives the progress and is read inside the ten-second cache of `GET /api/finder`.
+- A phone number marked "shared by several listings" does not make two rows one business (`own()` in `samebusiness.ts`).
+- Checks: `tests/zones.test.ts`, and `node tests/zones.try.ts` after a build (ONLY=desk or phone for half of it).
+
 ## Lead scraper: full updates, official lists and adding to a sheet · December 22, 2026 (Claude)
 
 - Ola's rule: Update searches the whole state again and adds every business the sheet does not have. A search for something there is a sheet for offers to add what is new to that sheet, and nothing is ever added twice.

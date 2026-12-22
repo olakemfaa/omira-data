@@ -7,6 +7,8 @@ import { api, can, day, download, go, num, oops, qs, refresh, useApp, useGet, us
 
 const found = (t: any) => [[t?.added, 'new business', 'new businesses'], [t?.emails, 'new email', 'new emails'], [t?.names, 'new DM name', 'new DM names'], [t?.phones, 'new phone number', 'new phone numbers']].filter(([n]) => Number(n) > 0).map(([n, a, b]) => `${num(Number(n))} ${n === 1 ? a : b}`).join(', ') || 'nothing new'
 
+/** An update is counted in sheets, a scrape list in searches. */
+const parts = (r: any, n: number) => (r.kind === 'list' ? (n === 1 ? 'search' : 'searches') : n === 1 ? 'sheet' : 'sheets')
 /** On the Data sheets page: the latest update, running or finished, with a way into its report.
  *  Closing it is remembered for that person on every device. A closed update that was still running shows once more when it finishes. */
 export function LastUpdate() {
@@ -14,8 +16,8 @@ export function LastUpdate() {
   const key = r ? `${r.id}${r.done_at ? ' done' : ''}` : '', close = async () => { setShut(key); try { await api('PATCH', '/api/me', { prefs: { closedUpdate: key } }); await refresh() } catch (e) { setShut(''); oops(e) } }
   if (!r || shut === key || saved === key || (r.done_at && Date.now() - Date.parse(r.done_at) > 7 * 864e5)) return null
   return r.done_at
-    ? <Alert tone="good" onClose={close} acts={<><Button size="small" kind="main" onClick={() => go(`/data/updates/${r.id}`)}>See the report</Button>{d.data.rows.length > 1 && <Button size="small" kind="plain" onClick={() => go('/data/updates')}>Earlier updates</Button>}</>}>{`${r.title} finished ${day(r.done_at)}: ${found(r.totals)}, in ${num(r.sheets)} ${r.sheets === 1 ? 'sheet' : 'sheets'}.`}</Alert>
-    : <Alert onClose={close} acts={<Button size="small" onClick={() => go(`/data/updates/${r.id}`)}>See what it found so far</Button>}>{`${r.title}: ${num(r.finished)} of ${num(r.sheets)} sheets done. You will get a notification with the report when the last one finishes.`}</Alert>
+    ? <Alert tone="good" onClose={close} acts={<><Button size="small" kind="main" onClick={() => go(`/data/updates/${r.id}`)}>See the report</Button>{d.data.rows.length > 1 && <Button size="small" kind="plain" onClick={() => go('/data/updates')}>Earlier updates</Button>}</>}>{`${r.title} finished ${day(r.done_at)}: ${found(r.totals)}, ${r.kind === 'list' ? 'from' : 'in'} ${num(r.sheets)} ${parts(r, r.sheets)}.`}</Alert>
+    : <Alert onClose={close} acts={<Button size="small" onClick={() => go(`/data/updates/${r.id}`)}>See what it found so far</Button>}>{`${r.title}: ${num(r.finished)} of ${num(r.sheets)} ${parts(r, 2)} done. You will get a notification with the report when the last one finishes.`}</Alert>
 }
 
 /** Every update run, newest first. */
@@ -30,7 +32,7 @@ const KIND_TONE: Record<string, 'good' | 'info' | 'warn' | 'idle'> = { added: 'g
 export function UpdateReport({ id }: { id: string }) {
   const [q, put] = useParams(), d = useGet<any>(`/api/sheet-updates/${id}${qs({ kind: q.kind, sheet: q.sheet })}`, 30), x = d.data; usePage(x?.title ?? 'Update report')
   return <div className="page"><Load of={d}>{() => { const t = x.totals ?? {}, live = !x.done_at; return <>
-    <Head title={x.title} text={live ? `Started ${when(x.at)}. ${num(x.finished)} of ${num(x.sheets.length)} sheets are done; this report fills in as each one finishes.` : `Started ${when(x.at)}, finished ${when(x.done_at)}. Everything it added or filled in, sheet by sheet. Nothing was deleted or written over.`}><Button onClick={() => go('/data/updates')}>All update reports</Button>{can('sheets', 4) && <Button icon={Download} onClick={() => download(`/api/sheet-updates/${id}/csv`)}>Download</Button>}</Head>
+    <Head title={x.title} text={live ? `Started ${when(x.at)}. ${num(x.finished)} of ${num(x.sheets.length)} ${parts(x, 2)} are done; this report fills in as each one finishes.` : `Started ${when(x.at)}, finished ${when(x.done_at)}. Everything it added or filled in, sheet by sheet. Nothing was deleted or written over.`}><Button onClick={() => go('/data/updates')}>All update reports</Button>{can('sheets', 4) && <Button icon={Download} onClick={() => download(`/api/sheet-updates/${id}/csv`)}>Download</Button>}</Head>
     <div className="stack">
       {t.failed > 0 && <Alert tone="warn">{`${num(t.failed)} ${t.failed === 1 ? 'sheet' : 'sheets'} did not finish. They are marked below; update them again on their own.`}</Alert>}
       <Figures items={[{ label: 'New businesses', value: num(t.added ?? 0), note: 'Added to the sheets' }, { label: 'New emails', value: num(t.emails ?? 0) }, { label: 'New DM names', value: num(t.names ?? 0) }, { label: 'New phone numbers', value: num(t.phones ?? 0), note: t.phone ? `${num(t.phone)} of them are extra numbers for businesses you had` : undefined }, { label: 'New websites', value: num(t.websites ?? 0), note: t.socials ? `${num(t.socials)} social pages` : undefined }, { label: 'Businesses filled in', value: num(t.filled ?? 0), note: t.others ? `${num(t.others)} with other contacts kept` : undefined }, { label: 'May have closed', value: num(t.closed ?? 0), note: `${num(t.missing ?? 0)} not found again` }]} />
