@@ -64,13 +64,15 @@ const low = (s: any) => String(s ?? '').trim().toLowerCase()
 /** Puts an update into its sheet. New businesses are added, empty details are filled in, and nothing is deleted or written over. */
 function mergeUpdate(f: any) {
   const s = one('SELECT * FROM sheets WHERE id=? AND deleted_at IS NULL', f.sheet_id), at = now(), day = at.slice(0, 10); if (!s) { set(f.id, { merged: JSON.stringify({ at, error: 'The sheet was deleted.' }) }); return }
-  mark(f.id); const leads = all('SELECT * FROM leads WHERE sheet_id=? AND deleted_at IS NULL', s.id), inSheet = new Known<any>(), adding = new Known<true>(); for (const l of leads) inSheet.add(l, l)
+  mark(f.id); const leads = all('SELECT * FROM leads WHERE sheet_id=? AND deleted_at IS NULL', s.id), inSheet = new Known<any>(); for (const l of leads) inSheet.add(l, l)
   const found = all('SELECT * FROM found WHERE find_id=?', f.id), seen = new Set<string>(), add: any[] = [], o = { find: f.id as string, found: found.length, checked: leads.length, added: 0, same: 0, filled: 0, fields: 0, phones: 0, closed: 0, missing: 0, elsewhere: 0, left: 0, chains: 0, unsure: 0, down: [] as string[] }
   const need = json<string[]>(f.need, []).filter((n) => HAS[n]), fits = need.length ? new Set(all(`SELECT f.k FROM found f WHERE f.find_id=? AND ${need.map((n) => HAS[n]).join(' AND ')}`, f.id).map((x) => x.k)) : null, there = (k: number) => run('UPDATE found SET moved=?, have=NULL WHERE find_id=? AND k=?', s.id, f.id, k)
   tx(() => { for (const r of found) {
     const l = inSheet.find(r)
     if (l) {
-      there(r.k); if (seen.has(l.id)) continue; seen.add(l.id); o.same++; if (String(l.flag ?? '').startsWith('Not found again by the update')) { update('leads', l.id, { flag: null }); l.flag = null }
+      there(r.k); if (seen.has(l.id)) { // A second listing of the same business: its other phones, emails and names are kept.
+        const c = one('SELECT * FROM leads WHERE id=?', l.id)!, p: Record<string, any> = {}; for (const [k, v] of Object.entries(others(r, { email: c.email, person: fullOf(c), phone: c.phone_norm }))) { const j = joinText(c[k], v); if (j !== String(c[k] ?? '')) p[k] = j } if (Object.keys(p).length) { update('leads', l.id, { ...p, updated_at: at }); change(f, l, 'filled', p) } continue
+      } seen.add(l.id); o.same++; if (String(l.flag ?? '').startsWith('Not found again by the update')) { update('leads', l.id, { flag: null }); l.flag = null }
       if (r.deep === 'closed') { if (!l.flag) { update('leads', l.id, { flag: `May have closed. The update on ${day} found it closed.`, updated_at: at }); o.closed++; change(f, l, 'closed') } continue }
       const p: Record<string, any> = {}, extra: Record<string, string> = {}, put = (k: string, v: any) => { if (v && !String(l[k] ?? '').trim()) p[k] = v }
       if (!l.phone && r.phone?.length === 10) { p.phone = phoneNice(r.phone); p.phone_norm = r.phone }
@@ -82,7 +84,7 @@ function mergeUpdate(f: any) {
       const n = Object.keys(p).filter((k) => !['notes', 'phone_norm', 'email_from', 'dm_from', 'email_score', 'dm_score', 'email_status'].includes(k)).length; if (Object.keys(p).length) update('leads', l.id, { ...p, updated_at: at }); if (n) { o.filled++; o.fields += n; change(f, l, 'filled', { ...Object.fromEntries(Object.entries(p).filter(([k]) => !['email_others', 'dm_others', 'phone_others'].includes(k))), ...extra }) } continue
     }
     if (r.have) { o.elsewhere++; continue }
-    if (r.chain && !f.big) { o.left++; o.chains++ } else if (r.level === 'Check' || r.deep === 'closed' || (fits && !fits.has(r.k))) { o.left++; o.unsure++ } else if (!adding.find(r)) { adding.add(r, true); add.push(r) }
+    if (r.chain && !f.big) { o.left++; o.chains++ } else if (r.level === 'Check' || r.deep === 'closed' || (fits && !fits.has(r.k))) { o.left++; o.unsure++ } else add.push(r) // addRows joins two listings of one business and keeps both phone numbers
   } })
   if (add.length) { const res = addRows(null, s, add.map((x) => ({ ...toSheet(x, false), industry: s.industry || x.industry, notes: [...contactNotes(x, false), `${x.level}: ${x.why}.`, `Added by the update on ${day}.`].filter(Boolean).join(' ') })), { strict: true }); o.added = res.added; const had = new Set(leads.map((l) => l.id)); tx(() => { add.forEach((x, i) => { const id = res.ids[i]; if (!id) return; run('UPDATE found SET moved=?, have=NULL WHERE find_id=? AND k=?', s.id, f.id, x.k); if (!had.has(id)) { had.add(id); const l = one('SELECT * FROM leads WHERE id=?', id); if (l) change(f, l, 'added', { phone: l.phone, email: l.email, dm_name: l.dm_name, dm_title: l.dm_title, website: l.website, facebook: l.facebook, instagram: l.instagram, linkedin: l.linkedin, address: l.address, town: l.town, email_others: l.email_others, dm_others: l.dm_others, phone_others: l.phone_others }) } }) }) }
   // Only a search of everything the sheet holds can say that a business is gone, and only when every source answered.
