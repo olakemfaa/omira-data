@@ -11,7 +11,7 @@ export const PERSONAL = ['tasks', 'setterhub', 'daylog', 'pipeline', 'meetings',
 /** Written by a manager about somebody: with their own only, a person reads these and never changes them. */
 const READ_OWN = ['commissions', 'assistants', 'quality', 'checkins', 'staff_payments']
 /** Private or about money. They are only ever opened one by one. */
-export const PRIVATE = ['staff', 'staff_payments', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'connections', 'settings', 'team']
+export const PRIVATE = ['staff', 'staff_payments', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'approved_vas', 'connections', 'settings', 'team']
 /** Nothing on these pages can be changed, so there is no "can edit". */
 const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2, setterreports: 2, winning: 2 }
 /** Tools that are used rather than edited: hidden, or theirs to use. */

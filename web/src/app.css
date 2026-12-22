@@ -829,6 +829,16 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0 } fieldset.plain
   .client-report, .guide { max-width: none; padding: 0 } .client-report .cols { display: block } .sheet-paper { box-shadow: none; padding: 0; border-radius: 0 } .guide-lay { display: block } .guide .card { box-shadow: none; background: #fff; padding: 0 0 14px; border: 0; animation: none } .guide-words blockquote { background: #f4f5f7; break-inside: avoid } .guide-words h3 { break-after: avoid }
 }
 
+/* Approved VAs and the grouped list of skills. */
+.skill-pick { display: grid; gap: 14px } .skill-pick > .look { max-width: 340px; width: 100% } .skill-group { display: grid; gap: 6px } .skill-group > small { font-weight: 600; color: var(--soft) }
+.va-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 10px 12px; align-items: end; padding: 14px 16px; margin-bottom: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px } .va-f { display: grid; gap: 4px; min-width: 0 } .va-f > span { font-size: 13.5px; color: var(--soft) } .va-f .btn { justify-content: flex-start; width: 100% } .va-f .row { gap: 6px } .va-f select { width: 100%; min-width: 0 } .va-age { min-width: 150px } .va-clear { justify-self: start; min-height: 36px }
+.between-cards { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px } .between-cards select { width: auto; max-width: 60% }
+.va-skills { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 12px; align-items: center } .va-card .member-acts { margin-top: auto } .va-card .member-acts .btn:first-child { grid-column: auto } .va-card .member-acts .btn:last-child:nth-child(odd) { grid-column: 1 / -1 }
+.va-top { display: flex; align-items: center; gap: 18px } .va-top .av.big { width: 112px; height: 112px; font-size: 34px } .va-top > .stack { flex: 1; min-width: 0 }
+.va-video { width: 100%; max-height: min(60dvh, 560px); background: #000; border-radius: 12px; display: block }
+.va-media { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 22px; align-items: start } .va-pic { display: grid; justify-items: center; gap: 12px } .va-pic .av.big, .va-blank { width: 132px; height: 132px; font-size: 38px } .va-blank { display: grid; place-items: center; border-radius: 50%; background: var(--sunk); color: var(--soft) }
+@media (max-width: 760px) { .va-media { grid-template-columns: minmax(0, 1fr) } .va-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px } .va-top { gap: 14px; align-items: flex-start } .va-top .av.big { width: 84px; height: 84px; font-size: 26px } }
+
 /* Phones: a pop-up is a plain solid box. On a real iPhone the glass and blur left it unpainted, with only the dimmed page showing. */
 @media (max-width: 900px) {
   dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none }

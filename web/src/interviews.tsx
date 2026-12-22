@@ -12,36 +12,39 @@ const ACCEPT = '.mp3,.m4a,.wav,.ogg,.opus,.aac,.flac,.amr,.webm,.mp4,.mov,.mkv,.
 const fresh = () => stale('/api/r/interviews', '/api/interviews', '/api/stats', '/api/r/applicants', '/api/dashboard')
 
 // ---------- uploads that carry on while you do something else ----------
-type Up = { id: string; name: string; size: number; got: number; state: 'going' | 'waiting' | 'failed'; note?: string; file: File }
-const useUps = create<{ list: Up[] }>(() => ({ list: [] }))
+type Up = { id: string; name: string; size: number; got: number; state: 'going' | 'waiting' | 'failed'; note?: string; file: File; to?: SendTo }
+/** Where the pieces go, when it is not an interview. */
+export type SendTo = { base: string; what: string; done: () => void }
+export const useUps = create<{ list: Up[] }>(() => ({ list: [] }))
 const setUp = (id: string, o: Partial<Up>) => useUps.setState((s) => ({ list: s.list.map((u) => (u.id === id ? { ...u, ...o } : u)) })), dropUp = (id: string) => useUps.setState((s) => ({ list: s.list.filter((u) => u.id !== id) }))
 const alive = (id: string) => useUps.getState().list.some((u) => u.id === id), rest = (ms: number) => new Promise((r) => setTimeout(r, ms))
 addEventListener('beforeunload', (e) => { if (useUps.getState().list.some((u) => u.state !== 'failed')) e.preventDefault() })
 /** Sends a recording in small pieces. A dropped connection waits and carries on from the same place. */
-export async function sendRecording(id: string, file: File) {
-  if (useUps.getState().list.some((u) => u.id === id && u.state !== 'failed')) return toast('A recording for this interview is already being sent.', { bad: true }); dropUp(id); useUps.setState((s) => ({ list: [...s.list, { id, name: file.name, size: file.size, got: 0, state: 'going', file }] }))
+export async function sendRecording(id: string, file: File, to?: SendTo) {
+  const what = to?.what ?? 'recording', base = to?.base ?? `/api/interviews/${id}`
+  if (useUps.getState().list.some((u) => u.id === id && u.state !== 'failed')) return toast(to ? `The ${what} is already being sent.` : 'A recording for this interview is already being sent.', { bad: true }); dropUp(id); useUps.setState((s) => ({ list: [...s.list, { id, name: file.name, size: file.size, got: 0, state: 'going', file, to }] }))
   try {
     const hashes:string[]=[], part=4*1024*1024
-    if(file.size>2*1024**3) throw new Error('Recordings must be 2 GB or smaller.')
+    if(file.size>2*1024**3) throw new Error(to ? `The ${what} must be 2 GB or smaller.` : 'Recordings must be 2 GB or smaller.')
     for(let start=0;start<file.size;start+=part){
       if(!alive(id)) return
       const bytes=await file.slice(start,start+part).arrayBuffer()
       const digest=await crypto.subtle.digest('SHA-256',bytes)
       hashes.push(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join(''))
     }
-    const s = await api('POST', `/api/interviews/${id}/upload`, { name: file.name, size: file.size, hashes })
+    const s = await api('POST', `${base}/upload`, { name: file.name, size: file.size, hashes })
     let at = s.got||0, misses = 0
     setUp(id,{got:at})
     for (;;) {
       if (!alive(id)) return; const b = new FormData(); b.append('file', file.slice(at, at + s.part), 'part.bin')
-      try { const r = await api('POST', `/api/interviews/${id}/upload/${s.upload}?at=${at}`, b); at = r.got; misses = 0; setUp(id, { got: at, state: 'going' }); if (r.done) break }
+      try { const r = await api('POST', `${base}/upload/${s.upload}?at=${at}`, b); at = r.got; misses = 0; setUp(id, { got: at, state: 'going' }); if (r.done) break }
       catch (e) { const x = e as ApiError; if (!(x.status === 0 || x.status === 409 || x.status === 429 || x.status >= 500) || ++misses > 40) throw e; setUp(id, { state: 'waiting' }); await rest(Math.min(15_000, 1000 * 2 ** Math.min(misses, 4))) }
     }
-    dropUp(id); toast('Recording uploaded. The AI is writing it out now.'); fresh()
+    dropUp(id); if (to) to.done(); else { toast('Recording uploaded. The AI is writing it out now.'); fresh() }
   } catch (e) { setUp(id, { state: 'failed', note: (e as Error).message }); oops(e) }
 }
-const Bar = ({ u }: { u: Up }) => { const p = Math.round((u.got / Math.max(1, u.size)) * 100); return <div className="sending"><div className="row"><span className="grow cut">{u.name}</span><b>{u.state === 'failed' ? 'Stopped' : `${p}%`}</b></div><span className="track" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${u.name}`}><i style={{ transform: `scaleX(${p / 100})` }} /></span><div className="row"><small className="soft grow">{u.state === 'failed' ? u.note : u.state === 'waiting' ? 'Waiting for the internet. It carries on by itself.' : `${size(u.got)} of ${size(u.size)}`}</small>{u.state === 'failed' ? <><button className="link" onClick={() => void sendRecording(u.id, u.file)}>Try again</button><button className="link" onClick={() => dropUp(u.id)}>Close</button></> : <button className="link" onClick={() => dropUp(u.id)}>Cancel</button>}</div></div> }
-export function Uploads() { const l = useUps((s) => s.list); return l.length ? <section className="uploads" aria-label="Recordings being uploaded"><b>{l.every((u) => u.state === 'failed') ? 'Upload stopped' : 'Uploading. Keep OMIRA DATA open.'}</b>{l.map((u) => <Bar key={u.id} u={u} />)}</section> : null }
+export const Bar = ({ u }: { u: Up }) => { const p = Math.round((u.got / Math.max(1, u.size)) * 100); return <div className="sending"><div className="row"><span className="grow cut">{u.name}</span><b>{u.state === 'failed' ? 'Stopped' : `${p}%`}</b></div><span className="track" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${u.name}`}><i style={{ transform: `scaleX(${p / 100})` }} /></span><div className="row"><small className="soft grow">{u.state === 'failed' ? u.note : u.state === 'waiting' ? 'Waiting for the internet. It carries on by itself.' : `${size(u.got)} of ${size(u.size)}`}</small>{u.state === 'failed' ? <><button className="link" onClick={() => void sendRecording(u.id, u.file, u.to)}>Try again</button><button className="link" onClick={() => dropUp(u.id)}>Close</button></> : <button className="link" onClick={() => dropUp(u.id)}>Cancel</button>}</div></div> }
+export function Uploads() { const l = useUps((s) => s.list); return l.length ? <section className="uploads" aria-label="Files being uploaded"><b>{l.every((u) => u.state === 'failed') ? 'Upload stopped' : 'Uploading. Keep OMIRA DATA open.'}</b>{l.map((u) => <Bar key={u.id} u={u} />)}</section> : null }
 
 // ---------- the scorecard ----------
 const whole = (v: any, k: string) => !!v[k] && !!String(v[k + '_why'] ?? '').trim()
