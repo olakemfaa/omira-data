@@ -6,7 +6,7 @@ import { PrivacyButton } from './privacy.tsx'
 import { LEADER_BADGE, toneOf, type Field as F, type Tone } from '../../shared/schema.ts'
 import { zoneName } from '../../shared/zones.ts'
 import { personalKey } from './drafts.tsx'
-import { api, fromInput, go, num, oops, stream, toInput, useApp, useDebounced, useGet } from './lib.ts'
+import { api, fromInput, go, num, oops, report, stream, toInput, useApp, useDebounced, useGet } from './lib.ts'
 
 export function A({ to, children, ...o }: { to: string; children?: ReactNode } & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) { return <a href={to} {...o} onClick={(e) => { o.onClick?.(e); if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(to) }}>{children}</a> }
 type B = ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'main' | 'plain' | 'risk'; size?: 'small' | 'big'; icon?: LucideIcon; busy?: boolean; wide?: boolean; on?: boolean }
@@ -53,13 +53,15 @@ export function Figures({ items, onOpen }: { onOpen?:(label:string)=>void; items
 export function Dialog({ title, text, onClose, children, foot, wide, side, full, acts }: { full?: boolean; title: ReactNode; text?: ReactNode; onClose: () => void; children?: ReactNode; foot?: ReactNode; wide?: boolean; side?: boolean; acts?: ReactNode }) {
   useLayoutEffect(()=>{
     const viewport=window.visualViewport
-    const resize=()=>{if(viewport && r.current) r.current.style.setProperty('--visible-height',viewport.height+'px')}
+    const resize=()=>{if(viewport && r.current) { if(viewport.height>200) r.current.style.setProperty('--visible-height',viewport.height+'px'); else r.current.style.removeProperty('--visible-height') }}
     resize()
     viewport?.addEventListener('resize',resize)
     return ()=>viewport?.removeEventListener('resize',resize)
   },[])
   const r = useRef<HTMLDialogElement>(null), id = useId(), down = useRef(false); useEffect(() => { const d = r.current!, was = document.activeElement as HTMLElement | null; if (!d.open) d.showModal(); return () => { d.close(); was?.focus?.() } }, [])
-  // It hangs on the page itself, never inside a card or a scrolling panel: Safari on an iPhone does not draw a dialog that sits inside one.
+  // On a phone, a pop-up that cannot be seen reports its size to Omira Watch, so a fault on a real iPhone can be found.
+  useEffect(() => { if (innerWidth > 900) return; const t = setTimeout(() => { const d = r.current; if (!d?.open) return; const b = d.getBoundingClientRect(), m = d.querySelector(':scope > .lay > .body')?.getBoundingClientRect(); if (b.height < 100 || b.width < 100 || b.bottom < 60 || b.top > innerHeight - 60 || !m || m.height < 8) report('A pop-up cannot be seen on this phone', JSON.stringify({ box: [b.left, b.top, b.width, b.height].map(Math.round), middle: m && Math.round(m.height), screen: [innerWidth, innerHeight], seen: Math.round(visualViewport?.height ?? 0), kind: d.className })) }, 900); return () => clearTimeout(t) }, [])
+  // It hangs on the page itself, so nothing around it can clip or hide it. On phones it has no glass and no blur: see app.css.
   return createPortal(<dialog ref={r} data-private-page={document.getElementById('main')?.hasAttribute('data-private-page') || undefined} className={full ? 'full-page' : side ? 'side' : `dlg ${wide ? 'wide' : ''}`} aria-labelledby={id} onCancel={(e) => { if (e.target !== r.current) return; e.preventDefault(); onClose() }} onKeyDown={(e) => { if (e.key !== 'Escape' || e.defaultPrevented || r.current?.querySelector('.pop')) return; e.preventDefault(); e.stopPropagation(); onClose() }} onMouseDown={(e) => { down.current = e.target === r.current }} onClick={(e) => { if (e.target === r.current && down.current) onClose() }}><div className="lay"><header><div><h2 id={id}>{title}</h2>{text && <p className="soft">{text}</p>}</div>{acts}<PrivacyButton /><Icon icon={X} label="Close" onClick={onClose} /></header><div className="body">{children}</div>{foot && <footer>{foot}</footer>}</div></dialog>, document.body)
 }
 export function Confirm({ title, text, yes, risk, onYes, onClose }: { title: string; text: ReactNode; yes: string; risk?: boolean; onYes: () => Promise<unknown> | unknown; onClose: () => void }) { const [busy, setBusy] = useState(false); return <Dialog title={title} onClose={onClose} foot={<><Button onClick={onClose}>Keep it</Button><Button kind="main" busy={busy} onClick={async () => { setBusy(true); try { await onYes(); onClose() } finally { setBusy(false) } }}>{yes}</Button></>}><p>{text}</p>{risk && null}</Dialog> }

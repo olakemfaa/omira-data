@@ -828,3 +828,14 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0 } fieldset.plain
   html:has(.client-report), html:has(.client-report) body, html:has(.client-report) main, html:has(.guide), html:has(.guide) body, html:has(.guide) main { background: #fff !important } html:has(.client-report) :is(.crumb, .tabs, .page-tabs, .must), .client-report > .ph, .client-report .report-side, html:has(.guide) :is(.crumb, .tabs, .page-tabs, .must), .guide .acts, .guide-nav, .guide .icon, .guide .no-print { display: none !important }
   .client-report, .guide { max-width: none; padding: 0 } .client-report .cols { display: block } .sheet-paper { box-shadow: none; padding: 0; border-radius: 0 } .guide-lay { display: block } .guide .card { box-shadow: none; background: #fff; padding: 0 0 14px; border: 0; animation: none } .guide-words blockquote { background: #f4f5f7; break-inside: avoid } .guide-words h3 { break-after: avoid }
 }
+
+/* Phones: a pop-up is a plain solid box. On a real iPhone the glass and blur left it unpainted, with only the dimmed page showing. */
+@media (max-width: 900px) {
+  dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none }
+  :root dialog.dlg, :root[data-theme] dialog.dlg, :root .pop, :root[data-theme] .pop { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none }
+  :root dialog :is(.card, .fig, .goal), :root[data-theme] dialog :is(.card, .fig, .goal) { -webkit-backdrop-filter: none; backdrop-filter: none }
+  .dlg[open], .side[open] { animation: none }
+  dialog.dlg { height: auto } dialog.dlg > .lay { height: auto; max-height: min(100dvh, var(--visible-height, 100dvh)) } dialog.dlg > .lay > .body { flex: 0 1 auto } dialog > .lay > :is(header, footer) { flex: none }
+  /* Clear of the clock and camera at the top of the screen. */
+  dialog:is(.side, .dlg) > .lay > header { padding-top: calc(18px + env(safe-area-inset-top)) }
+}
