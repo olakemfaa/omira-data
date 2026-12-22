@@ -75,6 +75,10 @@ test('a business that was taken out of a sheet stays out, and one that is only i
   const m = ok(await req(boss, 'POST', `/api/finder/${id}/move`, { sheet: s, ks: [0] })); assert.equal(m.added, 1); assert.deepEqual(names(s), ['Birch Gym', 'Cedar Gym', 'Maple Gym'])
 })
 
+test('a search that was done again later is not offered twice', async () => {
+  const boss = person('Nia Newer'), rows = [{ business_name: 'Cliff Gym', town: 'Hilo', phone: '8085550001' }], old = find(boss.id, 'Gym in Hawaii', ['gym'], ['HI'], rows, { miles: 12, created_at: '2026-01-01T00:00:00.000Z' }), now2 = find(boss.id, 'Gym in Hawaii', ['gym'], ['HI'], rows, { miles: 12 }), ids = ok(await req(boss, 'GET', '/api/finder')).unsent.map((x: any) => x.id); assert.ok(ids.includes(now2)); assert.ok(!ids.includes(old))
+})
+
 test('a send that the app was closed in the middle of finishes later without adding anything twice', async () => {
   const boss = person('Rita Restart'), id = find(boss.id, 'Gym in Maine', ['gym'], ['ME'], [{ business_name: 'Pine Gym', town: 'Bath', phone: '2075550001' }, { business_name: 'Harbor Gym', town: 'Bath', phone: '2075550002' }]), s = sheet('Gym (ME)', 'ME'), rid = uuid()
   lead(s, { business_name: 'Pine Gym', town: 'Bath', phone: '(207) 555-0001', phone_norm: '2075550001', state: 'ME' }); insert('update_runs', { id: rid, title: 'Sending', kind: 'send', created_by: boss.id, created_at: now() }); run("UPDATE finds SET auto=1, sheet_id=?, run_id=? WHERE id=?", s, rid, id)

@@ -2,6 +2,14 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Gym searches without rec centers and franchises · December 22, 2026 (Claude)
+
+- Ola asked for every gym in the U.S. The first gym searches had about 1 in 10 names that are not a gym business: city recreation centers, school, hotel and apartment gyms, homeowners' associations, sports leagues, and gym franchises.
+- `never` on a type in `kinds.ts` holds name words of places that are part of something else. They are kept as unsure ("Part of a school, city, hotel...") and the deeper dive cannot turn them into sure ones. `GYM_BIG` holds the gym franchises and counts only for gyms. Checks: `tests/gyms.test.ts`.
+- Searches running at the same time never exceed the number of processors (`AT_ONCE`): the server has two, and more made the site stop answering. One search may take two hours.
+- A finished search that was done again later is not offered for sending any more (`NEWEST`); it stays in the list of searches.
+- For a big list: let every state finish before sending. The nationwide chain check then knows every state and marks companies that are only a few in each.
+
 ## Sheet totals first, sending finished scrapes together, stricter duplicate check · December 22, 2026 (Claude)
 
 - Ola's words: a data sheet page must first show how much data the sheet holds, not read like the page after a scrape; when several scrapes finish there must be one option to send all of it to the correct sheets; nothing may ever duplicate.
@@ -9,7 +17,7 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - A scrape list now waits when it is done (`finds.hold=1`). `unsent()` in `finder.ts` lists every finished search that never went to a sheet, with the sheet it belongs in, and the lead scraper shows them at the top with one Send all button. `POST /api/finder/send` (`sendAll()`) moves the chosen searches to a run of kind `send`, so there is one report and one notification. The switch "Send everything to the sheets automatically" (`auto` on `POST /api/finder/list`) keeps the old way. Update and "Search and add to this sheet" still go in by themselves.
 - `putIn()` puts searches into sheets strictly one after another, so what one adds is known by the next. It works in steps of 1,000 and lets pages answer in between: 14,000 businesses took 4 seconds, with no stop over half a second. A search in the line, or sent before, is refused, so a double press sends nothing twice. If the app closes in the middle it carries on after the restart and finds what it had added.
 - `markAll()` compares every found business with every business of the same state in all sheets and Leads by phone, website, name and address (`keysOf`). Before, a business in ANOTHER sheet was only recognized by its phone. `mark()` is the quick phone check across the whole country. `found.have='-'` means it is in Leads without a sheet. `haveLater()` gives the check once to searches from before.
-- A business that was taken out of a sheet stays out (`found.have='x'`, the deleted rows of the sheet a search goes into, in `markAll()`). Send, Update and Move leave it out and the report counts it; picking the row by hand still adds it. Found the hard way on December 22, 2026: the first real send brought 74 cleaned-out businesses back.
+- A business that was taken out of a sheet stays out (`found.have='x'`, the deleted rows of the sheet a search goes into, in `markAll()`). Send, Update and Move leave it out and the report counts it; picking the row by hand still adds it. Found the hard way on December 22, 2026: the first real send brought 73 cleaned-out businesses back.
 - An old search that is sent today does not mark newer rows as "Not found again".
 - Checks: `tests/sendall.test.ts`, and `node tests/sendall.try.ts` after a build (ENGINE=webkit for Safari's engine).
 
