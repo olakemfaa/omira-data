@@ -15,7 +15,7 @@ import { STARTERS } from './starters.ts'
 
 const naira = (n: number) => `₦${n.toLocaleString('en-US')}`
 /** 9 AM to 5 PM in each American time zone, on the clock in Nigeria today. */
-export const callHours = (at = DateTime.now()) => ['| Where they are | Call them from | Until (Nigerian time) |', ...([['Eastern: New York, New Jersey, Florida, Georgia', 'America/New_York'], ['Central: Texas, Illinois, Tennessee', 'America/Chicago'], ['Mountain: Colorado, Utah, Arizona', 'America/Denver'], ['Pacific: California, Washington, Nevada', 'America/Los_Angeles']] as const).map(([n, tz]) => { const d = at.setZone(tz).startOf('day'), t = (h: number) => d.set({ hour: h }).setZone('Africa/Lagos').toFormat('h a'); return `| ${n} | ${t(9)} | ${t(17)} |` })].join('\n')
+export const callHours = (at = DateTime.now()) => ['| Where they are | Offices open | Offices close (Nigerian time) |', ...([['Eastern: New York, New Jersey, Florida, Georgia', 'America/New_York'], ['Central: Texas, Illinois, Tennessee', 'America/Chicago'], ['Mountain: Colorado, Utah, Arizona', 'America/Denver'], ['Pacific: California, Washington, Nevada', 'America/Los_Angeles']] as const).map(([n, tz]) => { const d = at.setZone(tz).startOf('day'), t = (h: number) => d.set({ hour: h }).setZone('Africa/Lagos').toFormat('h a'); return `| ${n} | ${t(9)} | ${t(17)} |` })].join('\n')
 type Ticks = Record<string, Record<string, string>>
 const own = () => setting<Record<string, { title: string; body: string; at: string; by: string }>>('guide_parts', {}), ticks = () => setting<Ticks>('guide_done', {})
 export function guideRoutes(route: Route) {

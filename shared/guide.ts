@@ -41,7 +41,7 @@ export const GUIDE: GuidePart[] = [
 
 ## Expect this
 Most calls are not answered. That is normal and it is not about you. In our calling before this app, about 1 call in 9 or 10 reached a decision maker, and it took a few hundred calls to get one meeting. The people who book are the ones who keep an even pace and call back when they said they would.` },
-  { id: 'times', group: 'Start here', title: 'When to call: their time and yours', text: 'We only call during their working day.', body: `We call businesses between 9 AM and 5 PM **where they are**. The Dialer only gives you businesses that are open for calls now, and it always shows their time next to the number.
+  { id: 'times', group: 'Start here', title: 'When to call: their time and yours', text: 'You can call at any time. This shows when their offices are open.', body: `You can call at any time. The Dialer gives you businesses that are at work right now first, then all the others, and it always shows their time next to the number. Most offices are open from 9 AM to 5 PM **where they are**:
 
 {hours}
 
