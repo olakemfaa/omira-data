@@ -4,20 +4,21 @@ import { personalKey } from './drafts.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { Clock3, Copy, Globe, Pause, Phone, PhoneCall, PhoneOff, Play, SkipForward, Square } from 'lucide-react'
 import { SETTER_DIALS } from '../../shared/schema.ts'
-import { ago, api, clock, copy, get, go, num, set, stale, toast, useAct, useGet, usePage, useUser, when } from './lib.ts'
+import { ago, api, clock, copy, get, go, num, set, stale, toast, useAct, useApp, useGet, usePage, useUser, when } from './lib.ts'
 import { A, Button, Card, Check, Empty, Figures, Head, Icon, Load, Seg, Tag } from './ui.tsx'
 import { NowThere, ZonesLine } from './zones.tsx'
 import { useTick } from './clockcard.tsx'
 import { clockFirst, ring, type PhoneEvent } from './phone.tsx'
 import { CampaignControls, activeCampaign, endCampaign, phoneError, readyClient } from './ringcentral.tsx'
 import { WrapUp } from './wrapup.tsx'
-import { AlsoOn } from './clientteam.tsx'
+import { AlsoOn, HiringNote } from './clientteam.tsx'
 
 const delays: [string, string][] = [['3', '3 seconds'], ['2', '2 seconds'], ['1', '1 second'], ['0', 'Instant']]
 
 export default function Dialer() {
   usePage('Dialer'); const d = useGet<any>('/api/dialer'), [busy, act] = useAct(), [pick, setPick] = useState(''), [count, setCount] = useState<number | null>(null), [tab, setTab] = useState('script'), x = d.data, s = x?.session, l = x?.lead, embedded = x?.provider === 'zoom' || x?.provider === 'ringcentral'; useTick(!!s)
   const user = useUser(), autoKey = 'autodial:' + user.id
+  const hold = useApp((v) => v.hold)
   const [autoChoice, setAuto] = useState<boolean | null>(() => localStorage.getItem(autoKey) === null ? null : localStorage.getItem(autoKey) === '1')
   const auto = autoChoice ?? x?.provider === 'ringcentral'
   const quickKey = personalKey('oneTap')
@@ -106,7 +107,7 @@ export default function Dialer() {
   // One cancellable timer owns a ready lead, including the zero-delay case.
   useEffect(() => {
     setCount(null)
-    if (!auto || !armed || waiting || saving || busy || s?.state !== 'ready' || !l) return
+    if (!auto || !armed || waiting || saving || busy || hold || s?.state !== 'ready' || !l) return
     setCount(delay)
     const tick = setInterval(() => setCount(n => n === null ? null : Math.max(0, n - 1)), 1000)
     // Some extensions briefly report "not ready" after a hangup. Never send
@@ -172,7 +173,7 @@ export default function Dialer() {
       {s && l && s.state !== 'paused' && <div className="cols"><div className="s7 stack"><Card><div className="row wrap" style={{ alignItems: 'flex-start' }}><div className="grow"><h2 style={{ fontSize: 24 }}><A to={`/r/leads/${l.id}`} style={{ textDecoration: 'none' }}>{l.business_name}</A></h2><p className="soft">{[l.dm_name && `${l.dm_name}${l.dm_title ? `, ${l.dm_title}` : ''}`, l.industry].filter(Boolean).join('. ') || 'No decision maker name yet'}</p></div>{x.why && <Tag tone="info">{x.why}</Tag>}</div>
           <div className="row wrap mt" style={{ gap: 14 }}><b style={{ font: '700 26px var(--head)' }}>{l.phone}</b><Icon small icon={Copy} label="Copy the number" onClick={() => copy(l.phone)} /><NowThere tz={l.timezone} place={[l.town, l.state].filter(Boolean).join(', ') || undefined} /></div>
           <div className="row wrap mt" ref={ready}>{s.state === 'ready' && <><Button kind="main" size="big" icon={Phone} busy={busy} onClick={() => dial()}>{count !== null ? count ? `Calling in ${count}` : 'Waiting for phone…' : 'Call now'}</Button>{count !== null ? <Button size="big" onClick={() => { setWaiting(true); setCount(null) }}>Wait</Button> : <Button size="big" icon={SkipForward} busy={busy} onClick={() => to('skip', { reason: 'Skipped by the caller' })}>Skip</Button>}</>}{s.state === 'dialing' && <><Button kind="main" size="big" icon={PhoneCall} busy={busy} onClick={() => to('connected')}>They answered</Button><Button size="big" icon={PhoneOff} busy={busy} onClick={() => to('missed')}>Nobody answered</Button><Button size="big" kind="plain" busy={busy} onClick={() => to('ended')}>Something else</Button>{x.call?.provider === 'ringcentral' && <Button kind="plain" busy={busy} onClick={() => { setAuto(false); void to('cancel', { callId: s.call_id }) }}>I did not place this call</Button>}<span className="soft">Ringing {clock(secs)}</span></>}{s.state === 'talking' && <><Button kind="main" size="big" icon={PhoneOff} busy={busy} onClick={() => to('ended')}>End call</Button><b style={{ font: '700 24px var(--head)' }}>{clock(secs)}</b></>}{l.website && <a className="btn" href={/^https?:/.test(l.website) ? l.website : `https://${l.website}`} target="_blank" rel="noopener noreferrer"><Globe size={17} />Website</a>}</div>
-          {l.promise && <p className="known-note"><Clock3 size={16} /><span><b>You promised to call.</b> {[when(l.promise.due_at), l.promise.reason, l.promise.tries ? `Tried ${num(l.promise.tries)} ${l.promise.tries === 1 ? 'time' : 'times'}` : ''].filter(Boolean).join('. ')}</span></p>}{l.also?.length > 0 && <AlsoOn rows={l.also} />}
+          {l.promise && <p className="known-note"><Clock3 size={16} /><span><b>You promised to call.</b> {[when(l.promise.due_at), l.promise.reason, l.promise.tries ? `Tried ${num(l.promise.tries)} ${l.promise.tries === 1 ? 'time' : 'times'}` : ''].filter(Boolean).join('. ')}</span></p>}<HiringNote key={l.id} id={l.id} />{l.also?.length > 0 && <AlsoOn rows={l.also} />}
           {x.call?.provider === 'ringcentral' && s.call_id && <CampaignControls callId={s.call_id} />}
           {l.notes && (s.state === 'wrapping' || x.call?.provider === 'ringcentral' ? <details className="mt"><summary>Lead notes</summary><p className="pre">{l.notes}</p></details> : <p className="pre mt">{l.notes}</p>)}</Card>
         {(s.state === 'wrapping' || s.state === 'talking' || (s.state === 'dialing' && x.call?.provider === 'ringcentral')) && <Card title={s.state === 'wrapping' ? 'How did it go?' : 'Call notes and result'}><div onPointerDown={keepResult} onKeyDown={keepResult}><div ref={result} className="dial-result-anchor" /><WrapUp draftKey={"call:"+x.call.id} quick={quick && (s.state === "wrapping" || x.call.provider === "ringcentral")} key={x.call?.id} keys={s.state === 'wrapping'} livePhone={s.state !== 'wrapping' && x.call?.provider === 'ringcentral'} autoNext={auto} onEdit={keepResult} lead={l} leadId={l.id} closers={x.closers} busy={busy} onSave={(w) => to('wrap', { callId: x.call.id, wrap: w })} /></div>{s.state === 'wrapping' && x.records && <div className="mt">{leave !== null && <p className="soft" role="status">The AI takes this one in {leave} seconds. <button className="link" onClick={keepResult}>I will do it</button></p>}<Button wide busy={busy} onClick={() => to('later')}>Let the AI set the result, next call</Button><p className="faint mt">It listens to the recording and files the result. It asks you if a date is missing.</p></div>}</Card>}

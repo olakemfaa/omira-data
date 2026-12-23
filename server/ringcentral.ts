@@ -26,7 +26,7 @@ const keys = (): Keys | null => { const k = setting<any>('ringcentral', null); r
 export const rcReady = () => !!keys()?.jwt
 // Which RingCentral extensions to bring recordings in from. An explicit list (chosen in Admin → Connections) wins; with none chosen, only extensions that belong to an active person here sync, so the other businesses on a shared RingCentral account are never imported until they are picked on purpose.
 const syncExts = (): string[] | null => { const k = setting<any>('ringcentral', null); return Array.isArray(k?.exts) ? k.exts.map(String) : null }
-let token = { v: '', until: 0 }
+let token = { v: '', until: 0, scope: '' }
 
 /** RingCentral allows about 10 call-log and recording requests a minute for each user, so those are spaced out. */
 const heavy: number[] = []
@@ -36,16 +36,31 @@ async function bearer(): Promise<string> {
   if (token.v && token.until > Date.now() + 60_000) return token.v; const k = keys(); if (!k?.client || !k.secret || !k.jwt) throw new AppError(409, 'ringcentral', 'RingCentral is not connected yet.')
   const r = await fetch(`${HOME}/restapi/oauth/token`, { method: 'POST', headers: { authorization: 'Basic ' + Buffer.from(`${k.client}:${k.secret}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: k.jwt }), signal: AbortSignal.timeout(20_000) }), j: any = await r.json().catch(() => ({}))
   if (!r.ok || !j.access_token) throw new AppError(422, 'ringcentral', `RingCentral did not accept those details${j.error_description ? ` (${String(j.error_description).slice(0, 160)})` : ''}. Check the client ID, client secret and JWT.`)
-  token = { v: j.access_token, until: Date.now() + (j.expires_in ?? 3600) * 1000 }; return token.v
+  token = { v: j.access_token, until: Date.now() + (j.expires_in ?? 3600) * 1000, scope: String(j.scope ?? '') }; return token.v
 }
 async function call(url: string, o: { method?: string; body?: unknown; heavy?: boolean; raw?: boolean } = {}, tries = 0): Promise<any> {
   if (o.heavy) await room(); const r = await fetch(url, { method: o.method ?? 'GET', headers: { authorization: `Bearer ${await bearer()}`, accept: o.raw ? '*/*' : 'application/json', ...(o.body ? { 'content-type': 'application/json' } : {}) }, ...(o.body ? { body: JSON.stringify(o.body) } : {}), signal: AbortSignal.timeout(o.raw ? 300_000 : 30_000) })
   if (r.status === 429 && tries < 2) { const wait = Math.min(120, Number(r.headers.get('retry-after')) || 61); await new Promise((x) => setTimeout(x, wait * 1000)); return call(url, o, tries + 1) }
-  if (r.status === 401 && tries < 1) { token = { v: '', until: 0 }; return call(url, o, tries + 1) }
+  if (r.status === 401 && tries < 1) { token = { v: '', until: 0, scope: '' }; return call(url, o, tries + 1) }
   if (o.raw) { if (!r.ok) throw new AppError(502, 'ringcentral', r.status === 404 ? 'RingCentral no longer has this recording.' : `RingCentral would not give the recording (${r.status}).`); return { data: Buffer.from(await r.arrayBuffer()), type: r.headers.get('content-type') || 'audio/mpeg' } }
   const j: any = r.status === 204 ? {} : await r.json().catch(() => ({})); if (!r.ok) throw new AppError(r.status === 429 ? 429 : r.status >= 500 ? 502 : 422, 'ringcentral', `RingCentral answered: ${String(j.message ?? j.error_description ?? r.status).slice(0, 200)}`); return j
 }
 const api = (path: string, o: { method?: string; body?: unknown; heavy?: boolean } = {}) => call(HOME + path, o)
+
+// ---------- texts ----------
+/** The number texts come from, or null when RingCentral does not allow this app to send them. Asked at most once an hour. */
+let texting: { at: number; from: string | null } | null = null
+export async function textFrom(): Promise<string | null> {
+  if (!rcReady()) return null; if (texting && Date.now() - texting.at < 36e5) return texting.from; let from: string | null = null
+  try { await bearer(); if (/\bSMS\b/i.test(token.scope)) { const r = await api('/restapi/v1.0/account/~/extension/~/phone-number?perPage=100'); from = (r.records ?? []).find((x: any) => (x.features ?? []).includes('SmsSender'))?.phoneNumber ?? null } } catch { from = null }
+  texting = { at: Date.now(), from }; return from
+}
+export async function sendText(to: string, text: string): Promise<string> {
+  const from = await textFrom(); if (!from) throw new AppError(409, 'no_text', 'RingCentral does not allow this app to send texts yet.'); const d = to.replace(/\D/g, ''), r = await api('/restapi/v1.0/account/~/extension/~/sms', { method: 'POST', body: { from: { phoneNumber: from }, to: [{ phoneNumber: `+${d.length === 10 ? '1' + d : d}` }], text } })
+  if (/failed/i.test(String(r.messageStatus ?? ''))) throw new AppError(502, 'text', 'RingCentral could not deliver this text.'); return String(r.id ?? '')
+}
+/** Whether a text really arrived. U.S. phone companies silently drop texts from numbers that were never registered. */
+export async function textState(id: string): Promise<string> { const r = await api(`/restapi/v1.0/account/~/extension/~/message-store/${encodeURIComponent(id)}`); return String(r.messageStatus ?? '') }
 
 /** Recordings are only fetched from RingCentral itself, so the sign-in never goes anywhere else. */
 const isTheirs = (u: string) => { try { const x = new URL(u); return (x.protocol === 'https:' && /(^|\.)ringcentral\.com$/.test(x.hostname)) || x.origin === new URL(HOME).origin } catch { return false } }
@@ -118,10 +133,10 @@ export function ringcentralRoutes(route: Route) {
   route('GET', '/api/ringcentral', { needs: ['connections', 2] }, () => rcState())
   route('PUT', '/api/ringcentral', { needs: ['connections', 4], about: 'Changed the RingCentral connection', kind: 'admin', body: z.object({ client: z.string().trim().min(5).max(200), secret: z.string().trim().max(300).optional(), jwt: z.string().trim().max(4000).optional() }) }, async (_a, q) => {
     const b = q.body, old = setting<any>('ringcentral', null), k = { ...(old ?? {}), client: b.client, secret: b.secret ? seal(b.secret) : old?.secret, jwt: b.jwt ? seal(b.jwt) : old?.jwt }; if (!k.secret || !k.jwt) throw new AppError(422, 'ringcentral', 'Fill in the client secret and the JWT.')
-    token = { v: '', until: 0 }; saveSetting('ringcentral', k); try { await bearer(); await api('/restapi/v1.0/account/~/call-log?perPage=1&recordingType=All', { heavy: true }) } catch (e) { saveSetting('ringcentral', old); token = { v: '', until: 0 }; throw e }
+    token = { v: '', until: 0, scope: '' }; texting = null; saveSetting('ringcentral', k); try { await bearer(); await api('/restapi/v1.0/account/~/call-log?perPage=1&recordingType=All', { heavy: true }) } catch (e) { saveSetting('ringcentral', old); token = { v: '', until: 0, scope: '' }; throw e }
     people.at = 0; checked = 0; if (HOOK() && !k.sub) await makeHook().catch(() => undefined); void rcSync(24).catch(() => undefined); return rcState()
   })
-  route('DELETE', '/api/ringcentral', { needs: ['connections', 4], about: 'Disconnected RingCentral', kind: 'admin' }, async () => { const k = keys(); if (k?.sub) await api(`/restapi/v1.0/subscription/${k.sub}`, { method: 'DELETE' }).catch(() => undefined); saveSetting('ringcentral', null); token = { v: '', until: 0 } })
+  route('DELETE', '/api/ringcentral', { needs: ['connections', 4], about: 'Disconnected RingCentral', kind: 'admin' }, async () => { const k = keys(); if (k?.sub) await api(`/restapi/v1.0/subscription/${k.sub}`, { method: 'DELETE' }).catch(() => undefined); saveSetting('ringcentral', null); token = { v: '', until: 0, scope: '' }; texting = null })
   // The list of extensions on the account, so an admin can tick which ones sync. Not stored until saved.
   route('GET', '/api/ringcentral/extensions', { needs: ['connections', 4], kind: 'admin' }, async () => { if (!rcReady()) throw new AppError(409, 'ringcentral', 'Connect RingCentral first.'); people.at = 0; return { extensions: await listExtensions(), chosen: syncExts() } })
   // Choose which extensions sync. An empty list means none sync; leaving it unset (null) means only our own people's extensions do.

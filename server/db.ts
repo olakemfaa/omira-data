@@ -77,10 +77,35 @@ CREATE TABLE IF NOT EXISTS reminders (key TEXT PRIMARY KEY, at TEXT);
 CREATE TABLE IF NOT EXISTS update_runs (id TEXT PRIMARY KEY, title TEXT, scope TEXT, created_by TEXT, created_at TEXT, done_at TEXT, totals TEXT);
 CREATE TABLE IF NOT EXISTS update_changes (run_id TEXT, find_id TEXT, sheet_id TEXT, lead_id TEXT, kind TEXT, business TEXT, fields TEXT, at TEXT);
 CREATE INDEX IF NOT EXISTS update_changes_run ON update_changes(run_id, kind);
+CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, workspace TEXT, kind TEXT, channel TEXT, state TEXT, to_addr TEXT, to_name TEXT, subject TEXT, body TEXT, lead_id TEXT, meeting_id TEXT, call_id TEXT, shortlist_id TEXT, user_id TEXT, sent_by TEXT, auto INTEGER DEFAULT 0, by_hand INTEGER, send_at TEXT, sent_at TEXT, created_at TEXT, updated_at TEXT, error TEXT, ref TEXT);
+CREATE INDEX IF NOT EXISTS outbox_at ON outbox(workspace, created_at);
+CREATE INDEX IF NOT EXISTS outbox_state ON outbox(state, user_id, created_at);
+CREATE INDEX IF NOT EXISTS outbox_lead ON outbox(lead_id);
+CREATE INDEX IF NOT EXISTS outbox_to ON outbox(to_addr);
+CREATE INDEX IF NOT EXISTS outbox_meeting ON outbox(meeting_id);
+CREATE TABLE IF NOT EXISTS mail_stop (email TEXT PRIMARY KEY, at TEXT, how TEXT);
+CREATE TABLE IF NOT EXISTS mail_replies (thread_id TEXT PRIMARY KEY, lead_id TEXT, sheet_id TEXT, email TEXT, name TEXT, company TEXT, subject TEXT, text TEXT, label TEXT, at TEXT, state TEXT, why TEXT, follow_id TEXT, created_at TEXT, seen_at TEXT);
+CREATE INDEX IF NOT EXISTS mail_replies_email ON mail_replies(email, at);
+CREATE INDEX IF NOT EXISTS mail_replies_lead ON mail_replies(lead_id);
+CREATE TABLE IF NOT EXISTS shortlists (id TEXT PRIMARY KEY, token TEXT UNIQUE, title TEXT, contact_name TEXT, business TEXT, email TEXT, phone TEXT, lead_id TEXT, client_id TEXT, message TEXT, vas TEXT, options TEXT, expires_at TEXT, off INTEGER DEFAULT 0, opens INTEGER DEFAULT 0, first_open TEXT, last_open TEXT, picked TEXT, picked_at TEXT, picked_note TEXT, created_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS shortlist_opens (id TEXT PRIMARY KEY, shortlist_id TEXT, visitor_id TEXT, at TEXT, seconds INTEGER DEFAULT 0, device TEXT, saw TEXT);
+CREATE INDEX IF NOT EXISTS shortlist_opens_of ON shortlist_opens(shortlist_id, at);
+CREATE TABLE IF NOT EXISTS hiring_checks (lead_id TEXT PRIMARY KEY, site TEXT, at TEXT, state TEXT, page TEXT, note TEXT);
+CREATE INDEX IF NOT EXISTS hiring_checks_at ON hiring_checks(at);
+CREATE INDEX IF NOT EXISTS hiring_checks_site ON hiring_checks(site);
+CREATE TABLE IF NOT EXISTS job_ads (id TEXT PRIMARY KEY, lead_id TEXT, site TEXT, title TEXT, role TEXT, url TEXT, snippet TEXT, posted_on TEXT, state TEXT, found_at TEXT, seen_at TEXT, gone_at TEXT, by_id TEXT, state_at TEXT);
+CREATE INDEX IF NOT EXISTS job_ads_lead ON job_ads(lead_id);
+CREATE INDEX IF NOT EXISTS job_ads_state ON job_ads(state, found_at);
+CREATE TABLE IF NOT EXISTS handbook (id TEXT PRIMARY KEY, client_id TEXT, title TEXT, often TEXT, moment TEXT, minutes INTEGER, tools TEXT, places TEXT, done_when TEXT, careful TEXT, ask TEXT, ready INTEGER, steps TEXT, position INTEGER, created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT, checked_at TEXT, deleted_at TEXT);
+CREATE INDEX IF NOT EXISTS handbook_client ON handbook(client_id, position);
+CREATE TABLE IF NOT EXISTS handbook_about (client_id TEXT PRIMARY KEY, hours TEXT, reach TEXT, people TEXT, systems TEXT, rules TEXT, updated_at TEXT, updated_by TEXT);
+CREATE TABLE IF NOT EXISTS handbook_log (id TEXT PRIMARY KEY, client_id TEXT, task_id TEXT, title TEXT, user_id TEXT, at TEXT, what TEXT, was TEXT);
+CREATE INDEX IF NOT EXISTS handbook_log_client ON handbook_log(client_id, at);
+CREATE TABLE IF NOT EXISTS handbook_learned (task_id TEXT, user_id TEXT, at TEXT, PRIMARY KEY (task_id, user_id));
 `
 /** Columns that came after the first version. */
 const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT', 'run_id TEXT', 'auto INTEGER', 'hold INTEGER'], update_runs: ['kind TEXT'], users: ['zone_seen TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER', 'site TEXT', 'nk TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'], calls: ['deliverables TEXT', 'got_booking INTEGER', 'got_callback INTEGER'], mail_sent: ['email TEXT'] }
-const EXTRA: Record<string, string[]> = { approved_vas: ['photo TEXT', 'video_id TEXT'], interviews: ['file_id TEXT', 'segments TEXT', 'transcript TEXT', 'heard TEXT', 'ai_state TEXT', 'ai_note TEXT', 'ai TEXT', 'scored_at TEXT', 'scored_by TEXT'], proposals: ['lat REAL', 'lon REAL', 'pinned INTEGER'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER', 'guess TEXT'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], followups: ['last_call TEXT', 'step INTEGER'], meetings: ['next_meeting_id TEXT'], tasks: ['meeting_id TEXT', 'about TEXT'], client_reports: ['lines TEXT', 'edited INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT', 'pay_period TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
+const EXTRA: Record<string, string[]> = { approved_vas: ['photo TEXT', 'video_id TEXT', 'cv_id TEXT'], interviews: ['file_id TEXT', 'segments TEXT', 'transcript TEXT', 'heard TEXT', 'ai_state TEXT', 'ai_note TEXT', 'ai TEXT', 'scored_at TEXT', 'scored_by TEXT'], proposals: ['lat REAL', 'lon REAL', 'pinned INTEGER'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER', 'guess TEXT'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], followups: ['last_call TEXT', 'step INTEGER'], meetings: ['next_meeting_id TEXT'], tasks: ['meeting_id TEXT', 'about TEXT'], client_reports: ['lines TEXT', 'edited INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT', 'pay_period TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
   if (db) return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : db
   const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;'); zoneSql(d)
@@ -102,7 +127,7 @@ export function database() {
       for (const f of r.fields) if (!have.has(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); for (const x of EXTRA[r.key] ?? []) if (!have.has(x.split(' ')[0]!)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${x}`)
       for (const f of r.fields) if (f.t === 'ref' || f.t === 'user') d.exec(`CREATE INDEX IF NOT EXISTS ix_${r.key}_${f.k} ON ${r.key}(${f.k})`)
     }
-    d.exec('CREATE INDEX IF NOT EXISTS open_promises ON followups(lead_id, owner_id, due_at) WHERE status=\'Open\' AND deleted_at IS NULL; CREATE INDEX IF NOT EXISTS leads_added ON leads(created_at); CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
+    d.exec('CREATE INDEX IF NOT EXISTS open_promises ON followups(lead_id, owner_id, due_at) WHERE status=\'Open\' AND deleted_at IS NULL; CREATE INDEX IF NOT EXISTS leads_added ON leads(created_at); CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_email ON leads(lower(email)) WHERE email IS NOT NULL; CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
     leadQuality(d)
     // Commissions on meetings that were held: one row per person per meeting, with the amount fixed when it was earned.
     d.exec(`CREATE TABLE IF NOT EXISTS commissions (id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, held_on TEXT, title TEXT, status TEXT NOT NULL DEFAULT 'Unpaid', paid_at TEXT, paid_by TEXT, marked_by TEXT, note TEXT, created_at TEXT, deleted_at TEXT);

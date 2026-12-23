@@ -65,7 +65,7 @@ test('assigning to a client makes everything else, and ending it makes them read
 })
 test('an application brings its files along and is only approved once', async () => {
   const a = ok(await req(boss, 'POST', '/api/r/applicants', { name: 'Dan Uche', email: 'dan@example.test', phone: '08035551111', position: 'Virtual assistant' })).row; ok(await req(boss, 'POST', `/api/r/applicants/${a.id}/files`, undefined, form('dan-cv.pdf', Buffer.from('%PDF-1.4 dan'))))
-  const v = await add({ first_name: 'Dan', last_name: 'Uche', email: 'dan@example.test', applicant_id: a.id }); assert.deepEqual(ok(await req(boss, 'GET', `${V}/${v.id}`)).files.map((f: any) => f.name), ['dan-cv.pdf']); assert.equal((await req(boss, 'POST', V, { first_name: 'Dan', last_name: 'Again', applicant_id: a.id })).s, 409)
+  const v = await add({ first_name: 'Dan', last_name: 'Uche', email: 'dan@example.test', applicant_id: a.id }); assert.equal(one('SELECT f.name FROM approved_vas v JOIN files f ON f.id=v.cv_id WHERE v.id=?', v.id)!.name, 'dan-cv.pdf', 'their CV comes along'); assert.deepEqual(ok(await req(boss, 'GET', `${V}/${v.id}`)).files, [], 'and is not listed twice'); assert.equal((await req(boss, 'POST', V, { first_name: 'Dan', last_name: 'Again', applicant_id: a.id })).s, 409)
   const c = one("SELECT id FROM clients WHERE name='Demo Print'")!, d = ok(await req(boss, 'POST', `${A}${v.id}/assign`, { client_id: c.id, status: 'Active' })), p = one('SELECT stage, staff_id FROM applicants WHERE id=?', a.id)!; assert.equal(p.stage, 'Hired'); assert.equal(p.staff_id, d.staff); assert.equal(count("SELECT COUNT(*) n FROM staff WHERE name='Dan Uche'"), 1)
 })
 test('the page is its own permission', async () => {

@@ -45,7 +45,7 @@ export function nextTry(tz: string, tries: number, from = DateTime.now()) {
   if (tries <= 1 && d.weekday <= 5 && d.hour >= 6 && later.hasSame(d, 'day') && later.hour >= 9 && later.hour < 17) return iso(later)
   return nextWeekday(tz, ['10:00', '14:00', '11:00', '15:00'][Math.max(0, tries - 1) % 4], from)
 }
-const soon = (tz: string) => { const d = DateTime.now().setZone(tz); return d.weekday <= 5 && d.hour >= 9 && d.hour < 16 ? iso(d.plus({ hours: 1 })) : nextWeekday(tz) }
+export const soon = (tz: string) => { const d = DateTime.now().setZone(tz); return d.weekday <= 5 && d.hour >= 9 && d.hour < 16 ? iso(d.plus({ hours: 1 })) : nextWeekday(tz) }
 
 // ---------- follow-ups ----------
 const active = (id?: string | null) => (id && one("SELECT 1 x FROM users WHERE id=? AND status='active'", id) ? id : null)
@@ -54,7 +54,7 @@ const forget = (id: string) => run('DELETE FROM reminders WHERE key LIKE ?', `fo
 export function syncNext(leadId?: string | null) { if (!leadId) return; const d = one("SELECT MIN(due_at) d FROM followups WHERE lead_id=? AND status='Open' AND deleted_at IS NULL", leadId)?.d; if (d) update('leads', leadId, { next_call_at: d }) }
 export function addFollow(a: Actor | null, f: { due_at: string; reason: string; owner_id: string | null; kind: string; lead_id?: string | null; timezone?: string | null; priority?: string; meeting_id?: string | null; proposal_id?: string | null; step?: number; notes?: string | null }) {
   const id = uuid(), t = now(); insert('followups', { id, status: 'Open', priority: 'High', tries: 0, created_at: t, updated_at: t, created_by: a?.userId ?? null, ...f }); syncNext(f.lead_id)
-  notify(f.owner_id, { title: f.kind === 'Rebook' ? 'Book this meeting again' : f.kind === 'Proposal' ? 'A proposal to follow up on' : 'A next step was planned', body: f.reason, link: `/r/followups/${id}`, kind: 'sales', except: a?.userId }); return id
+  notify(f.owner_id, { title: f.kind === 'Rebook' ? 'Book this meeting again' : f.kind === 'Proposal' ? 'A proposal to follow up on' : f.kind === 'Email reply' ? 'Somebody replied to our email. Call them' : f.kind === 'Hiring now' ? 'A business that is hiring, to call' : 'A next step was planned', body: f.reason, link: `/r/followups/${id}`, kind: 'sales', except: a?.userId }); return id
 }
 const cancelWhere = (sql: string, ...p: any[]) => { const L = all(`SELECT id, lead_id FROM followups WHERE status='Open' AND deleted_at IS NULL AND ${sql}`, ...p); for (const f of L) { update('followups', f.id, { status: 'Canceled', updated_at: now() }); forget(f.id) } return L.length }
 /** Nobody may call this number again, so every promise to call it goes away, on every sheet it is on. */

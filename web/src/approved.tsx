@@ -1,7 +1,7 @@
 // Approved VAs: the assistants who were interviewed and vetted and are waiting for a client. Cards with their picture and video,
 // filters for exactly who a client asks for, and one button that gives them to that client.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { BriefcaseBusiness, Camera, ChartColumn, Clock, Download, Film, GraduationCap, Mail, MapPin, MessageCircle, Phone, Play, SlidersHorizontal, UserCheck } from 'lucide-react'
+import { BriefcaseBusiness, Camera, ChartColumn, Clock, Download, FileText, Film, GraduationCap, Link2, Mail, MapPin, MessageCircle, Phone, Play, SlidersHorizontal, UserCheck } from 'lucide-react'
 import { AGE_GROUPS, byKey, ENGLISH, EXPERIENCE, GENDERS, NG_STATES, TIMEZONES, WEEK } from '../../shared/schema.ts'
 import { zoneName } from '../../shared/zones.ts'
 import { api, can, day, download, go, many, num, size, stale, toast, todayIso, useAct, useGet, useWide } from './lib.ts'
@@ -9,7 +9,7 @@ import { A, Alert, Avatar, Button, Card, Confirm, Dialog, Drop, Field, Figures, 
 import { Bars, Ring } from './charts.tsx'
 import { Bar, useUps } from './interviews.tsx'
 import { Records } from './records.tsx'
-import { freshVas, PICTURES, sendPhoto, sendVideo, VIDEOS } from './vaform.tsx'
+import { freshVas, PICTURES, sendCv, sendPhoto, sendVideo, VIDEOS } from './vaform.tsx'
 
 const HERE = '/r/approved_vas', yes = (k: string, v: string) => `${HERE}?f.${k}=${encodeURIComponent(v)}`
 const wa = (p: string) => `https://wa.me/${p.replace(/\D/g, '').replace(/^0(?=\d{10}$)/, '234')}`
@@ -87,9 +87,9 @@ export function Assign({ v, onClose, done }: { v: any; onClose: () => void; done
 
 // ---------- the top of their profile ----------
 /** What a client will ask for first, in the order it matters. */
-const NEEDED: [string, string][] = [['photo', 'a picture'], ['video', 'an intro video'], ['skills', 'their skills'], ['birthday', 'their birthday'], ['gender', 'their gender'], ['phone', 'a phone number'], ['whatsapp', 'a WhatsApp number'], ['email', 'an email'], ['address', 'their home address'], ['english', 'their English level'], ['experience', 'their experience'], ['emergency_name', 'an emergency contact']]
+const NEEDED: [string, string][] = [['photo', 'a picture'], ['video', 'an intro video'], ['cv', 'a CV'], ['skills', 'their skills'], ['birthday', 'their birthday'], ['gender', 'their gender'], ['phone', 'a phone number'], ['whatsapp', 'a WhatsApp number'], ['email', 'an email'], ['address', 'their home address'], ['english', 'their English level'], ['experience', 'their experience'], ['emergency_name', 'an emergency contact']]
 export function VaTop({ row: v, reload }: { row: any; reload: () => void }) {
-  const d = useGet<any>(`/api/approved-vas/${v.id}`), x = d.data, up = useUps((s) => s.list.find((u) => u.id === v.id)), pic = useRef<HTMLInputElement>(null), [busy, act] = useAct(), [give, setGive] = useState(false), [kill, setKill] = useState(''), edit = can('approved_vas', 3)
+  const d = useGet<any>(`/api/approved-vas/${v.id}`), x = d.data, up = useUps((s) => s.list.find((u) => u.id === v.id)), pic = useRef<HTMLInputElement>(null), [busy, act] = useAct(), [give, setGive] = useState(false), [kill, setKill] = useState(''), [read, setRead] = useState(false), edit = can('approved_vas', 3)
   useEffect(() => { if (!up) { void d.reload(); reload() } }, [!!up]); const blank = NEEDED.filter(([k]) => k === 'video' ? !v.video && !v.video_link : !v[k] || (Array.isArray(v[k]) && !v[k].length)).map((y) => y[1]), again = () => { reload(); void d.reload() }
   return <>
     <div className="va-top"><Avatar size="big" name={v.name} src={v.photo} /><div className="stack tight">
@@ -97,12 +97,16 @@ export function VaTop({ row: v, reload }: { row: any; reload: () => void }) {
       <div className="row wrap">{v.phone && <a className="btn small" href={`tel:${String(v.phone).replace(/[^\d+]/g, '')}`}><Phone size={16} />Call</a>}{(v.whatsapp || v.phone) && <a className="btn small" href={wa(String(v.whatsapp || v.phone))} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />WhatsApp</a>}{v.email && <a className="btn small" href={`mailto:${v.email}`}><Mail size={16} />Email</a>}</div>
       {edit && <div className="row wrap"><input ref={pic} type="file" accept={PICTURES} className="sr" aria-label="Their picture" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void act(async () => { await sendPhoto(v.id, f); again() }, 'Picture saved') }} /><Button size="small" icon={Camera} busy={busy} onClick={() => pic.current?.click()}>{v.photo ? 'Change picture' : 'Add picture'}</Button>{v.photo && <Button size="small" onClick={() => setKill('photo')}>Remove picture</Button>}</div>}
     </div></div>
+    {can('shortlists', 3) && live(v) && <Button icon={Link2} onClick={() => go(`/sales/shortlists?va=${v.id}`)}>Send their profile to a prospect</Button>}
     {x?.canAssign && <Button kind={v.client_id ? undefined : 'main'} icon={UserCheck} onClick={() => setGive(true)}>{v.client_id ? 'Assign to another client too' : 'Assign to a client'}</Button>}
     {edit && live(v) && blank.length > 0 && <Alert tone="warn">Still missing: {blank.join(', ')}.</Alert>}
     <Card title="Intro video" acts={x?.video && <span className="soft">{size(x.video.size)}</span>}>{up ? <Bar u={up} /> : x?.video ? <div className="stack tight"><Player id={x.video.id} name={v.name} /><div className="row wrap"><Button size="small" icon={Download} onClick={() => download(`/api/files/${x.video.id}?download=1`)}>Download to send</Button>{edit && <Button size="small" onClick={() => setKill('video')}>Remove video</Button>}</div>{edit && <Drop accept={VIDEOS} title="Replace the video" text="MP4 or MOV, up to 2 GB" onFiles={(f) => void sendVideo(v.id, f[0]!)} />}</div> : <div className="stack tight">{x?.resume && <Alert>{x.resume.name} stopped partway. Choose the same file again and it carries on from there.</Alert>}{edit ? <Drop accept={VIDEOS} title="Add their intro video" text="MP4 or MOV, up to 2 GB" onFiles={(f) => void sendVideo(v.id, f[0]!)} /> : !v.video_link && <p className="soft">No intro video yet.</p>}</div>}{v.video_link && <p className="mt"><a href={v.video_link} target="_blank" rel="noopener noreferrer">Open the video link</a></p>}</Card>
+    <Card title="CV" acts={x?.cv && <span className="soft">{size(x.cv.size)}</span>}>{x?.cv ? <div className="stack tight"><button type="button" className="cv-first" onClick={() => setRead(true)} aria-label="Read the CV"><img src={`/api/approved-vas/${v.id}/cv/1?v=${x.cv.id}`} alt="" /></button><div className="row wrap"><Button size="small" icon={FileText} onClick={() => setRead(true)}>Read it</Button><Button size="small" icon={Download} onClick={() => download(`/api/files/${x.cv.id}?download=1`)}>Download</Button>{edit && <Button size="small" onClick={() => setKill('cv')}>Remove CV</Button>}</div></div> : !edit && <p className="soft">No CV yet.</p>}
+      {edit && <div className={`stack tight ${x?.cv ? 'mt' : ''}`}>{!x?.cv && x?.papers.length > 0 && <Field label="Is it one of their files?">{(id) => <Pick id={id} any="Choose the file" value="" options={x.papers.map((p: any) => [p.id, p.name] as [string, string])} onChange={(file) => file && void act(async () => { await api('POST', `/api/approved-vas/${v.id}/cv/use`, { file }); freshVas(); again() }, 'CV saved')} />}</Field>}<Drop accept=".pdf,image/jpeg,image/png,image/webp" title={x?.cv ? 'Replace the CV' : 'Add their CV'} text="A PDF or a clear picture" busy={busy} onFiles={(f) => void act(async () => { await sendCv(v.id, f[0]!); again() }, 'CV saved')} /></div>}</Card>
+    {read && x?.cv && <Dialog full title={`${v.name}, CV`} onClose={() => setRead(false)} foot={<Button kind="main" onClick={() => setRead(false)}>Close</Button>}><div className="cv-pages">{Array.from({ length: x.cv.pages }, (_, i) => <img key={i} src={`/api/approved-vas/${v.id}/cv/${i + 1}?v=${x.cv.id}`} alt={`Page ${i + 1} of ${x.cv.pages}`} />)}</div></Dialog>}
     {x?.talks.length > 0 && <Card title="Interviews"><div className="list">{x.talks.map((t: any) => <A key={t.id} to={`/r/interviews/${t.id}`}><span className="grow">{day(t.held_at)}<small>{t.result}</small></span>{t.total !== null && <b>{num(t.total)} of 50</b>}</A>)}</div></Card>}
     {give && <Assign v={v} onClose={() => setGive(false)} done={again} />}
-    {kill && <Confirm title={kill === 'photo' ? 'Remove this picture?' : 'Remove this intro video?'} text={kill === 'photo' ? 'You can add another one at any time.' : 'Download it first if you do not have another copy.'} yes="Remove" onClose={() => setKill('')} onYes={async () => { await act(async () => { await api('DELETE', `/api/approved-vas/${v.id}/${kill}`); freshVas(); again() }, 'Removed') }} />}
+    {kill && <Confirm title={kill === 'photo' ? 'Remove this picture?' : kill === 'cv' ? 'Remove this CV?' : 'Remove this intro video?'} text={kill === 'photo' ? 'You can add another one at any time.' : 'Download it first if you do not have another copy.'} yes="Remove" onClose={() => setKill('')} onYes={async () => { await act(async () => { await api('DELETE', `/api/approved-vas/${v.id}/${kill}`); freshVas(); again() }, 'Removed') }} />}
   </>
 }
 

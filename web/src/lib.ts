@@ -10,8 +10,8 @@ import { savedMoment } from './personal-events.ts'
 export type User = { personalDates?: {birthday?:string;start_date?:string}; id: string; name: string; email: string; username: string | null; role: Role; status: string; phone: string | null; avatar: string | null; mfa: boolean; grants: Record<ModuleKey, number>; badge: string | null; brainOff: ModuleKey[]; staffId: string | null; staff: any; timezone: string | null; prefs: any; /** What is still missing from their staff record. */ todo?: string[] }
 export type Session = { joining?: { approve: boolean; invite: boolean }; executiveId?: string | null; workspace?: import('../../shared/workspaces.ts').ProfileInfo; user: User | null; site: { company: string; setup: boolean; needsCode: boolean; requests: boolean }; csrf: string; pushKey: string; unread: number; requests: number; chat: number }
 type Toast = { id: number; text: string; bad?: boolean; undo?: () => void }
-type App = { session: Session | null; failed: string; version: number; theme: 'light' | 'dark'; toasts: Toast[]; brain: boolean; search: boolean; menu: boolean; ctx: { resource?: string; id?: string; page?: string; title?: string } }
-export const useApp = create<App>(() => ({ session: null, failed: '', version: 0, theme: 'light', toasts: [], brain: false, search: false, menu: false, ctx: {} }))
+type App = { session: Session | null; failed: string; version: number; theme: 'light' | 'dark'; toasts: Toast[]; brain: boolean; search: boolean; menu: boolean; ctx: { resource?: string; id?: string; page?: string; title?: string }; /** A message box is open or about to open, so the dialer waits. */ hold: boolean }
+export const useApp = create<App>(() => ({ session: null, failed: '', version: 0, theme: 'light', toasts: [], brain: false, search: false, menu: false, ctx: {}, hold: false }))
 export const set = useApp.setState, get = useApp.getState
 export const useUser = () => useApp((s) => s.session!.user!)
 export const can = (m: ModuleKey, l = 2) => (get().session?.user?.grants[m] ?? 0) >= l
@@ -42,6 +42,8 @@ export async function api<T = any>(method: string, url: string, body?: unknown):
   const j: any = await r.json().catch(() => ({})); if (r.ok) {
     const p = get().session?.user?.prefs?.personal
     if (p && !isIcl() && method !== 'GET') {
+      // A saved call or meeting may have a message ready. A booked meeting always does, so the next call waits for its box.
+      if (method !== 'GET' && /^\/api\/(calls|dialer|r\/meetings|meetings)\b/.test(p)) { if ((body as any)?.outcome === 'Meeting booked') set({ hold: true }); dispatchEvent(new Event('outbox')) }
       try { savedMoment(p,method,url,body) } catch { /* Cosmetic feedback must never interrupt a save. */ }
     }
     return j

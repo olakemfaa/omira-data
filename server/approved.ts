@@ -10,14 +10,15 @@ import { locate, ngState } from './geo.ts'
 import type { Route } from './http.ts'
 import { notify } from './notify.ts'
 import { partFile, pieceRoutes, unfinished } from './pieces.ts'
+import { cvPages } from './shortlist.ts'
 import { today } from './time.ts'
 import { inIcl } from './workspace-db.ts'
 import { byKey, TIMEZONES, VA_KIND, WEEK } from '../shared/schema.ts'
 
 const R = byKey.approved_vas!, P = '/api/approved-vas/:id', LIVE = "status IN ('Active','Trial') AND deleted_at IS NULL"
-const PICTURE = /\.(png|jpe?g|webp)$/i, VIDEO = /\.(mp4|mov|webm|mkv|3gp)$/i
+const CV = /\.(pdf|png|jpe?g|webp)$/i, PICTURE = /\.(png|jpe?g|webp)$/i, VIDEO = /\.(mp4|mov|webm|mkv|3gp)$/i
 export const READY = 'Ready to assign', PLACED = 'With a client', GONE = 'No longer available'
-const MINE = ['name', 'has_photo', 'has_video', 'client_id', 'assigned_on', 'staff_id']
+const MINE = ['name', 'has_photo', 'has_video', 'has_cv', 'client_id', 'assigned_on', 'staff_id']
 
 /** The last ten digits, so 0803 123 4567 and +234 803 123 4567 are the same number. */
 const digits = (v: any) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : '' }
@@ -28,7 +29,7 @@ before.approved_vas = (_a, s, o) => {
   // The app keeps these itself. The name always follows the first and last name.
   for (const k of MINE) delete s[k]; const m = { ...o, ...s }
   for (const k of ['first_name', 'last_name']) if (typeof s[k] === 'string') { s[k] = s[k].replace(/\s+/g, ' ').trim(); m[k] = s[k]; if (!s[k]) throw new AppError(422, 'missing', `Fill in "${k === 'first_name' ? 'First name' : 'Last name'}".`) }
-  s.name = `${m.first_name} ${m.last_name}`; if (!o) Object.assign(s, { has_photo: 0, has_video: 0 })
+  s.name = `${m.first_name} ${m.last_name}`; if (!o) Object.assign(s, { has_photo: 0, has_video: 0, has_cv: 0 })
   for (const f of R.fields) if (f.t === 'multi' && f.opts && Array.isArray(s[f.k])) { const odd = s[f.k].find((x: string) => !f.opts!.includes(x) && !json<string[]>(o?.[f.k], []).includes(x)); if (odd) throw new AppError(422, 'option', `"${odd}" is not one of the choices for "${f.label}".`) }
   if (s.birthday) { const n = ageOf(s.birthday); if (n < 15 || n > 90) throw new AppError(422, 'birthday', n < 0 ? 'That birthday is in the future. Check the year.' : `That birthday makes them ${n}. Check the year.`) }
   if (s.interview_score !== null && s.interview_score !== undefined && (s.interview_score < 0 || s.interview_score > 50)) throw new AppError(422, 'number', 'The interview score is out of 50.')
@@ -44,7 +45,7 @@ before.approved_vas = (_a, s, o) => {
   }
 }
 /** Whatever they attached to their application comes along, so nobody has to upload it twice. */
-after.approved_vas = (a, r, o) => { if (o || !r.applicant_id || level(a, 'candidates') < 1) return; for (const f of all("SELECT name, type, size, sha FROM files WHERE resource='applicants' AND record_id=? AND deleted_at IS NULL", r.applicant_id)) insert('files', { id: uuid(), ...f, resource: 'approved_vas', record_id: r.id, created_by: a.userId, created_at: now() }) }
+after.approved_vas = (a, r, o) => { if (o || !r.applicant_id || level(a, 'candidates') < 1) return; for (const f of all("SELECT name, type, size, sha FROM files WHERE resource='applicants' AND record_id=? AND deleted_at IS NULL", r.applicant_id)) insert('files', { id: uuid(), ...f, resource: 'approved_vas', record_id: r.id, created_by: a.userId, created_at: now() }); const cv = all("SELECT id, name FROM files WHERE resource='approved_vas' AND record_id=? AND deleted_at IS NULL", r.id).find((f) => CV.test(f.name) && /(^|[^a-z])(cv|resume|r\u00e9sum\u00e9|curriculum)([^a-z]|$)/i.test(f.name)); if (cv) update('approved_vas', r.id, { cv_id: cv.id, has_cv: 1 }) }
 
 /** When an assignment starts or ends anywhere in the app, the person here follows it. */
 export function vaFollows(staffId: string | null | undefined) {
@@ -58,9 +59,9 @@ after.staff = (_a, r, o) => { if (!o || r.status === o.status || (r.status !== '
 const may = (a: Actor, id: string) => { const v = getRow(a, R, id, true); if (v.deleted_at) throw notFound('That approved VA'); return v }
 /** The old picture or video goes, unless another record uses the same file. */
 function drop(id: string | null) { for (const f of all('SELECT id, sha FROM files WHERE id=? AND deleted_at IS NULL', id ?? '-')) { update('files', f.id, { deleted_at: now() }); dropFile(f.sha) } }
-const setFile = (a: Actor, v: any, what: 'photo' | 'video', id: string | null) => tx(() => {
-  const col = what === 'photo' ? 'photo' : 'video_id', had = v[col]; update('approved_vas', v.id, { [col]: id, [`has_${what}`]: id ? 1 : 0, updated_at: now() }); if (had) drop(had)
-  keepHistory(a, 'approved_vas', v.id, `${!id ? 'removed' : had ? 'replaced' : 'added'} the ${what === 'photo' ? 'picture' : 'intro video'}`, {})
+const setFile = (a: Actor, v: any, what: 'photo' | 'video' | 'cv', id: string | null) => tx(() => {
+  const col = what === 'photo' ? 'photo' : `${what}_id`, had = v[col]; update('approved_vas', v.id, { [col]: id, [`has_${what}`]: id ? 1 : 0, updated_at: now() }); if (had && had !== id) drop(had)
+  keepHistory(a, 'approved_vas', v.id, `${!id ? 'removed' : had ? 'replaced' : 'added'} the ${what === 'photo' ? 'picture' : what === 'cv' ? 'CV' : 'intro video'}`, {})
 })
 /** Somebody who is already on the team under this record, their application, or the same phone or email. */
 function onTeam(v: any) {
@@ -70,16 +71,23 @@ function onTeam(v: any) {
 const COPIED = ['name', 'phone', 'whatsapp', 'telegram', 'email', 'gender', 'birthday', 'address', 'city', 'state', 'country', 'skills', 'english', 'internet', 'power', 'computer', 'emergency_name', 'emergency_phone', 'emergency_relation']
 
 export function approvedRoutes(route: Route) {
-  route('GET', P, {}, (a, q) => {
-    const v = getRow(a, R, q.params.id!), f = v.video_id ? one('SELECT id, name, type, size, sha, created_at FROM files WHERE id=? AND deleted_at IS NULL', v.video_id) : null, edit = level(a, R.module) >= 3
+  route('GET', P, {}, async (a, q) => {
+    const v = getRow(a, R, q.params.id!), f = v.video_id ? one('SELECT id, name, type, size, sha, created_at FROM files WHERE id=? AND deleted_at IS NULL', v.video_id) : null, edit = level(a, R.module) >= 3, cv = v.cv_id ? one('SELECT * FROM files WHERE id=? AND deleted_at IS NULL', v.cv_id) : null
+    const papers = edit ? all("SELECT id, name FROM files WHERE resource='approved_vas' AND record_id=? AND deleted_at IS NULL ORDER BY created_at DESC", v.id).filter((x) => CV.test(x.name) && ![v.photo, v.video_id, v.cv_id].includes(x.id)) : []
     const talks = v.applicant_id && level(a, 'interviews') >= 2 ? all('SELECT id, held_at, total, result FROM interviews WHERE applicant_id=? AND deleted_at IS NULL ORDER BY held_at DESC', v.applicant_id) : []
-    return { video: f && kept(f.sha) ? { id: f.id, name: f.name, type: f.type, size: f.size, at: f.created_at } : null, resume: edit ? unfinished(v.id, a.userId) : null, talks, canEdit: edit, canAssign: edit && level(a, 'assistants') >= 3 && v.status !== GONE && !v.deleted_at }
+    return { video: f && kept(f.sha) ? { id: f.id, name: f.name, type: f.type, size: f.size, at: f.created_at } : null, cv: cv && kept(cv.sha) ? { id: cv.id, name: cv.name, size: cv.size, at: cv.created_at, pages: await cvPages(cv) } : null, papers, resume: edit ? unfinished(v.id, a.userId) : null, talks, canEdit: edit, canAssign: edit && level(a, 'assistants') >= 3 && v.status !== GONE && !v.deleted_at }
   })
   route('POST', `${P}/photo`, { about: 'Added the picture of an approved VA', kind: 'people' }, async (a, q) => {
     const v = may(a, q.params.id!), f = (await q.files()).files[0]; if (!f || !PICTURE.test(f.name)) throw new AppError(415, 'photo', 'Choose a JPG, PNG or WebP picture.'); if (f.data.length > 12e6) throw new AppError(413, 'photo', 'Choose a picture under 12 MB.')
     const r = store(f, { resource: R.key, recordId: v.id, by: a.userId }); setFile(a, v, 'photo', r.id); q.note({ target: v.name, link: `/r/approved_vas/${v.id}` }); return { id: r.id }
   })
-  route('DELETE', `${P}/:what`, { about: 'Removed the picture or video of an approved VA', kind: 'people' }, (a, q) => { const w = q.params.what!; if (w !== 'photo' && w !== 'video') throw notFound(); const v = may(a, q.params.id!); setFile(a, v, w, null); q.note({ target: v.name }) })
+  route('POST', `${P}/cv`, { about: 'Added the CV of an approved VA', kind: 'people' }, async (a, q) => {
+    const v = may(a, q.params.id!), f = (await q.files()).files[0]; if (!f || !CV.test(f.name)) throw new AppError(415, 'cv', 'Choose a PDF or a picture. If the CV is a Word file, save it as a PDF first.'); if (f.data.length > 20e6) throw new AppError(413, 'cv', 'Choose a file under 20 MB.')
+    if (/\.pdf$/i.test(f.name) && f.data.subarray(0, 1024).indexOf('%PDF') < 0) throw new AppError(415, 'cv', 'That file is not a real PDF. Save it again as a PDF.')
+    const r = store(f, { resource: R.key, recordId: v.id, by: a.userId }); if (!(await cvPages(one('SELECT * FROM files WHERE id=?', r.id)))) { drop(r.id); throw new AppError(422, 'cv', 'That PDF could not be opened. It may be locked with a password.') } setFile(a, v, 'cv', r.id); q.note({ target: v.name, link: `/r/approved_vas/${v.id}` }); return { id: r.id }
+  })
+  route('POST', `${P}/cv/use`, { about: 'Chose the CV of an approved VA', kind: 'people', body: z.object({ file: z.string().max(80) }) }, async (a, q) => { const v = may(a, q.params.id!), f = one("SELECT * FROM files WHERE id=? AND resource='approved_vas' AND record_id=? AND deleted_at IS NULL", q.body.file, v.id); if (!f || !CV.test(f.name)) throw notFound('That file'); if (!(await cvPages(f))) throw new AppError(422, 'cv', 'That PDF could not be opened. It may be locked with a password.'); setFile(a, v, 'cv', f.id); q.note({ target: v.name }) })
+  route('DELETE', `${P}/:what`, { about: 'Removed the picture, video or CV of an approved VA', kind: 'people' }, (a, q) => { const w = q.params.what!; if (w !== 'photo' && w !== 'video' && w !== 'cv') throw notFound(); const v = may(a, q.params.id!); setFile(a, v, w, null); q.note({ target: v.name }) })
   pieceRoutes(route, {
     base: P, kinds: VIDEO, largest: 2 * 1024 ** 3, word: 'video', may, wrongKind: (n) => `"${n}" is not a video this app can keep. Use an MP4 or MOV file.`, tooBig: 'That video is larger than 2 GB. Send a shorter or smaller one.',
     finish: async (a, u) => { const v = may(a, u.record), f = await storeFrom(partFile(u.id), u.name, { resource: R.key, recordId: v.id, by: a.userId }); setFile(a, v, 'video', f.id); return { file: f.id, name: v.name } },

@@ -8,6 +8,7 @@ import { AppError, config, denied, log, notFound, same } from './config.ts'
 import { all, count, insert, json, now, one, run, saveSetting, setting, tx, update, uuid } from './db.ts'
 import { part, asActor, checkPassword, checkTotp, closeAll, closeSession, createUser, grantsFor, hashPassword, hasOwner, isAdmin, makeToken, mfaUri, newMfa, normalEmail, openSession, passwordProblem, readToken, sha, secondStep, turnOnMfa, useToken, type Actor } from './auth.ts'
 import { PART_KEYS } from '../shared/access.ts'
+import { NEWS } from '../shared/whatsnew.ts'
 import { level } from './auth.ts'
 import { clearLimit, COOKIE, cookieOpts, limit, type Q, type Route } from './http.ts'
 import { admins, notify, pushKey, subscribe, testPush } from './notify.ts'
@@ -238,6 +239,8 @@ export function accountRoutes(route: Route) {
     const show = (s: any) => ({ id: s.id, name: s.name, first: String(s.name).split(' ')[0], job_title: s.job_title, photo: s.photo ?? s.avatar ?? null, whatsapp: isAdmin(a) || s.id === a.staffId ? s.whatsapp || s.phone || null : null, user_id: s.user_id, me: !!a.staffId && a.staffId === s.id })
     void md; return { today: L.filter((s) => daysTo(s.birthday) === 0).map(show), soon: L.map((s) => ({ ...show(s), in: daysTo(s.birthday) })).filter((s) => s.in > 0 && s.in <= 7).sort((x, y) => x.in - y.in) }
   })
+  /** How many of the people who have a page saw the note about it. */
+  route('GET', '/api/whats-new', { needs: ['team', 2] }, () => { const U = all("SELECT * FROM users WHERE status='active'").map((u) => ({ g: grantsFor(u), had: json<any>(u.prefs, {}).seenNew ?? [], since: String(u.created_at).slice(0, 10) })); return Object.fromEntries(NEWS.map((n) => { const L = U.filter((u) => (u.g[n.needs[0]] ?? 0) >= n.needs[1] && u.since < n.on); return [n.id, { of: L.length, seen: L.filter((u) => u.had.includes(n.id)).length }] })) })
   route('GET', '/api/people', {}, () => ({ rows: all("SELECT u.id, u.name, u.role, u.avatar, COALESCE(s.badge, CASE WHEN u.role='hr' THEN 'HR' END) badge FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL WHERE u.status='active' ORDER BY u.name") }))
   route('PATCH', '/api/team/:id', { admin: true, about: 'Changed a person\'s access', kind: 'admin', body: z.object({ name: Name.optional(), role: RoleIn.optional(), status: z.enum(['active', 'off']).optional(), phone: z.string().max(40).nullish(), zoom_email: z.string().max(200).nullish(), grants: z.record(z.string(), z.number().int().min(0).max(4)).nullish(), brainOff: z.array(z.string()).optional(), staffId: z.string().nullish() }) }, (a, q) => {
     const u = who(q.params.id!), b = q.body; guard(a, u); if (u.role === 'owner' && (b.role || b.status === 'off' || b.grants)) throw denied('The main admin always has full access.'); if (b.role === 'admin' && a.role !== 'owner') throw denied('Only the main admin can make someone an admin.'); if (u.id === a.userId && (b.status === 'off' || b.role || b.grants)) throw denied('You cannot change your own access.')

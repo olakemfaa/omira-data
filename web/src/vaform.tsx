@@ -18,6 +18,7 @@ export async function smaller(f: File, most = 1200): Promise<File> {
     const out = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.88)); return out ? new File([out], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f
   } catch { return f }
 }
+export const sendCv = async (id: string, f: File) => { const b = new FormData(); b.append('file', f); await api('POST', `/api/approved-vas/${id}/cv`, b); freshVas() }
 export const sendPhoto = async (id: string, f: File) => { const b = new FormData(); b.append('file', await smaller(f)); await api('POST', `/api/approved-vas/${id}/photo`, b); freshVas() }
 
 /** What the application and the interview already say, so nobody types it twice. */

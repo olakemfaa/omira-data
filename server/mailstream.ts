@@ -124,10 +124,15 @@ handle('mailstream', async (j, say) => { const m = await sync(j, say); const o =
 export async function pullBounces() {
   const l = link(); if (!l || l.until <= now()) return 0; const was = setting<{ after?: string }>('mailstream_bounces', {}); let after = was.after ?? '', n = 0, got = 0, total = 0, pages = 0, paged = false
   for (;;) { const b = await get(`/api/suppressions?${new URLSearchParams({ q: '', reason: 'hard_bounce', after, limit: '1000' })}`, l), items: any[] = b?.items ?? []; total = Number(b?.total ?? items.length); got += items.length; pages++
-    tx(() => { for (const x of items) if (x.reason === 'hard_bounce' && x.email_key) n += Number(run("UPDATE leads SET email_status='Bounced', email_score=3 WHERE lower(email)=? AND deleted_at IS NULL AND COALESCE(email_status,'')<>'Bounced'", String(x.email_key).toLowerCase())) })
+    tx(() => { for (const x of items) if (x.reason === 'hard_bounce' && x.email_key) n += Number(run("UPDATE leads SET email_status='Bounced', email_score=3 WHERE lower(email)=? AND email IS NOT NULL AND deleted_at IS NULL AND COALESCE(email_status,'')<>'Bounced'", String(x.email_key).toLowerCase())) })
     if (!b?.next || !items.length || pages >= 200) break; paged = true; after = String(b.next) }
   saveSetting('mailstream_bounces', { after: paged ? after : '', at: now(), got, total, partial: !paged && total > got, marked: n }); return n
 }
+/** Puts addresses on Mailstream's do-not-contact list, when somebody asked this app to stop writing. */
+export async function neverMail(emails: string[]) { const l = link(); if (l && l.until > now()) await post('/api/suppressions', { emails }, l) }
+export const mailSite = () => site()
+export const mailLink = () => { const l = link(); return l && l.until > now() ? l : null }
+export const askMail = (path: string) => { const l = mailLink(); if (!l) throw signIn(); return get(path, l) }
 export function mailstreamRoutes(route: Route) {
   if (!config.test) { setInterval(() => { void pullBounces().catch(() => null) }, 3 * 3600_000).unref(); setInterval(() => { void pollOmira().catch(() => null) }, 60_000).unref() }
   route('GET', '/api/mailstream', { needs: ['sheets', 2] }, () => { const l = link(), j = going(); return { on: !!l && l.until > now(), before: !!l, email: l?.email ?? null, workspace: l?.workspace.name ?? null, site: new URL(site()).host, until: l?.until ?? null, going: j ? { message: j.message, waiting: j.state === 'waiting' && j.attempts > 0 } : null, runs: all('SELECT r.*, u.name person FROM mail_runs r LEFT JOIN users u ON u.id=r.by_id ORDER BY r.started_at DESC LIMIT 30'), sheets: all("SELECT s.id, s.name, COUNT(l.id) n, SUM(CASE WHEN l.id IS NOT NULL AND (COALESCE(l.email,'')='' OR COALESCE(l.email_status,'') IN ('Mailbox does not exist','Bounced')) THEN 1 ELSE 0 END) no_email, m.state, m.how, m.list_name, m.businesses, m.created, m.already, m.left_out, m.at FROM sheets s LEFT JOIN leads l ON l.sheet_id=s.id AND l.deleted_at IS NULL LEFT JOIN mail_sheets m ON m.sheet_id=s.id WHERE s.deleted_at IS NULL GROUP BY s.id ORDER BY s.name") } })

@@ -9,6 +9,7 @@ import { bothTime, bothWhen } from './zones.tsx'
 import { Bars, ChartCard, Columns } from './charts.tsx'
 import { Receipt, usePasted } from './receipt.tsx'
 import { callNow } from './phone.tsx'
+import { SendHost } from './outbox.tsx'
 import { AskHost, askNext, ConfirmMeeting, MeetingConfirm, MeetingNext, NextStepForm } from './nextstep.tsx'
 
 const soon = (iso: string) => { const m = Math.round((Date.parse(iso) - Date.now()) / 60_000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} hr ${m % 60 ? `${m % 60} min` : ''}`.trim() }
@@ -37,14 +38,14 @@ const Shut = ({ onClose }: { onClose?: () => void }) => onClose ? <button type="
 /** One or more callbacks. Pressing anywhere on it calls straight away; it goes away when the call has a result. */
 function CallRow({ c, n = 1, due, onClose }: { c: any; n?: number; due: boolean; onClose?: () => void }) {
   const [busy, act] = useAct(), who = c.business_name ?? 'a lead', late = (Date.now() - Date.parse(c.due_at)) / 60_000 >= 5, may = can('dialer', 3) && !!c.phone && !!c.lead_id
-  const title = !due ? `Callback at ${time(c.due_at)}: ${who}` : n > 1 ? `${num(n)} callbacks are ${late ? 'late' : 'due now'}. Call ${who} first` : `Callback ${late ? 'late' : 'due now'}: ${who}`
+  const said1 = c.kind === 'Email reply' && due && n === 1, title = said1 ? `${who} replied to our email. Call them now` : !due ? `Callback at ${time(c.due_at)}: ${who}` : n > 1 ? `${num(n)} callbacks are ${late ? 'late' : 'due now'}. Call ${who} first` : `Callback ${late ? 'late' : 'due now'}: ${who}`
   const said = String(c.reason ?? '').trim().replace(/[.\s]*$/, ''), text = [due ? `Due ${late ? bothWhen(c.due_at, c.tz) : bothTime(c.due_at, c.tz)}` : bothTime(c.due_at, c.tz), said, may ? '' : c.lead_id ? 'It has no number that can be called' : 'No business is linked to it'].filter(Boolean).join('. ') + '.'
   const inside = <><AlarmClock size={19} /><span className="grow"><b>{title}</b><small>{text}</small></span></>
   return <div className={`must-row ${due ? 'bad' : 'warn'} ${may ? 'press' : ''}`}>{may ? <button type="button" className="must-press" disabled={busy} aria-label={`Call ${who} now. ${title}`} onClick={() => act(() => callNow({ leadId: c.lead_id, title: c.business_name }))}>{inside}<span className="btn small main"><Phone size={15} />{busy ? 'Calling' : 'Call now'}</span></button> : <>{inside}<A className="btn small main" to={`/r/followups/${c.id}`}>Open</A></>}{n > 1 && <A className="link" to="/r/followups?f.owner_id=me&f.status=Open">See them</A>}<Shut onClose={onClose} /></div>
 }
 
 /** The bar on every page: late callbacks, meetings about to start, meetings waiting for a result, and (for leaders) the team's late callbacks. Each can be closed, and comes back only for something new. An appointment setter's own ones have no X: they stay until they are done. */
-export function AlertBar() { return <><AlertRows /><AskHost /></> }
+export function AlertBar() { return <><AlertRows /><SendHost /><AskHost /></> }
 function AlertRows() {
   const [all, setAll] = useState(false), [confirm, setConfirm] = useState<any>(null), [next, setNext] = useState<any>(null)
   const on = can('followups', 1) || can('meetings', 1), d = useGet<any>(on ? '/api/alerts' : null, 30), x = d.data, wide = useWide(760)
