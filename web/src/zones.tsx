@@ -30,7 +30,7 @@ export const zoneHint = (at: string | null | undefined, tz?: string | null) => `
 /** The time where a business is, right now, and the person's own time beside it. */
 export function NowThere({ tz, place, from, to }: { tz?: string | null; place?: string; from?: string; to?: string }) {
   const t = useNow(); if (!tz) return null; const m = callMoment(tz, t, from, to), same = sameClock(t, zone(), tz)
-  return <span className="now-there"><Clock3 size={17} aria-hidden /><span><b>{timeIn(t, tz)} {zoneName(tz)}</b> {place ? `now in ${place}` : 'for them now'}<small>{same ? 'The same time as you' : `${timeIn(t, zone())} ${zoneName(zone())} for you`}</small></span><Tag tone={m.ok ? 'good' : 'warn'}>{m.say}</Tag></span>
+  return <span className="now-there"><Clock3 size={17} aria-hidden /><span><b>{timeIn(t, tz)} {zoneName(tz)}</b> {place ? `now in ${place}` : 'for them now'}<small className={same ? 'same' : undefined}>{same ? 'The same time as you' : `${timeIn(t, zone())} ${zoneName(zone())} for you`}</small></span><Tag tone={m.ok ? 'good' : 'warn'}>{m.say}</Tag></span>
 }
 
 // ---------- your own time zone ----------

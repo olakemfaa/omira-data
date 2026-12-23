@@ -247,6 +247,7 @@ try {
   const keys = page.getByRole('group', { name: 'In-call keypad' })
   await keys.waitFor()
   if (process.env.PHONE_PREVIEWS) await page.screenshot({ path: join(process.env.PHONE_PREVIEWS, 'menu-tones.png') })
+  await checkVisible('Voicemail')
   for (const key of '123456789*0#') await keys.getByRole('button', { name: key, exact: true }).click()
   await page.keyboard.press('1')
   const tones = await campaign.evaluate(() => (window as any).messages.filter((m: any) => m.callAction === 'dtmf'))
