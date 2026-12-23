@@ -125,6 +125,8 @@ export const STAGES = ['New lead', 'Contacted', 'Decision maker reached', 'Inter
 export const OUTCOMES = ['Meeting booked', 'Interested', 'Callback requested', 'Email requested', 'Decision maker unavailable', 'Gatekeeper', 'Not interested', 'No answer', 'Voicemail', 'Busy', 'Wrong number', 'Do not call', 'Other'] as const
 export type Outcome = (typeof OUTCOMES)[number]
 export const NO_TALK: string[] = ['No answer', 'Voicemail', 'Busy']
+/** Results of a talk after which a short email about us makes sense. Never after a clear no. */
+export const MAIL_AFTER: string[] = ['Interested', 'Email requested', 'Callback requested', 'Gatekeeper', 'Decision maker unavailable']
 /** What comes after a meeting that was held. */
 export const NEXT_STEPS = ['Call them back', 'Send a proposal', 'Another meeting', 'They said yes', 'Not interested', 'Something else'] as const
 export const LOST_REASONS = ['Price', 'No need', 'Bad timing', 'Chose someone else', 'No reply', 'Wants someone local', 'Other'] as const

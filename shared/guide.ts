@@ -52,18 +52,21 @@ Most calls are not answered. That is normal and it is not about you. In our call
 - People answer more at some hours than others. [Winning lists](/sales/winning) shows which hours work best, if you can see that page.` },
   { id: 'screen', group: 'Using the app', title: 'The Dialer, step by step', text: 'What each button does.', body: `1. Open [Dialer](/sales/dialer), choose your campaign and press **Start calling**. Your work day starts by itself with the first call. There is no clock-in button.
 2. Look at the business for a few seconds: name, town, owner's name, their time, earlier notes. If it says we know them from another sheet, read what happened there first.
-3. Press **Call now**. With **Auto-dial next lead** on, the next call starts by itself after each result.
-4. They pick up: use the script on the right. Press **Objections** for the answers.
-5. When the call ends, choose what happened. Add a note in one or two lines.
-6. A promised callback or a meeting needs a day and a time. The app will not save without it.
+3. The first call starts by itself after 3 seconds, or press **Call now**. After every logged call the next one is dialed.
+4. They pick up: use the script on the right. Press **Objections** for the answers and **About them** for earlier calls and notes.
+5. While you talk, tick what you got: **Booking**, **Email**, **DM name** or **Call back time**. Each one opens the box it needs right there.
+6. Press **Log call, dial next**. It hangs up, saves everything and dials the next business. If you got nothing, choose how it went first, such as Not interested.
+7. Nobody answered? Press **No answer**, **Voicemail**, **Busy** or **Wrong number** once. It is saved and the next call starts.
+8. Wrong press? The line above the script shows the last call. Press **Change**.
 
 ## Buttons worth knowing
 - **Wait** stops the countdown so you can read first.
 - **Skip** passes this business for now.
 - **Stop auto-dial** is at the top at all times. Pressing Esc does the same.
+- **The gear** opens your calling settings: auto-dial, the time before the next call, and emails that go by themselves.
 - **Pause** stops the calls. Your place is kept.
 - **I did not place this call** removes a call that never went out.
-- **Let the AI set the result** files the result from the recording. Use it only when you are sure the recording is clear.` },
+- **Let the AI do it** files the result from the recording. Use it only when you are sure the recording is clear.` },
   { id: 'results', group: 'Using the app', title: 'The 13 call results and when to use each', text: 'The right result decides what happens next.', body: `| Result | Use it when | What the app does next |
 | Meeting booked | They agreed to a day and time | Adds the meeting and reminds everybody |
 | Interested | They want to know more, no time agreed | Keeps the business warm. Add a callback date |
