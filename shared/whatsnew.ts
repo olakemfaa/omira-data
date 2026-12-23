@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'map-that-answers', on: '2026-12-23', page: '/map', needs: ['map', 1], title: 'A map you can ask', text: 'Type a town, a ZIP code or "print shops in Texas not called yet". The numbers beside the map follow what you see. Draw a circle and press Call these to make a campaign of exactly that area.' },
   { id: 'one-screen-dialer', on: '2026-12-23', page: '/sales/dialer', needs: ['dialer', 3], title: 'Calling without scrolling', text: 'Tick Booking, Email, DM name or Call back time while they talk, then press Log call and the next one is dialed. Nobody answered? One press. The gear at the top lets emails go by themselves.' },
   { id: 'one-setter-hub', on: '2026-12-23', page: '/sales/hub', needs: ['scoreboard', 1], title: 'The setter pages are one page now', text: 'Today is at the top: who is calling, callbacks and the daily goal. The rankings, awards and every chart are right below it.' },
   { id: 'call-anytime', on: '2026-12-23', page: '/sales/dialer', needs: ['dialer', 3], title: 'Call at any time', text: 'Campaigns have no calling hours anymore. Businesses that are at work right now come up first, then all the others.' },

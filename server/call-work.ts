@@ -27,6 +27,19 @@ export const blocked = `EXISTS (SELECT 1 FROM leads z WHERE COALESCE(l.phone_nor
 /** Every data sheet a campaign calls. The first one is the main one. */
 export const sheetsOf = (c:any):string[] => [...new Set([c?.sheet_id,...json<string[]>(c?.sheets,[])].filter(Boolean) as string[])]
 export const marks = (l:unknown[]) => l.map(()=>'?').join(',')
+export type Area = { lat?: number; lon?: number; miles?: number; box?: [number, number, number, number]; states?: string[]; industries?: string[]; has?: string[] }
+/** Miles for one degree north, and for one degree east on the equator. */
+export const LAT = 69.05, LON = 69.17
+// ---------- a campaign for one area ----------
+/** The part of a query that keeps a campaign inside the area it was made for. Nothing when it has none. */
+export function areaSql(c: any, al = 'l'): string {
+  const A = json<Area | null>(c?.area, null); if (!A || typeof A !== 'object') return ''
+  const w: string[] = [], f = (v: any) => { const x = Number(v); return Number.isFinite(x) ? `(${x})` : '(0)' }, t = (l: string[]) => l.map((x) => `'${String(x).replaceAll("'", "''")}'`).join(',')
+  if (A.miles && A.lat !== undefined && A.lon !== undefined) { const k = Math.cos((A.lat * Math.PI) / 180) * LON; w.push(`((${al}.lat-${f(A.lat)})*${LAT})*((${al}.lat-${f(A.lat)})*${LAT})+((${al}.lon-${f(A.lon)})*${f(k)})*((${al}.lon-${f(A.lon)})*${f(k)})<=${f(A.miles * A.miles)}`) }
+  if (A.box) w.push(`${al}.lon BETWEEN ${f(A.box[0])} AND ${f(A.box[2])} AND ${al}.lat BETWEEN ${f(A.box[1])} AND ${f(A.box[3])}`)
+  if (A.states?.length) w.push(`UPPER(TRIM(${al}.state)) IN (${t(A.states)})`); if (A.industries?.length) w.push(`(${al}.industry COLLATE NOCASE) IN (${t(A.industries)})`); if (A.has?.includes('email')) w.push(`COALESCE(${al}.email,'')<>''`); if (A.has?.includes('dm')) w.push(`COALESCE(${al}.dm_name,'')<>''`)
+  return w.length ? ` AND ${w.map((x) => `(${x})`).join(' AND ')}` : ''
+}
 /** What another sheet already taught us about this number: a client or a deal, a clear no, a wrong number, all tries used, or somebody who was just called. */
 export const known = (max:number) => `EXISTS (SELECT 1 FROM leads z WHERE z.phone_norm=l.phone_norm AND +z.id<>l.id AND z.deleted_at IS NULL AND (z.stage IN ('Won','Lost','Meeting booked','Proposal sent','Negotiation')
   OR ((COALESCE(z.last_called_at,''),z.id)>(COALESCE(l.last_called_at,''),l.id) AND (z.flag='Wrong number' OR z.last_outcome='Not interested' OR COALESCE(z.attempts,0)>=${Math.max(1,Math.round(Number(max)||4))} OR (COALESCE(z.attempts,0)>0 AND z.last_called_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days'))))))`
@@ -74,7 +87,7 @@ export function callWork(route:Route) {
       WHEN ${known(c.max_attempts||4)} THEN 'Known from another sheet'
       WHEN NOT COALESCE((${eligible}),0) OR (? AND COALESCE(l.dm_name,'')='')
         OR NOT ((COALESCE(l.attempts,0)=0 AND l.next_call_at IS NULL) OR COALESCE(l.next_call_at,'z')<=?) THEN 'Resting or excluded'
-      ELSE 'Callable' END AS bucket FROM leads l WHERE l.deleted_at IS NULL AND l.sheet_id IN (${marks(S)})`
+      ELSE 'Callable' END AS bucket FROM leads l WHERE l.deleted_at IS NULL AND l.sheet_id IN (${marks(S)})${areaSql(c)}`
     const params=[c.max_attempts||4,c.dm_only?1:0,clock.toUTC().toISO(),...S]
     const page=Math.max(0,Number.parseInt(q.query.page||'0')||0)
     return {counts:Object.fromEntries(all('SELECT bucket,COUNT(*) n FROM ('+sql+') GROUP BY bucket',...params).map(r=>[r.bucket,r.n])),
