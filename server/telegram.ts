@@ -3,9 +3,71 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { AppError, config, log, seal, unseal } from './config.ts'
-import { setting, saveSetting } from './db.ts'
+import { all, count, one, saveSetting, setting } from './db.ts'
+import { DateTime, local, today, zone } from './time.ts'
 import type { Route } from './http.ts'
 import { listBackups } from './backup.ts'
+
+const num = (n: unknown) => Number(n || 0).toLocaleString('en-US')
+/** The start and end of today, and today's date, in the business time zone — so "today" means the working day, not UTC. */
+const dayBounds = () => { const s = DateTime.now().setZone(zone()).startOf('day'); return { start: s.toUTC().toISO()!, end: s.plus({ days: 1 }).toUTC().toISO()!, date: s.toISODate()! } }
+const callStats = (start: string) => one<any>("SELECT COUNT(*) dials, COALESCE(SUM(human=1),0) answered, COALESCE(SUM(dm_reached=1),0) dms, COALESCE(SUM(got_booking=1),0) booked FROM calls WHERE deleted_at IS NULL AND started_at>=?", start) ?? { dials: 0, answered: 0, dms: 0, booked: 0 }
+
+/** The short update sent through the day: what has happened so far today, and what needs attention now. */
+export function pulseText(): string {
+  const { start } = dayBounds(), c = callStats(start)
+  const booked = count("SELECT COUNT(*) n FROM meetings WHERE deleted_at IS NULL AND created_at>=? AND COALESCE(status,'')<>'Cancelled'", start)
+  const dueNow = count("SELECT COUNT(*) n FROM followups WHERE deleted_at IS NULL AND status='Open' AND due_at<=?", new Date().toISOString())
+  const newLeads = count("SELECT COUNT(*) n FROM leads WHERE deleted_at IS NULL AND created_at>=?", start)
+  return [
+    `<b>OMIRA DATA — update, ${local().toFormat('h:mm a')}</b>`,
+    `📞 Calls today: ${num(c.dials)} (${num(c.answered)} answered, ${num(c.dms)} decision-makers)`,
+    `📅 Meetings booked today: ${num(booked)}`,
+    `⏰ Callbacks due now: ${num(dueNow)}`,
+    `🆕 New businesses added today: ${num(newLeads)}`,
+  ].join('\n')
+}
+
+/** The fuller summary sent once at the end of the working day. */
+export function reportText(): string {
+  const { start, end, date } = dayBounds(), c = callStats(start)
+  const bookedToday = count("SELECT COUNT(*) n FROM meetings WHERE deleted_at IS NULL AND created_at>=? AND COALESCE(status,'')<>'Cancelled'", start)
+  const schedToday = count("SELECT COUNT(*) n FROM meetings WHERE deleted_at IS NULL AND starts_at>=? AND starts_at<?", start, end)
+  const heldToday = count("SELECT COUNT(*) n FROM meetings WHERE deleted_at IS NULL AND status='Held' AND starts_at>=? AND starts_at<?", start, end)
+  const newLeads = count("SELECT COUNT(*) n FROM leads WHERE deleted_at IS NULL AND created_at>=?", start)
+  const props = count("SELECT COUNT(*) n FROM proposals WHERE deleted_at IS NULL AND sent_on=?", date)
+  const paid = Number(one<any>("SELECT COALESCE(SUM(COALESCE(actual,expected,0)),0) s FROM client_payments WHERE deleted_at IS NULL AND paid_on=?", date)?.s ?? 0)
+  const newClients = count("SELECT COUNT(*) n FROM clients WHERE deleted_at IS NULL AND created_at>=?", start)
+  const openCb = count("SELECT COUNT(*) n FROM followups WHERE deleted_at IS NULL AND status='Open'")
+  const top = one<any>("SELECT u.name, COUNT(*) n FROM calls c JOIN users u ON u.id=c.user_id WHERE c.deleted_at IS NULL AND c.started_at>=? GROUP BY c.user_id ORDER BY n DESC LIMIT 1", start)
+  const noReport = all("SELECT u.name FROM users u WHERE u.status='active' AND u.role='setter' AND NOT EXISTS (SELECT 1 FROM daily_reports r WHERE r.user_id=u.id AND r.report_date=? AND r.deleted_at IS NULL) ORDER BY u.name", date).map((x) => x.name as string)
+  const lines = [
+    '<b>📊 OMIRA DATA — end-of-day report</b>',
+    `<i>${DateTime.fromISO(date).toFormat('cccc, MMMM d')}</i>`,
+    '',
+    `📞 Calls: ${num(c.dials)} — ${num(c.answered)} answered, ${num(c.dms)} decision-makers, ${num(c.booked)} booked on the call`,
+    `📅 Meetings: ${num(bookedToday)} booked today; ${num(heldToday)} of ${num(schedToday)} scheduled for today were held`,
+    `📝 Proposals sent: ${num(props)}`,
+    `🆕 New businesses added: ${num(newLeads)}`,
+    `⏰ Callbacks still open: ${num(openCb)}`,
+  ]
+  if (paid > 0) lines.push(`💰 Payments received: $${num(paid)}`)
+  if (newClients > 0) lines.push(`🤝 New clients: ${num(newClients)}`)
+  if (top?.n) lines.push(`🏆 Most calls: ${top.name} (${num(top.n)})`)
+  lines.push(noReport.length ? `⚠️ No report yet from: ${noReport.slice(0, 12).join(', ')}${noReport.length > 12 ? ` and ${noReport.length - 12} more` : ''}` : '✅ Every setter sent a report')
+  return lines.join('\n')
+}
+
+/** Checked a few times an hour: sends the ~2-hourly update during the day, and one end-of-day report. Both only once connected. */
+export function telegramBeat() {
+  if (config.test || !cfg()?.chat) return
+  const hour = local().hour, date = today(), nowMs = Date.now()
+  if (hour >= config.telegramQuietFrom && hour < config.telegramQuietTo) {
+    const last = setting<string>('tg_update_at', ''), ago = last ? nowMs - Date.parse(last) : Infinity
+    if (ago >= config.telegramUpdateHours * 3600_000 - 60_000) { tgSend(pulseText()); saveSetting('tg_update_at', new Date().toISOString()) }
+  }
+  if (hour >= config.telegramReportHour && setting<string>('tg_report_on', '') !== date) { tgSend(reportText()); saveSetting('tg_report_on', date) }
+}
 
 type TG = { token: string; chat: string; secret: string }
 const API = () => config.telegramApi
@@ -79,8 +141,10 @@ export function telegramRoutes(route: Route) {
     if (chat !== String(k.chat)) { reply('This bot only answers in the chat it is set up for.'); return { ok: true } }
     const cmd = text.split(/\s+/)[0]!.replace(/@.*/, '').toLowerCase()
     if (cmd === '/status') reply(await statusText())
+    else if (cmd === '/update' || cmd === '/pulse') reply(pulseText())
+    else if (cmd === '/report') reply(reportText())
     else if (cmd === '/backup') { const last = listBackups()[0]; reply(last ? `Last backup: ${Math.round((Date.now() - Date.parse(last.at)) / 36e5)}h ago, ${(last.size / 1e6).toFixed(1)} MB. Backups run automatically every night.` : 'No backups yet — one runs automatically tonight.') }
-    else if (cmd === '/help' || cmd === '/start') reply('Commands:\n/status — how the app is doing right now\n/backup — latest backup\n/help — this message\n\nAlerts about problems arrive here automatically.')
+    else if (cmd === '/help' || cmd === '/start') reply(`Commands:\n/update — what has happened so far today\n/report — the end-of-day report\n/status — how the app is doing right now\n/backup — latest backup\n/help — this message\n\nUpdates arrive here on their own: a short one about every ${config.telegramUpdateHours} hours through the day, and a full report at the end of the day. Alerts about problems arrive here too.`)
     else reply('Unknown command. Try /help.')
     return { ok: true }
   })
