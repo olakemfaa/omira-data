@@ -64,6 +64,25 @@ test('the dialer only gives businesses whose own clock says it is calling time',
     assert.deepEqual(west.length, 2); const list = x.campaigns ?? ok(await req(boss, 'GET', '/api/dialer')).campaigns; assert.deepEqual([...list.find((y: any) => y.id === c).zones].sort(), [E, P].sort())
   } finally { mock.timers.reset() }
 })
+test('before calling hours the dialer says why nobody can be called and when that changes', async () => {
+  // Wednesday 7:46 in New York and 4:46 in Los Angeles: what Ola saw as "0 callable" on December 23, 2026.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-13T12:46:00Z') })
+  try {
+    const boss = person('Early Bird', 'owner'), s = sheet('Early (CA)', 'CA'), c = uuid(); run('UPDATE users SET timezone=? WHERE id=?', E, boss.id); for (let i = 0; i < 3; i++) lead(s, { state: 'CA' })
+    insert('campaigns', { id: c, name: 'Early', sheet_id: s, status: 'Running', from_hour: '09:00', to_hour: '17:00', max_attempts: 4, setters: '[]', created_at: now(), updated_at: now() }); const mine = async () => { const d = ok(await req(boss, 'GET', '/api/dialer')); return { due: d.due, ...d.campaigns.find((x: any) => x.id === c) } }
+    const a = await mine(); assert.equal(a.open, false); assert.equal(a.due, 0); assert.equal(a.opens.at, '2027-01-13T17:00:00.000Z'); assert.match(a.opens.say, /Calling opens today at 12:00 PM Eastern, your time \(9:00 AM Pacific for them\)/); assert.equal(ok(await req(boss, 'GET', `/api/dialer/readiness/${c}`)).counts['Outside hours'], 3)
+    mock.timers.setTime(Date.parse('2027-01-13T17:00:02Z')); const b = await mine(); assert.equal(b.open, true); assert.equal(b.opens, null); assert.equal(ok(await req(boss, 'GET', `/api/dialer/readiness/${c}`)).counts.Callable, 3); assert.ok(ok(await req(boss, 'POST', '/api/dialer/start', { campaignId: c })).lead, 'the first business comes up')
+    mock.timers.setTime(Date.parse('2027-01-16T17:00:00Z')); assert.equal((await mine()).opens.at, '2027-01-18T17:00:00.000Z', 'a Saturday waits for Monday')
+  } finally { mock.timers.reset() }
+})
+test('a new business marked "later" comes back when its time is up', async () => {
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-13T18:00:00Z') })
+  try {
+    const boss = person('Later Lou', 'owner'), s = sheet('Later (CA)', 'CA'), l = lead(s, { state: 'CA', attempts: 0, next_call_at: '2027-01-14T18:00:00.000Z' }), c = uuid(); insert('campaigns', { id: c, name: 'Later', sheet_id: s, status: 'Running', from_hour: '09:00', to_hour: '17:00', max_attempts: 4, setters: '[]', created_at: now(), updated_at: now() })
+    const count = async () => ok(await req(boss, 'GET', `/api/dialer/readiness/${c}`)).counts; assert.equal((await count())['Resting or excluded'], 1); assert.equal(ok(await req(boss, 'POST', '/api/dialer/start', { campaignId: c })).lead, null, 'it rests first')
+    mock.timers.setTime(Date.parse('2027-01-14T18:00:01Z')); assert.equal((await count()).Callable, 1); const x = ok(await req(boss, 'POST', '/api/dialer/next', {})); assert.equal(x.lead?.id, l); assert.equal(x.why === undefined || typeof x.why === 'string', true)
+  } finally { mock.timers.reset() }
+})
 test('a number shared by several branches does not make them one business', () => {
   const k = new Known<string>(); k.add({ business_name: 'Sunny Day North', phone_norm: '2155550101', town: 'Erie', phone_others: '(215) 555-0100 (Their website (shared by several listings))' }, 'north')
   assert.equal(k.find({ business_name: 'Sunny Day South', phone: '2155550100', town: 'Chester' }), undefined)

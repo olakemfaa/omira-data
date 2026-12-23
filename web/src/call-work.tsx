@@ -1,14 +1,23 @@
-import { useState } from 'react'
-import { api, clock, stale, useAct, useGet, useUser, when, zone } from './lib.ts'
-import { Button, Card, Load, Pick, Text } from './ui.tsx'
-import { bothWhen } from './zones.tsx'
-import { zoneName } from '../../shared/zones.ts'
+import { useEffect, useState } from 'react'
+import { api, can, clock, go, num, stale, useAct, useGet, useUser, when, zone } from './lib.ts'
+import { Alert, Button, Card, Load, Pick, Text } from './ui.tsx'
+import { bothWhen, useNow } from './zones.tsx'
+import { timeIn, zoneName } from '../../shared/zones.ts'
 
+const hour = (v:string) => { const [h,m]=v.split(':').map(Number) as [number,number]; return `${h%12||12}:${String(m).padStart(2,'0')} ${h%24<12?'AM':'PM'}` }
+/** Why nobody in a campaign can be called right now, and when that changes. The page loads again by itself at that moment. */
+export function HoursNote({c,reload}:{c:any;reload:()=>void}){
+  const t=useNow(), at=c?.opens?.at
+  useEffect(()=>{ if(!at) return; const wait=Date.parse(at)-Date.now()+1500, x=setTimeout(reload,Math.min(Math.max(wait,1500),2_000_000_000)); return ()=>clearTimeout(x) },[at])
+  if(!c?.opens) return null
+  return <Alert tone="warn" acts={can('campaigns',3)?<Button size="small" onClick={()=>go(`/r/campaigns/${c.id}`)}>Change the hours</Button>:undefined}><b>Nobody can be called yet.</b> It is {c.zones.slice(0,3).map((z:string)=>`${timeIn(t,z)} ${zoneName(z)}`).join(', ')} for them, and this campaign calls Monday to Friday, {hour(c.from_hour||'09:00')} to {hour(c.to_hour||'17:00')} their time. {c.opens.say}</Alert>
+}
 export function Readiness({id}:{id:string}){
   const [bucket,pick]=useState(''), [page,setPage]=useState(0)
   const d=useGet('/api/dialer/readiness/'+id+'?bucket='+encodeURIComponent(bucket)+'&page='+page)
   return <Load of={d}>{x=><div className="stack">
     <div className="row between"><b>Campaign readiness</b><Button size="small" onClick={d.reload}>Refresh counts</Button></div>
+    {!x.counts.Callable && x.counts['Outside hours']>0 && <p><b>{num(x.counts['Outside hours'])} {x.counts['Outside hours']===1?'number is':'numbers are'} ready.</b> They move to Callable when calling hours open.</p>}
     <small className="soft">Sheet only. Promised callbacks are assigned separately and come first.</small>
     <div className="chips">{['Callable','Repeats','Missing number','Do not call','Outside hours','Assigned','Known from another sheet','Resting or excluded'].map(k=>
       <button className="chip" key={k} aria-pressed={k===bucket} onClick={()=>{pick(k===bucket?'':k);setPage(0)}}>{k} · {x.counts[k]||0}</button>)}</div>

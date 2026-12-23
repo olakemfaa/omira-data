@@ -21,10 +21,13 @@ export function openIn(c:any, tz:string, time=DateTime.now()) {
   return local.weekday <= 5 && hour >= (c.from_hour || '09:00') && hour < (c.to_hour || '17:00')
 }
 export const openNow = (c:any, lead:any, time=DateTime.now()) => openIn(c, rowZone(lead), time)
-/** The next moment a campaign may call any of these time zones, for the message the caller sees. */
+/** The next moment a campaign may call any of these time zones. */
+export function nextOpen(c:any, zones:string[]) {
+  const [h,m]=String(c.from_hour||'09:00').split(':').map(Number); return zones.map(tz=>{ let d=DateTime.now().setZone(tz).set({hour:h,minute:m,second:0,millisecond:0}); while(d.weekday>5 || d.toMillis()<=Date.now()) d=d.plus({days:1}); return {tz,at:d} }).sort((a,b)=>a.at.toMillis()-b.at.toMillis())[0]
+}
+/** The same in words, for the message the caller sees. */
 export function opensNext(c:any, zones:string[], mine:string) {
-  const [h,m]=String(c.from_hour||'09:00').split(':').map(Number), next=zones.map(tz=>{ let d=DateTime.now().setZone(tz).set({hour:h,minute:m,second:0,millisecond:0}); while(d.weekday>5 || d.toMillis()<=Date.now()) d=d.plus({days:1}); return {tz,at:d} }).sort((a,b)=>a.at.toMillis()-b.at.toMillis())[0]
-  if(!next) return ''
+  const next=nextOpen(c,zones); if(!next) return ''
   const iso=next.at.toUTC().toISO()!, day=next.at.setZone(mine), today=DateTime.now().setZone(mine), word=day.hasSame(today,'day')?'today':day.hasSame(today.plus({days:1}),'day')?'tomorrow':`on ${day.toFormat('cccc')}`
   return `Calling opens ${word} at ${timeIn(iso,mine)} ${zoneName(mine)}, your time${next.tz===mine?'':` (${timeIn(iso,next.tz)} ${zoneName(next.tz)} for them)`}.`
 }
@@ -84,7 +87,7 @@ export function callWork(route:Route) {
       WHEN ${duplicate} THEN 'Repeats'
       WHEN ${known(c.max_attempts||4)} THEN 'Known from another sheet'
       WHEN NOT COALESCE((${eligible}),0) OR (? AND COALESCE(l.dm_name,'')='')
-        OR NOT ((COALESCE(l.attempts,0)=0 AND l.next_call_at IS NULL) OR (l.attempts>0 AND COALESCE(l.next_call_at,'z')<=?)) THEN 'Resting or excluded'
+        OR NOT ((COALESCE(l.attempts,0)=0 AND l.next_call_at IS NULL) OR COALESCE(l.next_call_at,'z')<=?) THEN 'Resting or excluded'
       WHEN NOT ${z?.sql??'0'} THEN 'Outside hours'
       ELSE 'Callable' END AS bucket FROM leads l WHERE l.deleted_at IS NULL AND l.sheet_id IN (${marks(S)})`
     const params=[c.max_attempts||4,c.dm_only?1:0,clock.toUTC().toISO(),...(z?.p??[]),...S]
