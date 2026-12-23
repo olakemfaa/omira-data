@@ -85,7 +85,7 @@ export async function post(a: Account, m: { to: string; subject: string; text: s
 }
 
 // ---------- the routes ----------
-const may = (a: Actor) => level(a, 'calls') >= 1 || level(a, 'meetings') >= 1 || level(a, 'dialer') >= 3 || level(a, 'outbox') >= 1 || level(a, 'shortlists') >= 3
+export const maySend = (a: Actor) => level(a, 'calls') >= 1 || level(a, 'meetings') >= 1 || level(a, 'dialer') >= 3 || level(a, 'outbox') >= 1 || level(a, 'shortlists') >= 3
 const first = (n: string) => n.trim().split(/\s+/)[0] || n
 /** Emails that would have gone by themselves wait for a person again when the mailbox behind them is gone. */
 const holdBack = () => { for (const { user_id } of all("SELECT DISTINCT user_id FROM outbox WHERE state='waiting' AND workspace=?", biz())) if (!canEmail(user_id)) run("UPDATE outbox SET state='draft', auto=0, send_at=NULL WHERE state='waiting' AND user_id=? AND workspace=?", user_id, biz()) }
@@ -94,8 +94,8 @@ export const forgetMailbox = (userId: string) => { run('DELETE FROM mail_account
 
 export function mailboxRoutes(route: Route, texts: () => Promise<boolean>) {
   const Host = z.string().trim().toLowerCase().regex(/^[a-z0-9.-]{3,200}$/, 'Write the outgoing mail server, such as mail.privateemail.com.').optional(), Port = z.number().int().refine((p) => [465, 587, 2525].includes(p) || config.test, 'Use port 465 or 587.').optional()
-  const Box = z.object({ email: z.string().trim().pipe(z.email('Write your complete email address.').max(254)), password: z.string().max(300).optional(), name: z.string().trim().min(2, 'Write the name people see.').max(80), host: Host, port: Port }), need = (a: Actor) => { if (!may(a)) throw new AppError(403, 'not_allowed', 'You do not send emails from the app, so there is nothing to connect.') }
-  const view = (a: Actor) => { const m = mineOf(a.userId), t = teamAccount(), address = !!mailAddress(); return { may: may(a), mine: m ? { from: m.from, name: m.name, at: m.at, error: m.error ?? null, host: m.host, port: m.port } : null, team: t ? { from: t.from, name: t.name } : null, ready: !!(m ?? t), missed: !!(m ?? t) && address, from: (m ?? t)?.from ?? null, address, usual: `${first(a.name)}, ${company()}`, company: company(), admin: level(a, 'connections') >= 4 } }
+  const Box = z.object({ email: z.string().trim().pipe(z.email('Write your complete email address.').max(254)), password: z.string().max(300).optional(), name: z.string().trim().min(2, 'Write the name people see.').max(80), host: Host, port: Port }), need = (a: Actor) => { if (!maySend(a)) throw new AppError(403, 'not_allowed', 'You do not send emails from the app, so there is nothing to connect.') }
+  const view = (a: Actor) => { const m = mineOf(a.userId), t = teamAccount(), address = !!mailAddress(); return { may: maySend(a), mine: m ? { from: m.from, name: m.name, at: m.at, error: m.error ?? null, host: m.host, port: m.port } : null, team: t ? { from: t.from, name: t.name } : null, ready: !!(m ?? t), missed: !!(m ?? t) && address, from: (m ?? t)?.from ?? null, address, usual: `${first(a.name)}, ${company()}`, company: company(), admin: level(a, 'connections') >= 4 } }
   route('GET', '/api/my-email', {}, (a) => view(a))
   route('POST', '/api/my-email/find', { quiet: true, limit: 60, body: z.object({ email: z.string().trim().max(254) }) }, async (a, q) => { need(a); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(q.body.email)) return null; return findWay(q.body.email) })
   route('PUT', '/api/my-email', { limit: 10, about: 'Connected their own email', kind: 'sales', body: Box }, async (a, q) => {

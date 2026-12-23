@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react'
 import { BriefcaseBusiness, Download, ExternalLink, ListPlus, Search, Settings2, ThumbsDown, Undo2 } from 'lucide-react'
 import { ago, api, day, download, many, num, stale, toast, useAct, useApp, useGet, useParams, usePage } from './lib.ts'
-import { A, Button, Card, Dialog, Empty, Figures, Head, Load, Pages, Period, Pick, SearchBox, Seg, Switch, Tabs, Tag } from './ui.tsx'
+import { A, Button, Card, Dialog, Empty, Figures, Head, Load, Pages, Period, Pick, SearchBox, Seg, Switch, Tag } from './ui.tsx'
 import { Many, Positions, jobsSaid, type Jobs } from './many.tsx'
 import { US_STATES } from '../../shared/schema.ts'
 import { NowThere } from './zones.tsx'
@@ -46,11 +46,11 @@ function ChooseBox({ x, onClose, onSaved }: { x: any; onClose: () => void; onSav
     <Switch label="Search is on" value={on} onChange={setOn} /></div></Dialog>
 }
 
-const PARTS: [string, string][] = [['/sales/hiring', 'From the internet'], ['/sales/hiring?on=sheets', 'On your data sheets']]
+import { HiringTabs } from './hiringtabs.tsx'
 /** The internet search first, because that is where most businesses ask for this. */
 export function Hiring() {
   usePage('Hiring now'); const [q] = useParams()
-  return q.on === 'sheets' ? <OnSheets /> : <div className="page wide"><Head title="Hiring now" text="U.S. businesses asking for a virtual assistant, remote or customer service help. No physical work." /><Tabs tabs={PARTS} at={PARTS[0]![0]} /><OnlineJobs /></div>
+  return q.on === 'sheets' ? <OnSheets /> : <div className="page wide"><Head title="Hiring now" text="U.S. businesses asking for a virtual assistant, remote or customer service help. No physical work." /><HiringTabs at="" /><OnlineJobs /></div>
 }
 function OnSheets() {
   const [q, put] = useParams(), show = q.show ?? 'new', per = q.period ?? '30', me = useApp((s) => s.session?.user?.id), url = `?${new URLSearchParams({ show, q: q.q ?? '', role: q.role ?? '', way: q.way ?? '', state: q.state ?? '', industry: q.industry ?? '', page: q.page ?? '1', period: per, from: q.from ?? '', to: q.to ?? '' })}`, d = useGet<any>('/api/hiring-now' + url, 120), [on, setOn] = useState(new Set<string>()), [where, setWhere] = useState(false), split = (v?: string) => (v ? v.split('|') : []), [busy, act] = useAct(), people = useGet<any>(d.data?.edit ? '/api/people' : null), [who, setWho] = useState('')
@@ -58,7 +58,7 @@ function OnSheets() {
   const last = useRef<any>(null); if (d.data) last.current = d.data; const shown = { ...d, data: d.data ?? last.current }
   const set = (o: Record<string, string | null>) => { setOn(new Set()); put({ page: null, ...o }) }, give = (to?: string) => act(async () => { const r = await api('POST', '/api/hiring-now/list', { ids: [...on], ...(to ? { user_id: to } : {}) }); fresh(); setOn(new Set()); toast(r.added ? `${many(r.added, 'business', 'businesses')} added to the call list${r.skipped ? `. ${r.skipped} skipped, because they are on one already or cannot be called` : ''}` : 'They are on a call list already, or cannot be called') })
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : undefined)
-  return <div className="page wide"><Head title="Hiring now" text="Businesses from your data sheets that ask for remote, virtual assistant or customer service help on their own website. No physical work.">{shown.data?.edit && <><Button icon={Download} onClick={() => download('/api/hiring-now/export.csv' + url)}>Download</Button><Button kind="main" icon={Settings2} onClick={() => setWhere(true)}>Choose what to search</Button></>}</Head><Tabs tabs={PARTS} at={PARTS[1]![0]} />
+  return <div className="page wide"><Head title="Hiring now" text="Businesses from your data sheets that ask for remote, virtual assistant or customer service help on their own website. No physical work.">{shown.data?.edit && <><Button icon={Download} onClick={() => download('/api/hiring-now/export.csv' + url)}>Download</Button><Button kind="main" icon={Settings2} onClick={() => setWhere(true)}>Choose what to search</Button></>}</Head><HiringTabs at="sheets" />
     <Load of={shown}>{(x) => { const n = x.numbers, want: Jobs = !q.role ? x.want : q.role === 'all' || q.role === 'office' ? q.role : q.role.split('|'), L = x.line, left = L.sites - L.checked, filtered = !!(q.q || q.state || q.industry || q.role || q.way), ids = x.rows.map((l: any) => l.id), whole = ids.length > 0 && ids.every((i: string) => on.has(i)); return <div className="stack">
       <Figures items={[{ label: 'Want help right now', value: num(n.hiring), note: many(n.ads, 'job ad') }, { label: `Found, ${n.label.toLowerCase()}`, value: num(n.found) }, { label: 'Called after we found them', value: num(n.called) }, { label: 'Meetings booked from them', value: num(n.booked), note: pct(n.booked, n.called) && `${pct(n.booked, n.called)} of those called` }, { label: 'Websites checked', value: num(n.checked), note: n.checked ? `${num(n.opened)} could be read` : undefined }]} />
       <section className="job-search" aria-label="The search"><div className="job-line"><Search size={18} aria-hidden /><span><b>{inWords(L.choice)}</b>. {jobsSaid(L.choice.roles, x.kinds)}.</span></div>

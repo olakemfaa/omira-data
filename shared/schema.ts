@@ -70,6 +70,8 @@ export const NG_STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', '
 /** Money sent to somebody on the team to buy or do something for the company. It is a cost of the company, never their pay. */
 export const COMPANY = 'Company work'
 const COSTS = ['Software', 'Phone and internet', 'Advertising', 'Payment processing', 'Legal and accounting', 'Training', 'Office', 'Other']
+/** The one sheet for companies that want somebody remote. Its address never changes, so the menu can point at it. */
+export const REMOTE_SHEET = 'hiring-remotely', REMOTE_NAME = 'Companies Hiring Remotely'
 export const AREAS: [string, string[]][] = [['Nigerian team', ['teamclock', 'staff']], ['Everyday', ['brain', 'tasks', 'chat', 'stats', 'map']], ['Sales', ['guide', 'setterhub', 'scoreboard', 'setterreports', 'winning', 'commissions', 'daylog', 'dialer', 'campaigns', 'leads', 'pipeline', 'meetings', 'followups', 'outbox', 'hiring_now', 'calls', 'appointments', 'coaching', 'proposals', 'playbook']], ['Data', ['sheets', 'finder']], ['Operations', ['clients', 'client_reports', 'handbook', 'assistants', 'worklog', 'schedule', 'complaints', 'quality', 'ops_calls']], ['Hiring and reports', ['candidates', 'interviews', 'approved_vas', 'shortlists', 'hiring', 'forms', 'reports', 'checkins', 'misconduct']], ['Money', ['client_payments', 'staff_payments', 'payarchive', 'expenses', 'ops_stats']], ['Admin', ['connections', 'settings']]]
 export type Role = keyof typeof ROLES
 const allow = (o: Partial<Record<ModuleKey, Level>>): Record<ModuleKey, Level> => Object.fromEntries(Object.keys(MODULES).map((k) => [k, (o as any)[k] ?? 0])) as any
