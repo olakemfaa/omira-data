@@ -27,7 +27,7 @@ export const fieldsOf = (r: Resource, row?: any) => r.fields.filter((f) => !f.hi
 /** Moments shared with somebody outside: they show in both time zones. */
 const THEIRS = new Set(['due_at', 'starts_at', 'next_call_at', 'interview_at'])
 /** On a phone, who it is with and when is on the card itself, never behind Details. */
-const upFront = (f: { k: string }) => THEIRS.has(f.k) || f.k === 'lead_id' || f.k === 'what_for'
+const upFront = (f: { k: string }, of?: string) => THEIRS.has(f.k) || f.k === 'lead_id' || (of === 'staff_payments' && ['category', 'what_for', 'amount_ngn'].includes(f.k))
 export function Show({ f, row, long }: { f: F; row: any; long?: boolean }): ReactNode {
   const hidden = usePrivacy()
   const v = row[f.k]; if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return null
@@ -139,9 +139,9 @@ export function Records({ resource, id, title, text, acts, head, fixed, extra, d
       : <div className="stack pad">{!trash && <Pick label="Sort" value={C.some(f=>f.k===String(sort??'').replace(/^-/,''))?sort:''} any="Sort by" options={C.flatMap(f=>[[f.k,f.label+' ↑'],['-'+f.k,f.label+' ↓']] as [string,string][])} onChange={v=>put({sort:v,page:null})}/>}
         {rows.map(x=><article className="mobile-record" key={x.id}>
           <div className="row between"><b>{titleOf(r,x)}</b>{!trash && <Button size="small" onClick={()=>open(x.id)}>Open</Button>}</div>
-          {C.some(f=>upFront(f) && f.k!==r.title && x[f.k]!=null) && <div className="row wrap between">{C.filter(f=>upFront(f) && f.k!==r.title && x[f.k]!=null).map(f=><Show key={f.k} f={f} row={x}/>)}</div>}
+          {C.some(f=>upFront(f, r.key) && f.k!==r.title && x[f.k]!=null) && <div className="row wrap between">{C.filter(f=>upFront(f, r.key) && f.k!==r.title && x[f.k]!=null).map(f=><Show key={f.k} f={f} row={x}/>)}</div>}
           {resource==='applicants' && !trash && C.some(f=>f.k==='review') ? <div className="row between"><Tag v={x[r.status!]}/><RateCell p={x} edit={can(r.module,3)}/></div> : r.status && <Tag v={x[r.status]}/>}{column && !trash && column.cell(x)}
-          <details data-sensitive><summary>Details</summary>{C.filter(f=>f.k!==r.title && f.k!==r.status && f.k!=='review' && !upFront(f) && x[f.k]!=null).map(f=><div className="row wrap between" key={f.k}><small className="soft">{f.label}</small><Show f={f} row={x}/></div>)}</details>
+          <details data-sensitive><summary>Details</summary>{C.filter(f=>f.k!==r.title && f.k!==r.status && f.k!=='review' && !upFront(f, r.key) && x[f.k]!=null).map(f=><div className="row wrap between" key={f.k}><small className="soft">{f.label}</small><Show f={f} row={x}/></div>)}</details>
         </article>)}</div>}
       <Pages total={d.data.total} page={d.data.page} size={d.data.size} onPage={(p) => put({ page: String(p) }, true)} /></section>}</Load>}{!trash && foot}
     {sel.size > 0 && <div className="bulk" role="region" aria-label="Chosen records"><b>{num(sel.size)} chosen</b>{status?.opts && <Pop label="Change status" button={(o) => <Button size="small" {...o}>{`Change ${status.label.toLowerCase()}`}</Button>}>{(close) => status.opts!.map((o) => <button key={o} className="item" onClick={() => { close(); void many({ set: { [r.status!]: o } }, 'Changed') }}>{o}</button>)}</Pop>}<Button size="small" onClick={() => setBulk('set')}>Change a field</Button>{can(r.module, 4) && <Button size="small" onClick={() => setBulk('kill')}>Delete</Button>}<button className="icon small" aria-label="Choose none" onClick={() => setSel(new Set())}><X size={16} /></button></div>}
