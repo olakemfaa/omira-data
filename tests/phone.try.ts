@@ -212,7 +212,10 @@ try {
   await campaign.waitForFunction(() => (window as any).messages.length === 1, undefined, { polling: 60 })
   assert.equal(await phone.isVisible(), false)
   const btn = (name: string) => page.getByRole('button', { name, exact: true })
-  const enable = page.getByRole('checkbox', { name: 'Auto-dial next lead' })
+  const settings = page.locator('dialog.dlg[open]'), enable = settings.getByRole('checkbox', { name: 'Auto-dial next lead' })
+  // Everything a caller sets once is behind the gear.
+  const inSettings = async (f: () => Promise<unknown>) => { await btn('Calling settings').click(); await settings.waitFor(); await f(); await page.locator('dialog .dial-delays:not([disabled])').waitFor(); await settings.getByRole('button', { name: 'Done' }).click(); await settings.waitFor({ state: 'hidden' }) }
+  const pace = (label: string) => inSettings(() => settings.getByRole('button', { name: label, exact: true }).click())
   const send = (type: string, fields: any) => campaign.evaluate(data => parent.postMessage(data, '*'), { type, ...fields })
   const outbound = async (i: number) => {
     await campaign.waitForFunction(n => (window as any).messages.filter((m: any) => m.type === 'rc-adapter-new-call').length === n, i + 1, { timeout: 8000, polling: 60 }).catch(async err => {
@@ -228,22 +231,17 @@ try {
   }
   const current = () => one('SELECT * FROM dial_sessions WHERE campaign_id=?', campaignId)
   const voice = page.getByRole('button', { name: /^Voicemail/ })
-  const checkVisible = async (name: string) => {
+  const checkVisible = async (name: string, under = 0) => {
     const b = await btn(name).boundingBox()
-    assert.ok(b && b.y >= 0 && b.y + b.height < page.viewportSize()!.height - 75, name + ' ' + JSON.stringify(b))
+    assert.ok(b && b.y >= 0 && b.y + b.height < page.viewportSize()!.height - under, name + ' ' + JSON.stringify(b))
   }
   page.on('response', async r => { if (r.url().includes('/api/dialer/') && !r.ok()) console.log(r.url(), r.status(), (await r.text()).slice(0, 160)) })
   const timings: number[] = []
   const options = ['3 seconds', '2 seconds', '1 second', 'Instant']
-  assert.equal(await btn('Instant').getAttribute('aria-pressed'), 'true')
-  const quick = page.getByRole('checkbox',{ name:'One-tap outcomes' })
-  assert.ok(await quick.isChecked() && await enable.isChecked())
-  await btn(options[0]!).click()
-  await page.locator('.dial-delays:not([disabled])').waitFor()
   let active = await outbound(0)
+  await inSettings(async () => { assert.equal(await btn('Instant').getAttribute('aria-pressed'), 'true'); assert.ok(await enable.isChecked()); await btn(options[0]!).click() })
   await btn('Stop auto-dial').click()
   assert.equal(current().state,'talking')
-  assert.equal(await enable.isChecked(),false)
   await btn('Resume auto-dial').click()
   await btn('Keypad').click()
   const keys = page.getByRole('group', { name: 'In-call keypad' })
@@ -271,22 +269,19 @@ try {
   for (const [i, label] of options.entries()) {
     const delay = 3 - i
     if (i) {
-      await btn(label).click()
-      await page.locator('.dial-delays:not([disabled])').waitFor()
+      await pace(label)
       assert.equal(JSON.parse(one('SELECT prefs FROM users WHERE id=?', owner).prefs).dialDelay, delay)
     }
-    if (i === 1) await quick.uncheck()
-    if (i === 2) await quick.check()
     const callId = current().call_id
     if (i === 1) {
       await send('rc-call-end-notify', { call: active })
-      await btn('Save and continue').waitFor()
-      await page.waitForTimeout(350)
-      await checkVisible('Save and continue')
+      // They answered: the call waits for its result, then Log call goes on.
+      await page.getByText('Call ended · log it').waitFor()
+      await checkVisible('Log call, dial next')
       if (process.env.PHONE_PREVIEWS) await page.screenshot({ path: join(process.env.PHONE_PREVIEWS, 'wrap.png') })
-      await btn('Save and continue').click()
+      assert.ok(await btn('Log call, dial next').isDisabled())
       assert.equal(current().state, 'wrapping')
-      await voice.click()
+      await page.getByRole('button', { name: /^Gatekeeper/ }).click()
     } else {
       if (i===0) await page.getByLabel('Notes',{exact:true}).first().fill('Synthetic call note')
       await voice.click()
@@ -302,7 +297,7 @@ try {
     }
     const done = page.waitForResponse(r => r.url().endsWith('/dialer/wrap'))
     const dialSent = page.waitForRequest(r => r.url().endsWith('/dialer/dial'), { timeout: 8500 }).then(() => Date.now())
-    if (i === 1) await btn('Save and continue').click()
+    if (i === 1) await btn('Log call, dial next').click()
     else {
       if (!delay) await send('rc-dialer-status-notify', { ready: false })
       await send('rc-call-end-notify', { call: active })
@@ -315,7 +310,7 @@ try {
       await btn('Resume auto-dial').click()
     }
     const start = Date.now()
-    assert.equal(one('SELECT outcome FROM calls WHERE id=?', callId).outcome, 'Voicemail')
+    assert.equal(one('SELECT outcome FROM calls WHERE id=?', callId).outcome, i === 1 ? 'Gatekeeper' : 'Voicemail')
     if(i===0) assert.equal(one('SELECT notes FROM calls WHERE id=?',callId).notes,'Synthetic call note')
     if (!delay) {
       await page.waitForTimeout(250)
@@ -330,27 +325,28 @@ try {
     assert.equal(await page.getByText('Calls to finish', { exact: true }).isVisible(), false)
   }
   console.log('Delays in ms (Instant includes a simulated 250ms phone reset)', timings)
-  await btn('3 seconds').click()
-  await page.locator('.dial-delays:not([disabled])').waitFor()
+  await pace('3 seconds')
   await send('rc-call-end-notify', { call: active })
   await page.setViewportSize({ width: 390, height: 844 })
   await voice.waitFor()
   await page.waitForTimeout(350)
-  await checkVisible('Stop auto-dial')
+  await checkVisible('Stop auto-dial', 82)
+  await checkVisible('Log call, dial next', 82)
   if (process.env.PHONE_PREVIEWS) await page.screenshot({ path: join(process.env.PHONE_PREVIEWS, 'wrap-mobile.png') })
-  await page.getByRole('button',{ name:/^Follow up/ }).click()
+  await page.getByRole('button',{ name:/^Call back time/ }).click()
   await page.locator('input[type=datetime-local]').waitFor()
-  assert.equal(current().state,'wrapping')
   await voice.click()
-  await btn('Save and continue').click()
+  await page.waitForTimeout(200)
+  assert.equal(current().state,'wrapping', 'a ticked call back is never lost by a quick press')
+  await page.getByRole('button',{ name:/^Call back time/ }).click()
+  await voice.click()
   await btn('Wait').waitFor()
   await btn('Stop auto-dial').click()
   await page.waitForTimeout(3250)
   assert.equal(current().state, 'ready')
   assert.equal(count('SELECT count(*) FROM calls WHERE campaign_id=?', campaignId), 5)
   await page.setViewportSize({ width: 1360, height: 860 })
-  await enable.uncheck()
-  await enable.check()
+  await inSettings(async () => { await enable.uncheck(); await enable.check() })
   await btn('Wait').waitFor()
   await btn('Pause').click()
   await btn('Keep calling').waitFor()
@@ -359,11 +355,9 @@ try {
   await btn('Wait').waitFor()
   await page.reload()
   await btn('Call now').waitFor()
-  await btn('Instant').click()
-  await page.locator('.dial-delays:not([disabled])').waitFor()
+  await pace('Instant')
   await page.reload()
-  await btn('Instant').waitFor()
-  assert.equal(await btn('Instant').getAttribute('aria-pressed'), 'true')
+  await inSettings(async () => assert.equal(await btn('Instant').getAttribute('aria-pressed'), 'true'))
   assert.equal(current().state, 'ready')
   assert.equal(count('SELECT count(*) FROM calls WHERE campaign_id=?', campaignId), 5)
   assert.deepEqual(errors, [])
