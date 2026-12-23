@@ -874,6 +874,7 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0 } fieldset.plain
 @media (max-width: 640px) { .hb-facts { grid-template-columns: minmax(0, 1fr) } .hb-edit li { flex-wrap: wrap } .hb-edit .grow { flex: 1 1 calc(100% - 40px) } .hb-tools { margin-left: 38px } .hb-move { display: none } .hb-head, .hb-body { padding-inline: 16px } }
 .new-here { display: flex; align-items: flex-start; gap: 12px; max-width: 1320px; margin: 0 auto 16px; padding: 12px 12px 12px 16px; border-radius: 14px; background: var(--info-bg); color: var(--ink) } .new-here > svg { flex: none; margin-top: 3px; color: var(--info) } .new-here p { flex: 1; min-width: 0; margin: 0; line-height: 1.55 } .new-here .link { white-space: nowrap }
 .rail-link .count.new { background: var(--info-bg); color: var(--info); font-weight: 600 } .more-tile .dot.new { background: var(--info); color: var(--surface); min-width: 0; width: auto; padding: 0 6px } .news-list p { margin: 3px 0 } .news-list li { align-items: flex-start }
+.pay-whose { display: grid; gap: 8px; margin-bottom: 18px } .pay-whose p { margin: 0 }
 /* The private page a prospect opens. White, calm, one person after the other. */
 .pick-page { min-height: 100%; background: #fff; color: #16181d; padding-bottom: 96px } html:has(.pick-page) body, html:has(.pick-page) { background: #fff }
 .pick-top { max-width: 1040px; margin: 0 auto; padding: 24px 24px 0 } .pick-top img { height: 46px; width: auto }

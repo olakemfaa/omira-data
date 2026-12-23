@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4] }
 export const NEWS: News[] = [
+  { id: 'company-money', on: '2026-12-23', page: '/r/staff_payments', needs: ['staff_payments', 3], title: 'Money for company work', text: 'When you send somebody money to buy or do something for the company, choose For company work and write what it was for. It is kept apart from their pay.' },
   { id: 'hiring-now', on: '2026-12-23', page: '/sales/hiring', needs: ['hiring_now', 2], title: 'Businesses that are hiring', text: 'The app looks through business websites for office and front desk jobs. Call these first: press Call, or choose a few and add them to your call list.' },
   { id: 'after-call-email', on: '2026-12-23', page: '/sales/dialer', needs: ['dialer', 3], title: 'Send an email right after the call', text: 'Choose Meeting booked and the thank-you email and text open, already written. When nobody answers, a short email is ready too. Read it, change it if you like, and press send or skip.' },
   { id: 'messages', on: '2026-12-23', page: '/sales/messages', needs: ['outbox', 1], title: 'Every email and text in one place', text: 'See what was sent after meetings and missed calls, and who wrote back. Managers can change the wording here, and let the missed-call email go by itself.' },
