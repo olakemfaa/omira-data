@@ -1,7 +1,7 @@
 // Appointment setters: the bar of things that cannot wait (on every page), Held / Not held on meetings,
 // and commissions on held meetings. The scoreboard is in setterstats.tsx.
 import { useState, type ReactNode } from 'react'
-import { AlarmClock, CalendarCheck, CalendarClock, Check as Tick, ChevronDown, Phone, PhoneCall, Trophy, Users, X } from 'lucide-react'
+import { AlarmClock, Bell, CalendarCheck, CalendarClock, Check as Tick, ChevronDown, Phone, PhoneCall, Trophy, Users, X } from 'lucide-react'
 import { gradeOf } from '../../shared/schema.ts'
 import { api, can, day, go, many, monthName, ngn, num, oops, stale, time, todayIso, useAct, useGet, useParams, usePage, useWide, when } from './lib.ts'
 import { A, Alert, Avatar, Button, Card, Confirm, Dialog, Empty, Figures, Head, Load, Pick, Tag, Text, Wide } from './ui.tsx'
@@ -10,6 +10,7 @@ import { Bars, ChartCard, Columns } from './charts.tsx'
 import { Receipt, usePasted } from './receipt.tsx'
 import { callNow } from './phone.tsx'
 import { AskHost, askNext, ConfirmMeeting, MeetingConfirm, MeetingNext, NextStepForm } from './nextstep.tsx'
+import { pushAsk, turnOnPush } from './push.ts'
 
 const soon = (iso: string) => { const m = Math.round((Date.parse(iso) - Date.now()) / 60_000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} hr ${m % 60 ? `${m % 60} min` : ''}`.trim() }
 const refreshAll = () => stale('/api/alerts', '/api/dashboard', '/api/r/meetings', '/api/hub', '/api/scoreboard', '/api/commissions')
@@ -44,7 +45,13 @@ function CallRow({ c, n = 1, due, onClose }: { c: any; n?: number; due: boolean;
 }
 
 /** The bar on every page: late callbacks, meetings about to start, meetings waiting for a result, and (for leaders) the team's late callbacks. Each can be closed, and comes back only for something new. An appointment setter's own ones have no X: they stay until they are done. */
-export function AlertBar() { return <><AlertRows /><AskHost /></> }
+// A gentle one-time prompt, on every page, so each person turns on pop-up notifications on every device they use. It only shows where the browser can ask and the choice has not been made yet; dismissing it is remembered.
+function PushNudge() {
+  const [busy, act] = useAct(), [gone, setGone] = useState(() => { try { return !pushAsk() || localStorage.getItem('push-nudge') === 'no' } catch { return !pushAsk() } })
+  if (gone) return null
+  return <div className="must-row info"><Bell size={19} /><span className="grow"><b>Turn on notifications on this device</b><small>See calls, meetings and messages even when OMIRA DATA is closed.</small></span><button type="button" className="btn small main" disabled={busy} onClick={() => act(async () => { await turnOnPush(); setGone(true) }, 'Notifications are on for this device')}>Turn on</button><Shut onClose={() => { try { localStorage.setItem('push-nudge', 'no') } catch { /* private mode */ } setGone(true) }} /></div>
+}
+export function AlertBar() { return <><AlertRows /><PushNudge /><AskHost /></> }
 function AlertRows() {
   const [all, setAll] = useState(false), [confirm, setConfirm] = useState<any>(null), [next, setNext] = useState<any>(null)
   const on = can('followups', 1) || can('meetings', 1), d = useGet<any>(on ? '/api/alerts' : null, 30), x = d.data, wide = useWide(760)

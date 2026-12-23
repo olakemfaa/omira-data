@@ -8,6 +8,7 @@ import { Button, Empty, Pulse, Toasts } from './ui.tsx'
 import { Finish, Link, Request, SetUp, SignIn } from './gate.tsx'
 import { PrivacyButton } from './privacy.tsx'
 import { get, isIcl } from './lib.ts'
+import { syncPush } from './push.ts'
 import { IclHome } from './workspace.tsx'
 import { Clients, Proposals } from './book.tsx'
 import { UpdateReport, Updates } from './updates.tsx'
@@ -94,4 +95,6 @@ function App() {
   return <>{!!(form || token || !s.user || s.site.setup || finish) && <div className="privacy-standalone"><PrivacyButton /></div>}<Visit path={path} /><Safe at={path}><Suspense fallback={<Pulse full />}>{body}</Suspense></Safe><Toasts /></>
 }
 watchInstall(); paint(); void refresh(); createRoot(document.getElementById('root')!).render(<App />)
-if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { if (String(e.data.go).includes('workspace=icl')) location.assign(e.data.go); else go(e.data.go) } }) }
+if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { if (String(e.data.go).includes('workspace=icl')) location.assign(e.data.go); else go(e.data.go) } })
+  // Whenever someone is signed in on this device and has already allowed pop-ups, make sure this device is still signed up — so notifications keep arriving on every device without going back into settings.
+  let pushedFor = ''; useApp.subscribe((st) => { const id = st.session?.user?.id ?? ''; if (id && id !== pushedFor) { pushedFor = id; void syncPush() } }) }

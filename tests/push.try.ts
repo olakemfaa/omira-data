@@ -1,0 +1,72 @@
+// Run after npm run build. Pop-up (web push) notifications set up on a device, in a real browser.
+// The browser's push service is stubbed (only Google/Apple can really deliver), but everything else is real:
+// the service worker, the nudge, the quiet auto-sign-up on open, the settings button, and the server storing the device.
+import { chromium, type BrowserContext } from 'playwright-core'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const dir = mkdtempSync(join(tmpdir(), 'omira-push-'))
+Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', PUBLIC_URL: '', SETUP_CODE: '', LOG_LEVEL: 'error' })
+const { build } = await import('../server/main.ts'), { closeDb, insert, now, run, uuid, all } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts'), { GRANTS } = await import('../shared/schema.ts'), { settle } = await import('./ready.ts')
+const real = globalThis.fetch; globalThis.fetch = ((u: any, o: any) => (/^https?:\/\/(127\.0\.0\.1|localhost)/.test(String(u?.url ?? u)) ? real(u, o) : Promise.reject(new Error('no internet in this test')))) as any
+const app = await build(), url = await app.listen({ host: '127.0.0.1', port: 0 })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox'] })
+
+const ok: string[] = [], fail: string[] = []
+const check = (good: boolean, msg: string) => { (good ? ok : fail).push(msg) }
+const subsFor = (id: string) => all('SELECT endpoint, device FROM push_subs WHERE user_id=?', id)
+// Stand in for the browser's push service, which only Google/Apple can run (and which Chromium disables in a test's private window). A real FCM-style endpoint the server accepts.
+const STUB = () => { let sub: any = null
+  ;(PushManager.prototype as any).getSubscription = async () => sub
+  ;(PushManager.prototype as any).subscribe = async () => { const ep = 'https://fcm.googleapis.com/fcm/send/TEST-' + Math.random().toString(36).slice(2)
+    sub = { endpoint: ep, toJSON: () => ({ endpoint: ep, keys: { p256dh: 'BPtestp256dhkeyvalue0000000000000000000000000000000000', auth: 'authsecret0000000000' } }), unsubscribe: async () => true }; return sub } }
+
+try {
+  // An owner (so setup is done) and a team member with a finished profile (so they are let straight into the app).
+  const owner = createUser({ name: 'Olive Owner', role: 'owner', hash: 'unused', email: 'olive@push.test' } as any)
+  run("UPDATE users SET avatar='x', timezone='America/New_York', grants=? WHERE id=?", JSON.stringify((GRANTS as any).owner), owner)
+  const id = createUser({ name: 'Favour Member', role: 'setter', hash: 'unused', email: 'favour@push.test' } as any)
+  run("UPDATE users SET avatar='pic', timezone='Africa/Lagos', grants=? WHERE id=?", JSON.stringify((GRANTS as any).setter), id)
+  insert('staff' as any, { id: uuid(), user_id: id, name: 'Favour Member', job_title: 'Appointment setter', status: 'Working', kind: 'Omira staff', photo: 'pic', pay_ngn: 150000, created_at: now(), updated_at: now() } as any)
+  settle()
+  const token = openSession(id).token
+  const openApp = async (grant: boolean): Promise<BrowserContext> => {
+    const c = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', timezoneId: 'America/New_York' })
+    if (grant) await c.grantPermissions(['notifications'], { origin: url })
+    await c.route('**/*', (r) => (r.request().url().startsWith(url + '/') || /^(blob|data):/.test(r.request().url()) ? r.continue() : r.abort()))
+    await c.addCookies([{ name: 'omira_session', value: token, url }]); await c.addInitScript(STUB)
+    return c
+  }
+
+  // 1) A person who has not decided yet is nudged to turn notifications on — on every page.
+  const c1 = await openApp(false), p1 = await c1.newPage()
+  await p1.goto(url + '/', { waitUntil: 'networkidle' }); await p1.waitForTimeout(1500)
+  check(await p1.getByText('Turn on notifications on this device').isVisible().catch(() => false), 'a person who has not decided is nudged to turn notifications on')
+  await c1.close()
+
+  // 2) On a device where notifications are allowed, just opening the app signs this device up — no trip to settings.
+  check(subsFor(id).length === 0, 'the device is not signed up before opening the app')
+  const c2 = await openApp(true), p2 = await c2.newPage()
+  await p2.goto(url + '/', { waitUntil: 'networkidle' })
+  await p2.waitForFunction(() => true); let tries = 0; while (subsFor(id).length === 0 && tries++ < 40) await p2.waitForTimeout(250)
+  check(subsFor(id).length === 1, `opening the app on an allowed device signs it up by itself (${subsFor(id).length} device)`)
+  check(/fcm\.googleapis\.com/.test(subsFor(id)[0]?.endpoint ?? ''), 'the sign-up the server stored is a real push endpoint')
+  check(!(await p2.getByText('Turn on notifications on this device').isVisible().catch(() => false)), 'the nudge is gone once notifications are allowed')
+  // the device shows in the person's own settings list
+  const list = await (await real(url + '/api/notifications', { headers: { cookie: 'omira_session=' + token } })).json() as any
+  check((list.devices?.length ?? 0) === 1, 'the signed-up device shows in the person\'s notification settings')
+
+  // 3) The settings button signs the device up again after it was removed on that device.
+  run('DELETE FROM push_subs WHERE user_id=?', id); check(subsFor(id).length === 0, 'the device was removed')
+  await p2.goto(url + '/notifications', { waitUntil: 'networkidle' }); await p2.waitForTimeout(800)
+  const btn = p2.getByRole('button', { name: /Turn on for this device/i })
+  if (await btn.isVisible().catch(() => false)) { await btn.click(); let t = 0; while (subsFor(id).length === 0 && t++ < 20) await p2.waitForTimeout(250) }
+  check(subsFor(id).length === 1, 'the "Turn on for this device" button signs the device up')
+  await c2.close()
+} finally {
+  await browser.close(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true })
+}
+console.log('\nPASS:\n  ' + ok.join('\n  '))
+if (fail.length) { console.log('\nFAIL:\n  ' + fail.join('\n  ')); process.exit(1) }
+console.log('\nAll ' + ok.length + ' checks passed.')
