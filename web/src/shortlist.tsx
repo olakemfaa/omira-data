@@ -6,7 +6,7 @@ import { A, Alert, Avatar, Button, Card, Check, Confirm, Dialog, Empty, Field, F
 import { Bars, ChartCard, Stacked } from './charts.tsx'
 import { openEmail } from './nextstep.tsx'
 
-const HERE = '/sales/shortlists', fresh = () => stale('/api/shortlists', '/api/outbox')
+const HERE = '/ops/shortlists', fresh = () => stale('/api/shortlists', '/api/outbox')
 const TONE: Record<string, string> = { 'They picked': 'good', Opened: 'info', 'Not opened yet': 'warn', Closed: 'idle', 'Turned off': 'idle' }
 const long = (s: number) => (s < 60 ? `${s} seconds` : `${Math.round(s / 60)} min`)
 
