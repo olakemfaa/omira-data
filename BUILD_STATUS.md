@@ -7,6 +7,12 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - Ola: they sometimes pay a little more or less than the commission. Pay now asks "Did you pay Ada ₦15,000?": yes, or the amount really paid. The screenshot is still asked for in the same box.
 - The payment tracker gets the amount really paid, with a line saying how much more or less it was. The commission counts as fully paid either way. "Paid" everywhere, and what calling costs, use the real amount: `PAID_NGN` in `commissionpaid.ts` works it out from the tracker entry, so correcting the entry there corrects the totals.
 
+## Gyms, all states: finished December 23, 2026 (Claude)
+
+- 51 areas scraped and sent. 112,467 gyms added; Gym sheets went from 13 to 52 (Gym (GA) 2 is an old second sheet, left alone).
+- Checked apart from the app: every row of the 52 gym sheets against each other, and against all 577,792 rows of the other sheets. 11 rows were moved to the trash: 7 repeats, 1 recreation department, 2 medical spas and 1 preschool.
+- The app compares names and websites only inside one state, so a business listed under a wrong state (Ridge Gym in Ardmore, AL and TN) gets through when its phone differs. Not fixed yet.
+
 ## Last look at gym names before sending · December 22, 2026 (Claude)
 
 - About 1 in 50 "ready" gyms was something else (aquatic centers, ball fields, stables, scuba shops, rec departments) whose website mentions fitness somewhere, or a YMCA or Gold's Gym listed under several names.
