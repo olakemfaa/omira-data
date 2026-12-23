@@ -139,7 +139,7 @@ export function Records({ resource, id, title, text, acts, head, fixed, extra, d
       : <div className="stack pad">{!trash && <Pick label="Sort" value={C.some(f=>f.k===String(sort??'').replace(/^-/,''))?sort:''} any="Sort by" options={C.flatMap(f=>[[f.k,f.label+' ↑'],['-'+f.k,f.label+' ↓']] as [string,string][])} onChange={v=>put({sort:v,page:null})}/>}
         {rows.map(x=><article className="mobile-record" key={x.id}>
           <div className="row between"><b>{titleOf(r,x)}</b>{!trash && <Button size="small" onClick={()=>open(x.id)}>Open</Button>}</div>
-          {C.some(f=>upFront(f, r.key) && f.k!==r.title && x[f.k]!=null) && <div className="row wrap between">{C.filter(f=>upFront(f, r.key) && f.k!==r.title && x[f.k]!=null).map(f=><Show key={f.k} f={f} row={x}/>)}</div>}
+          {C.some(f=>upFront(f, r.key) && f.k!==r.title && x[f.k]!=null) && <div className="row wrap between">{C.filter(f=>upFront(f, r.key) && f.k!==r.title && x[f.k]!=null).map(f=><span key={f.k}><Show f={f} row={x}/></span>)}</div>}
           {resource==='applicants' && !trash && C.some(f=>f.k==='review') ? <div className="row between"><Tag v={x[r.status!]}/><RateCell p={x} edit={can(r.module,3)}/></div> : r.status && <Tag v={x[r.status]}/>}{column && !trash && column.cell(x)}
           <details data-sensitive><summary>Details</summary>{C.filter(f=>f.k!==r.title && f.k!==r.status && f.k!=='review' && !upFront(f, r.key) && x[f.k]!=null).map(f=><div className="row wrap between" key={f.k}><small className="soft">{f.label}</small><Show f={f} row={x}/></div>)}</details>
         </article>)}</div>}
