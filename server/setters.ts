@@ -10,7 +10,7 @@ import { byKey, LEADER_BADGE } from '../shared/schema.ts'
 import { keepHistory, save, scope } from './crud.ts'
 import type { Route } from './http.ts'
 import { notify } from './notify.ts'
-import { DateTime, local, period, today } from './time.ts'
+import { userZone, DateTime, local, period, today } from './time.ts'
 import { rowZone } from './geo.ts'
 import { bothTimes, E, timeIn, zoneName } from '../shared/zones.ts'
 import { inIcl } from './workspace-db.ts'
@@ -155,7 +155,8 @@ export function setterRoutes(route: Route) {
   // The same, with the screenshot of each person's payment. "later" says the person paying does not have one of them yet.
   route('POST', '/api/commissions/payout', { needs: ['commissions', 3], about: 'Paid commissions', kind: 'money' }, async (a, q) => {
     const { files, fields } = await q.files(), ids = z.array(z.string()).min(1).max(500).safeParse(json(fields.ids, [])); if (!ids.success) throw new AppError(422, 'missing', 'Choose the commissions you paid.')
-    const on = String(fields.paid_on ?? ''); if (!/^\d{4}-\d\d-\d\d$/.test(on) || !DateTime.fromISO(on).isValid) throw new AppError(422, 'date', 'Choose the day it was paid.'); if (on > today()) throw new AppError(422, 'date', 'The day it was paid cannot be in the future.')
+    const on = String(fields.paid_on ?? ''); if (!/^\d{4}-\d\d-\d\d$/.test(on) || !DateTime.fromISO(on).isValid) throw new AppError(422, 'date', 'Choose the day it was paid.'); // It can be tomorrow already where the person paying is: just after midnight in Lagos it is still the evening before in New York.
+    const here = DateTime.now().setZone(userZone(a.userId)).toISODate() ?? today(); if (on > today() && on > here) throw new AppError(422, 'date', 'The day it was paid cannot be in the future.')
     const amounts = z.record(z.string(), z.number().int().min(1).max(50_000_000)).safeParse(json(fields.amounts, {})); if (!amounts.success) throw new AppError(422, 'amount', 'Enter the amount you paid, in whole naira.')
     const shots = new Map(files.filter((f: any) => String(f.field).startsWith('shot:')).map((f: any) => [String(f.field).slice(5), shotOk(f)])), who = all(`SELECT DISTINCT c.user_id id, u.name FROM commissions c LEFT JOIN users u ON u.id=c.user_id WHERE c.id IN (${ids.data.map(() => '?').join(',')})`, ...ids.data), gap = who.filter((w) => !shots.has(w.id))
     if (gap.length && fields.later !== '1') throw new AppError(422, 'screenshot', `Attach the screenshot of the payment to ${gap.map((w) => w.name).join(' and ')}.`)

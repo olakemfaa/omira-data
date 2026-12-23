@@ -1,4 +1,5 @@
 // Checks the whole server against a temporary folder with made-up people. Real data is never opened.
+import { DateTime } from 'luxon'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -967,6 +968,9 @@ test('commissions: the screenshot is asked for, and each payment lands in the pa
     const two = ok(await send([e, f, g], { amounts: JSON.stringify({ [setter.id]: 40001 }) }, [setter.id])).payments; assert.equal(two.reduce((n: number, p: any) => n + p.amount, 0), 40001); assert.equal(pay(e)!.amount_ngn, 34287); assert.equal(pay(g)!.amount_ngn, 5714); assert.match(pay(e)!.notes, /Paid ₦34,287, which is ₦4,287 more than the commission of ₦30,000\./)
     ok(await send([h], { amounts: JSON.stringify({ [manager.id]: 4000 }) }, [manager.id])); const mar = await view('2025-03'), apr = await view('2025-04'), me = apr.people.find((p: any) => p.id === manager.id); assert.deepEqual([mar.people[0].earned, mar.people[0].paid, mar.people[0].unpaid], [30000, 34287, 0]); assert.deepEqual([me.earned, me.paid, me.settled, me.unpaid], [5000, 4000, 5000, 0]); assert.equal(apr.rows.find((r: any) => r.id === h).real, 4000); assert.equal(mar.months.find((r: any) => r.k === '2025-03').paid, 34287)
     ok(await req(boss, 'POST', '/api/commissions/pay', { ids: [e], paid: false })); assert.equal(pay(f)!.amount_ngn, 17144); ok(await req(boss, 'POST', '/api/commissions/pay', { ids: [f, g, h], paid: false })); assert.equal(status(f), 'Unpaid') }
+  // Somewhere it is tomorrow already: that day is fine for the person who is there, and one more day is not.
+  { const far = 'Pacific/Kiritimati', there = DateTime.now().setZone(far).toISODate()!, next = DateTime.now().setZone(far).plus({ days: 1 }).toISODate()!, old = one('SELECT timezone t FROM users WHERE id=?', boss.id)!.t, e = mk(setter.id, '2025-05'); run('UPDATE users SET timezone=? WHERE id=?', far, boss.id)
+    assert.equal((await send([e], { paid_on: next }, [setter.id])).s, 422); ok(await send([e], { paid_on: there }, [setter.id])); assert.equal(pay(e)!.paid_on, there); run('UPDATE users SET timezone=? WHERE id=?', old, boss.id); ok(await req(boss, 'POST', '/api/commissions/pay', { ids: [e], paid: false })) }
   // Later, when there is no screenshot yet.
   ok(await send([d], { later: '1' })); assert.equal(ok(await req(boss, 'GET', '/api/commissions?month=2026-11')).rows.find((r: any) => r.id === d).shots, 0); ok(await req(boss, 'POST', `/api/commissions/${d}/screenshot`, undefined, form({}, [{ field: 'file', name: 'x.png', data: JPG }]))); assert.equal(ok(await req(boss, 'GET', '/api/commissions?month=2026-11')).rows.find((r: any) => r.id === d).shots, 1); assert.equal((await req(boss, 'POST', '/api/commissions/nope/screenshot', undefined, form({}, [{ field: 'file', name: 'x.png', data: JPG }]))).s, 404)
   // Marking one unpaid makes the entry smaller, marking the last one takes it away.
