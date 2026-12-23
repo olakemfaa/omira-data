@@ -24,7 +24,7 @@ async function request(method:'GET'|'POST',url:string,payload?:any,status=200,us
 }
 const sheet=uuid(), campaign=uuid(), lead=uuid()
 insert('sheets',{id:sheet,name:'Test',created_at:now()})
-insert('campaigns',{id:campaign,status:'Running',name:'Test',sheet_id:sheet,from_hour:'00:00',to_hour:'24:00'})
+insert('campaigns',{id:campaign,status:'Running',name:'Test',sheet_id:sheet})
 test('sheet imports and subsequent lead conversions reconcile with each drilldown',async()=>{
   for(const i of [0,1,2]) insert('leads',{id:i?uuid():lead,sheet_id:sheet,row_no:i,business_name:'Synthetic',stage:'New lead',phone_norm:i<2?'5550100':'',lead_at:i?null:now(),created_at:i?now():'2001-01-01T00:00:00.000Z'})
   const a=(await request('GET','/api/dashboard')).activity

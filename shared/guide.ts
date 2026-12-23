@@ -218,7 +218,7 @@ These count next to bookings: a **callback time**, the **owner's name** and an *
   { id: 'problems', group: 'Help', title: 'When something goes wrong', text: 'Try this first.', body: `| Problem | Do this |
 | They cannot hear you | Check that your browser may use the microphone, then unplug the headset and plug it in again |
 | The phone says it is not ready | Reload the page and wait until RingCentral shows you are signed in |
-| "Nobody to call right now" | It may be outside calling hours. Press Check again, or tell your leader the list is empty |
+| "Nobody to call right now" | Press Check again. If it stays like that, tell your leader the list is finished |
 | A call has no result | Press the bar at the top and finish it |
 | You chose the wrong result | Open the call under [Calls](/sales/calls) and change it |
 | Power or internet is gone | Message your leader right away. Turn on your phone's hotspot and carry on when you can |

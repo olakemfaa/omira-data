@@ -4,9 +4,9 @@ import { all, one, now, json, run, tx, update, uuid } from './db.ts'
 import { level, grantsFor, type Actor } from './auth.ts'
 import { leaders } from './setters.ts'
 import { notify } from './notify.ts'
-import { inZones, rowZone, zoneOf } from './geo.ts'
+import { rowZone, zoneOf } from './geo.ts'
 import { DateTime } from './time.ts'
-import { zoneName, timeIn } from '../shared/zones.ts'
+import { callMoment } from '../shared/zones.ts'
 import type { Route } from './http.ts'
 
 /** Once (Ola, December 22, 2026): meetings and callbacks still to come say the time zone their business really keeps, not the Eastern they started with. The moment itself does not change. */
@@ -15,22 +15,8 @@ function rightZones() {
   tx(() => { let n = 0; for (const [t, live] of [['meetings', "status IN ('Scheduled','Confirmed')"], ['followups', "status='Open'"]]) for (const r of all(`SELECT f.id, f.timezone was, l.state, l.zip_code, l.town FROM ${t} f JOIN leads l ON l.id=f.lead_id WHERE f.${live} AND f.deleted_at IS NULL AND COALESCE(l.state,'')<>''`)) { const tz = zoneOf(r.state, r.zip_code, r.town); if (tz !== r.was) { update(t!, r.id, { timezone: tz }); n++ } }
     run("INSERT OR REPLACE INTO settings (key, value) VALUES ('right_zones_v1', ?)", JSON.stringify({ at: now(), changed: n })) })
 }
-/** Whether a campaign may call a time zone right now. */
-export function openIn(c:any, tz:string, time=DateTime.now()) {
-  const local = time.setZone(tz), hour = local.toFormat('HH:mm')
-  return local.weekday <= 5 && hour >= (c.from_hour || '09:00') && hour < (c.to_hour || '17:00')
-}
-export const openNow = (c:any, lead:any, time=DateTime.now()) => openIn(c, rowZone(lead), time)
-/** The next moment a campaign may call any of these time zones. */
-export function nextOpen(c:any, zones:string[]) {
-  const [h,m]=String(c.from_hour||'09:00').split(':').map(Number); return zones.map(tz=>{ let d=DateTime.now().setZone(tz).set({hour:h,minute:m,second:0,millisecond:0}); while(d.weekday>5 || d.toMillis()<=Date.now()) d=d.plus({days:1}); return {tz,at:d} }).sort((a,b)=>a.at.toMillis()-b.at.toMillis())[0]
-}
-/** The same in words, for the message the caller sees. */
-export function opensNext(c:any, zones:string[], mine:string) {
-  const next=nextOpen(c,zones); if(!next) return ''
-  const iso=next.at.toUTC().toISO()!, day=next.at.setZone(mine), today=DateTime.now().setZone(mine), word=day.hasSame(today,'day')?'today':day.hasSame(today.plus({days:1}),'day')?'tomorrow':`on ${day.toFormat('cccc')}`
-  return `Calling opens ${word} at ${timeIn(iso,mine)} ${zoneName(mine)}, your time${next.tz===mine?'':` (${timeIn(iso,next.tz)} ${zoneName(next.tz)} for them)`}.`
-}
+/** Calls can be made at any time (Ola, December 23, 2026). Their own clock only decides who comes up first: businesses at work right now, then everybody else. */
+export const atWork = (tz:string) => callMoment(tz).ok
 // Same-number rows remain on the sheet. Only the first active copy enters the ordinary queue.
 // Keep the correlated lookup on leads_phone. Unary + disqualifies the sheet
 // index here (also through the icL view), avoiding a sheet scan per phone.
@@ -79,7 +65,7 @@ export function callWork(route:Route) {
     const team=json<string[]>(c.setters,[])
     if(team.length && !team.includes(a.userId) && level(a,'campaigns')<3) throw denied()
     const clock=DateTime.now()
-    const S=sheetsOf(c), z=inZones('l',all(`SELECT DISTINCT state FROM leads WHERE sheet_id IN (${marks(S)})`,...S).map(s=>s.state),tz=>openIn(c,tz,clock))
+    const S=sheetsOf(c)
     const sql=`SELECT l.id,l.business_name, CASE
       WHEN l.do_not_call=1 OR ${blocked} THEN 'Do not call'
       WHEN COALESCE(l.phone_norm,'')='' THEN 'Missing number'
@@ -88,9 +74,8 @@ export function callWork(route:Route) {
       WHEN ${known(c.max_attempts||4)} THEN 'Known from another sheet'
       WHEN NOT COALESCE((${eligible}),0) OR (? AND COALESCE(l.dm_name,'')='')
         OR NOT ((COALESCE(l.attempts,0)=0 AND l.next_call_at IS NULL) OR COALESCE(l.next_call_at,'z')<=?) THEN 'Resting or excluded'
-      WHEN NOT ${z?.sql??'0'} THEN 'Outside hours'
       ELSE 'Callable' END AS bucket FROM leads l WHERE l.deleted_at IS NULL AND l.sheet_id IN (${marks(S)})`
-    const params=[c.max_attempts||4,c.dm_only?1:0,clock.toUTC().toISO(),...(z?.p??[]),...S]
+    const params=[c.max_attempts||4,c.dm_only?1:0,clock.toUTC().toISO(),...S]
     const page=Math.max(0,Number.parseInt(q.query.page||'0')||0)
     return {counts:Object.fromEntries(all('SELECT bucket,COUNT(*) n FROM ('+sql+') GROUP BY bucket',...params).map(r=>[r.bucket,r.n])),
       rows:q.query.bucket?all('SELECT id,business_name FROM ('+sql+') WHERE bucket=? ORDER BY id LIMIT 25 OFFSET ?',...params,q.query.bucket,page*25):[]}

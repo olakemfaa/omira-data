@@ -50,9 +50,9 @@ export const sameClock = (at: string | number, a: string, b: string) => a === b 
 export const theirTime = (at: string | number, mine: string, theirs: string) => (sameClock(at, mine, theirs) ? 'the same time for them' : `${dayIn(at, mine) === dayIn(at, theirs) ? '' : `${say(at, theirs, { weekday: 'short' })} `}${timeIn(at, theirs)} ${zoneName(theirs)} for them`)
 /** 2:00 PM Eastern (11:00 AM Pacific for them) */
 export const bothTimes = (at: string | number, mine: string, theirs?: string | null, withDay = false) => `${withDay ? `${dayIn(at, mine)}, ` : ''}${timeIn(at, mine)} ${zoneName(mine)}${theirs ? ` (${theirTime(at, mine, theirs)})` : ''}`
-/** Whether it is a good moment to call a business there. Weekdays 9 to 5 unless a campaign says otherwise. */
+/** What time it is for a business: at work on weekdays from 9 to 5. It only informs, and it never stops a call. */
 export function callMoment(tz: string, at = Date.now(), from = '09:00', to = '17:00'): { ok: boolean; say: string } {
   const d = say(at, tz, { weekday: 'short' }), t = say(at, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   if (d === 'Sat' || d === 'Sun') return { ok: false, say: 'It is the weekend there' }
-  return t < from ? { ok: false, say: 'Too early to call' } : t >= to ? { ok: false, say: 'Closed for the day' } : { ok: true, say: 'Good time to call' }
+  return t < from ? { ok: false, say: 'Before 9 AM there' } : t >= to ? { ok: false, say: 'After 5 PM there' } : { ok: true, say: 'Good time to call' }
 }

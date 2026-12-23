@@ -51,34 +51,34 @@ test('each person sets their own zone, and is told times in it', async () => {
   const by = ok(await req(boss, 'POST', '/api/r/meetings', { title: 'By hand', starts_at: at, lead_id: nyc, timezone: C })).row; assert.equal(by.timezone, C, 'a zone chosen by hand is kept')
   const ck = ok(await req(boss, 'GET', `/api/booking-check?at=${at}&lead=${la}&closer=`)); assert.equal(ck.tz, M); const w = ok(await req(boss, 'POST', '/api/when', { text: 'tomorrow at 2 pm', leadId: la })); assert.equal(DateTime.fromISO(w.at).setZone(M).toFormat('h:mm a'), '2:00 PM')
 })
-test('the dialer only gives businesses whose own clock says it is calling time', async () => {
-  // Wednesday 10:30 in New York, 9:30 in Nashville, 7:30 in Los Angeles.
+test('businesses at work right now come up first, and the others are called too', async () => {
+  // Wednesday 10:30 in New York, 7:30 in Los Angeles.
   mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-13T15:30:00Z') })
   try {
     const boss = person('Dora Dialer', 'owner', { timezone: Z.NIGERIA }), s = sheet('Mixed (US)', null), east = lead(s, { state: 'TN', zip_code: '37402', quality: 10 }), west = [lead(s, { state: 'CA', quality: 99 }), lead(s, { state: 'CA', quality: 98 })], c = uuid(); run('UPDATE users SET timezone=? WHERE id=?', Z.NIGERIA, boss.id)
-    insert('campaigns', { id: c, name: 'Mixed', sheet_id: s, status: 'Running', from_hour: '10:00', to_hour: '17:00', max_attempts: 5, setters: '[]', created_at: now(), updated_at: now() }); const camp = one('SELECT * FROM campaigns WHERE id=?', c)
-    assert.deepEqual([work.openIn(camp, E), work.openIn(camp, C), work.openIn(camp, P), work.openNow(camp, { state: 'TN', zip_code: '37402' }), work.openNow(camp, { state: 'TN', zip_code: '37201' })], [true, false, false, true, false])
-    const r = ok(await req(boss, 'GET', `/api/dialer/readiness/${c}`)); assert.equal(r.counts.Callable, 1); assert.equal(r.counts['Outside hours'], 2)
-    ok(await req(boss, 'POST', '/api/dialer/start', { campaignId: c })); let x = ok(await req(boss, 'GET', '/api/dialer')); if (!x.lead) x = ok(await req(boss, 'POST', '/api/dialer/next', {})); assert.equal(x.lead.id, east, 'the better leads are asleep'); assert.equal(x.lead.timezone, E); assert.equal(x.lead.localTime, '10:30 AM')
-    run("UPDATE leads SET next_call_at='2027-02-01T00:00:00.000Z', attempts=1 WHERE id=?", east); ok(await req(boss, 'POST', '/api/dialer/skip', { reason: 'test' })); x = ok(await req(boss, 'GET', '/api/dialer')); assert.equal(x.lead, null); assert.match(x.why, /2 waiting/); assert.match(x.why, /Calling opens today at 7:00 PM Nigeria, your time \(10:00 AM Pacific for them\)/)
-    assert.deepEqual(west.length, 2); const list = x.campaigns ?? ok(await req(boss, 'GET', '/api/dialer')).campaigns; assert.deepEqual([...list.find((y: any) => y.id === c).zones].sort(), [E, P].sort())
+    insert('campaigns', { id: c, name: 'Mixed', sheet_id: s, status: 'Running', max_attempts: 5, setters: '[]', created_at: now(), updated_at: now() }); assert.deepEqual([work.atWork(E), work.atWork(P)], [true, false])
+    assert.equal(ok(await req(boss, 'GET', `/api/dialer/readiness/${c}`)).counts.Callable, 3)
+    ok(await req(boss, 'POST', '/api/dialer/start', { campaignId: c })); let x = ok(await req(boss, 'GET', '/api/dialer')); if (!x.lead) x = ok(await req(boss, 'POST', '/api/dialer/next', {})); assert.equal(x.lead.id, east, 'the one at work comes first'); assert.equal(x.lead.timezone, E); assert.equal(x.lead.localTime, '10:30 AM')
+    run("UPDATE leads SET next_call_at='2027-02-01T00:00:00.000Z', attempts=1 WHERE id=?", east); ok(await req(boss, 'POST', '/api/dialer/skip', { reason: 'test' })); x = ok(await req(boss, 'GET', '/api/dialer')); assert.equal(x.lead.id, west[0], 'then the others, before their day starts')
+    const list = x.campaigns ?? ok(await req(boss, 'GET', '/api/dialer')).campaigns; assert.deepEqual([...list.find((y: any) => y.id === c).zones].sort(), [E, P].sort())
   } finally { mock.timers.reset() }
 })
-test('before calling hours the dialer says why nobody can be called and when that changes', async () => {
-  // Wednesday 7:46 in New York and 4:46 in Los Angeles: what Ola saw as "0 callable" on December 23, 2026.
+test('calling has no hours: early morning, the middle of the night and the weekend', async () => {
   mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-13T12:46:00Z') })
   try {
-    const boss = person('Early Bird', 'owner'), s = sheet('Early (CA)', 'CA'), c = uuid(); run('UPDATE users SET timezone=? WHERE id=?', E, boss.id); for (let i = 0; i < 3; i++) lead(s, { state: 'CA' })
-    insert('campaigns', { id: c, name: 'Early', sheet_id: s, status: 'Running', from_hour: '09:00', to_hour: '17:00', max_attempts: 4, setters: '[]', created_at: now(), updated_at: now() }); const mine = async () => { const d = ok(await req(boss, 'GET', '/api/dialer')); return { due: d.due, ...d.campaigns.find((x: any) => x.id === c) } }
-    const a = await mine(); assert.equal(a.open, false); assert.equal(a.due, 0); assert.equal(a.opens.at, '2027-01-13T17:00:00.000Z'); assert.match(a.opens.say, /Calling opens today at 12:00 PM Eastern, your time \(9:00 AM Pacific for them\)/); assert.equal(ok(await req(boss, 'GET', `/api/dialer/readiness/${c}`)).counts['Outside hours'], 3)
-    mock.timers.setTime(Date.parse('2027-01-13T17:00:02Z')); const b = await mine(); assert.equal(b.open, true); assert.equal(b.opens, null); assert.equal(ok(await req(boss, 'GET', `/api/dialer/readiness/${c}`)).counts.Callable, 3); assert.ok(ok(await req(boss, 'POST', '/api/dialer/start', { campaignId: c })).lead, 'the first business comes up')
-    mock.timers.setTime(Date.parse('2027-01-16T17:00:00Z')); assert.equal((await mine()).opens.at, '2027-01-18T17:00:00.000Z', 'a Saturday waits for Monday')
+    // Wednesday 4:46 AM, Thursday 1:00 AM and Saturday 11:00 PM in California. A campaign saved with hours before has none now either.
+    for (const [i, at] of ['2027-01-13T12:46:00Z', '2027-01-14T09:00:00Z', '2027-01-17T07:00:00Z'].entries()) {
+      mock.timers.setTime(Date.parse(at)); const boss = person('Early Bird ' + i, 'owner'), s = sheet('Any time (CA) ' + i, 'CA'), c = uuid(); for (let k = 0; k < 3; k++) lead(s, { state: 'CA' })
+      insert('campaigns', { id: c, name: 'Any time', sheet_id: s, status: 'Running', max_attempts: 4, setters: '[]', created_at: now(), updated_at: now() }); assert.equal(work.atWork(P), false, at)
+      assert.deepEqual(ok(await req(boss, 'GET', `/api/dialer/readiness/${c}`)).counts, { Callable: 3 }, at); const l = ok(await req(boss, 'POST', '/api/dialer/start', { campaignId: c })).lead; assert.ok(l, at)
+      ok(await req(boss, 'POST', '/api/dialer/dial', { expectedLead: l.id, manual: true })); assert.equal(one("SELECT COUNT(*) n FROM calls WHERE lead_id=?", l.id)!.n, 1, 'the call is placed, ' + at)
+    }
   } finally { mock.timers.reset() }
 })
 test('a new business marked "later" comes back when its time is up', async () => {
   mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-13T18:00:00Z') })
   try {
-    const boss = person('Later Lou', 'owner'), s = sheet('Later (CA)', 'CA'), l = lead(s, { state: 'CA', attempts: 0, next_call_at: '2027-01-14T18:00:00.000Z' }), c = uuid(); insert('campaigns', { id: c, name: 'Later', sheet_id: s, status: 'Running', from_hour: '09:00', to_hour: '17:00', max_attempts: 4, setters: '[]', created_at: now(), updated_at: now() })
+    const boss = person('Later Lou', 'owner'), s = sheet('Later (CA)', 'CA'), l = lead(s, { state: 'CA', attempts: 0, next_call_at: '2027-01-14T18:00:00.000Z' }), c = uuid(); insert('campaigns', { id: c, name: 'Later', sheet_id: s, status: 'Running', max_attempts: 4, setters: '[]', created_at: now(), updated_at: now() })
     const count = async () => ok(await req(boss, 'GET', `/api/dialer/readiness/${c}`)).counts; assert.equal((await count())['Resting or excluded'], 1); assert.equal(ok(await req(boss, 'POST', '/api/dialer/start', { campaignId: c })).lead, null, 'it rests first')
     mock.timers.setTime(Date.parse('2027-01-14T18:00:01Z')); assert.equal((await count()).Callable, 1); const x = ok(await req(boss, 'POST', '/api/dialer/next', {})); assert.equal(x.lead?.id, l); assert.equal(x.why === undefined || typeof x.why === 'string', true)
   } finally { mock.timers.reset() }

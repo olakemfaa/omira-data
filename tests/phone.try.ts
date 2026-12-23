@@ -191,11 +191,10 @@ try {
   assert.equal((await missed).status(), 200)
   assert.equal(one('SELECT outcome FROM calls WHERE id<>?', saved.id).outcome, 'No answer')
   await page.setViewportSize({ width: 1360, height: 860 })
-  // Keep the campaign inside calling hours even when this test runs on weekends.
   Settings.now = () => Date.parse('2026-12-21T15:00:00Z')
   const sheet = uuid(), campaignId = uuid()
   insert('sheets', { id: sheet, name: 'Test list' })
-  insert('campaigns', { id: campaignId, name: 'Test campaign', sheet_id: sheet, status: 'Running', from_hour: '00:00', to_hour: '24:00' })
+  insert('campaigns', { id: campaignId, name: 'Test campaign', sheet_id: sheet, status: 'Running' })
   for (let i = 0; i < 9; i++) {
     const number = '201555013' + i
     insert('leads', { id: uuid(), sheet_id: sheet, business_name: 'Sample lead ' + i, state: 'NJ', phone: number, phone_norm: number, stage: 'New', attempts: 0, row_no: i })
