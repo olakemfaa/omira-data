@@ -27,7 +27,7 @@ export const fieldsOf = (r: Resource, row?: any) => r.fields.filter((f) => !f.hi
 /** Moments shared with somebody outside: they show in both time zones. */
 const THEIRS = new Set(['due_at', 'starts_at', 'next_call_at', 'interview_at'])
 /** On a phone, who it is with and when is on the card itself, never behind Details. */
-const upFront = (f: { k: string }) => THEIRS.has(f.k) || f.k === 'lead_id'
+const upFront = (f: { k: string }) => THEIRS.has(f.k) || f.k === 'lead_id' || f.k === 'what_for'
 export function Show({ f, row, long }: { f: F; row: any; long?: boolean }): ReactNode {
   const hidden = usePrivacy()
   const v = row[f.k]; if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return null

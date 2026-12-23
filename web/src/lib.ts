@@ -40,10 +40,10 @@ export async function api<T = any>(method: string, url: string, body?: unknown):
   const form = body instanceof FormData; let r: Response
   try { r = await fetch(url, { method, headers: { ...profileHeaders(), ...(method !== 'GET' ? head() : {}), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}) }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) }) } catch { throw new ApiError('No connection. Check your internet and try again.', 'offline', 0) }
   const j: any = await r.json().catch(() => ({})); if (r.ok) {
+    // A saved call or meeting may have a message ready. A booked meeting always does, so the next call waits for its box.
+    if (!isIcl() && method !== 'GET' && /^\/api\/(calls|dialer|r\/meetings|meetings)\b/.test(url)) { const b = body as any; if ((b?.outcome ?? b?.wrap?.outcome) === 'Meeting booked') set({ hold: true }); dispatchEvent(new Event('outbox')) }
     const p = get().session?.user?.prefs?.personal
     if (p && !isIcl() && method !== 'GET') {
-      // A saved call or meeting may have a message ready. A booked meeting always does, so the next call waits for its box.
-      if (method !== 'GET' && /^\/api\/(calls|dialer|r\/meetings|meetings)\b/.test(p)) { if ((body as any)?.outcome === 'Meeting booked') set({ hold: true }); dispatchEvent(new Event('outbox')) }
       try { savedMoment(p,method,url,body) } catch { /* Cosmetic feedback must never interrupt a save. */ }
     }
     return j
