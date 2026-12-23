@@ -12,6 +12,7 @@ import { addRows, sheetZones } from './sheets.ts'
 import { zoneName } from '../shared/zones.ts'
 import { change, closeRun, dropRun, lists, newRun } from './updates.ts'
 import { addCands, joinText, scoreFound } from './mailcheck.ts'
+import { strictJudge } from './strictnames.ts'
 import { CHECKS, SURE, addNote, type CheckKey } from './trust.ts'
 import { alike, bigFor, boxOf, KINDS, readAsk, STATES, titleFor, typeOf, zip3Of, type Kind } from './kinds.ts'
 import { sameIndustry, scraperFor, searchSheet, sheetName, sheetsFor } from './labels.ts'
@@ -41,11 +42,18 @@ const kindsOf = (f: any): Kind[] => json<string[]>(f.kinds, []).map(typeOf).filt
 /** Marks what Omira already has, by phone number, so nothing gets called from two sheets. Quick: only the phone is looked at, and what markAll found stays. */
 const PHONE = "UPDATE found SET have=COALESCE((SELECT COALESCE(l.sheet_id,'-') FROM leads l WHERE l.phone_norm=found.phone AND l.deleted_at IS NULL LIMIT 1), have) WHERE find_id=? AND phone<>'' AND moved IS NULL"
 const mark = (id: string, ks?: Set<number> | null) => ks ? run(PHONE + ' AND k IN (SELECT value FROM json_each(?))', id, JSON.stringify([...ks])) : run(PHONE, id)
+/** The last look at names, for one search (strictnames.ts). Businesses that are in a sheet already are left alone. */
+function strictNames(id: string) {
+  const f = one('SELECT kinds, big FROM finds WHERE id=?', id), kinds = json<string[]>(f?.kinds, []), K = kinds.length === 1 ? typeOf(kinds[0]!) : null, judge = K ? strictJudge(K) : null; if (!judge) return { unsure: 0, chains: 0 }
+  const db = database(), level = db.prepare("UPDATE found SET level='Check', why=? WHERE find_id=? AND k=?"), chain = db.prepare('UPDATE found SET chain=? WHERE find_id=? AND k=?'), n = { unsure: 0, chains: 0 }
+  tx(() => { for (const r of all("SELECT k, business_name, why, sources FROM found WHERE find_id=? AND moved IS NULL AND level<>'Check' AND chain=''", id)) { const x = judge(r as any); if (x?.why) { level.run(x.why, id, r.k); n.unsure++ } else if (x?.chain) { chain.run(x.chain, id, r.k); n.chains++ } } })
+  return n
+}
 /** The full check, against every sheet of the same state: any phone, website, name or address that agrees is the same business (samebusiness.ts),
  *  so a business that is in another sheet under another phone number is not added a second time. '-' means it is in Leads without a sheet.
  *  'x' means somebody took it out of the sheet this search goes into. It stays out, unless it is picked by hand. */
 export function markAll(id: string) {
-  const f = one('SELECT * FROM finds WHERE id=?', id); if (!f) return; const S = json<string[]>(f.states, []), by = new Map(S.map((s) => [s, new Known<string>()])), only = S.length === 1 ? S[0]! : ''
+  const f = one('SELECT * FROM finds WHERE id=?', id); if (!f) return; strictNames(id); const S = json<string[]>(f.states, []), by = new Map(S.map((s) => [s, new Known<string>()])), only = S.length === 1 ? S[0]! : ''
   if (S.length) for (const l of all(`SELECT COALESCE(l.sheet_id,'-') sheet, l.phone_norm, l.phone_others, l.website, l.town, l.zip_code, l.address, l.business_name, COALESCE(NULLIF(l.state,''), s.state) st FROM leads l LEFT JOIN sheets s ON s.id=l.sheet_id WHERE l.deleted_at IS NULL AND COALESCE(NULLIF(l.state,''), s.state) IN (${S.map(() => '?').join(',')})`, ...S)) by.get(l.st)?.add(l, l.sheet)
   const to = f.sheet_id ?? targetOf(f, targets([f]))?.id, out = new Known<string>(); if (to) for (const l of all('SELECT phone_norm, phone_others, website, town, zip_code, address, business_name FROM leads WHERE sheet_id=? AND deleted_at IS NOT NULL', to)) out.add(l, 'x')
   const put = database().prepare('UPDATE found SET have=? WHERE find_id=? AND k=?')
@@ -242,9 +250,9 @@ function promoteLater() { const s = one("SELECT value FROM settings WHERE key='h
 function keysLater() { if (one("SELECT value FROM settings WHERE key='found_keys_v1'")) return; const ids = all("SELECT id FROM finds ORDER BY created_at").map((f) => f.id as string); let i = 0, total = 0
   const step = () => { try { if (closing) return; if (i < ids.length) { const n = fillKeys(ids[i]!); total += n; if (n < 1500) i++; setTimeout(step, 500).unref(); return } run("INSERT OR REPLACE INTO settings (key, value) VALUES ('found_keys_v1', ?)", JSON.stringify({ at: now(), rows: total })); log('info', 'nationwide chain keys filled in', { rows: total }) } catch (e) { log('error', 'nationwide chain keys', { error: String(e).slice(0, 200) }) } }
   setTimeout(step, 90_000).unref() }
-/** Once: searches that were done before the full duplicate check, and were never sent, get it now, one every few seconds. */
-function haveLater() { if (one("SELECT value FROM settings WHERE key='found_have_v2'")) return; let ids: string[] | null = null, n = 0
-  const step = () => { try { if (closing) return; ids ??= unsent().map((f) => f.id as string); const id = ids.pop(); if (id) { markAll(id); n++; bustFinder(); setTimeout(step, 4000).unref(); return } run("INSERT OR REPLACE INTO settings (key, value) VALUES ('found_have_v2', ?)", JSON.stringify({ at: now(), searches: n })); log('info', 'full duplicate check of earlier searches', { searches: n }) } catch (e) { log('error', 'full duplicate check', { error: String(e).slice(0, 200) }) } }
+/** Once: searches that were done before the full duplicate check and the last look at names, and were never sent, get it now, one every few seconds. */
+function haveLater() { if (one("SELECT value FROM settings WHERE key='found_have_v3'")) return; let ids: string[] | null = null, n = 0
+  const step = () => { try { if (closing) return; ids ??= unsent().map((f) => f.id as string); const id = ids.pop(); if (id) { markAll(id); n++; bustFinder(); setTimeout(step, 4000).unref(); return } run("INSERT OR REPLACE INTO settings (key, value) VALUES ('found_have_v3', ?)", JSON.stringify({ at: now(), searches: n })); log('info', 'full duplicate check of earlier searches', { searches: n }) } catch (e) { log('error', 'full duplicate check', { error: String(e).slice(0, 200) }) } }
   setTimeout(step, 45_000).unref() }
 /** The most searches one list can hold. */
 const MOST = 200

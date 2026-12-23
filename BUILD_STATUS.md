@@ -7,6 +7,11 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - Ola: they sometimes pay a little more or less than the commission. Pay now asks "Did you pay Ada ₦15,000?": yes, or the amount really paid. The screenshot is still asked for in the same box.
 - The payment tracker gets the amount really paid, with a line saying how much more or less it was. The commission counts as fully paid either way. "Paid" everywhere, and what calling costs, use the real amount: `PAID_NGN` in `commissionpaid.ts` works it out from the tracker entry, so correcting the entry there corrects the totals.
 
+## Last look at gym names before sending · December 22, 2026 (Claude)
+
+- About 1 in 50 "ready" gyms was something else (aquatic centers, ball fields, stables, scuba shops, rec departments) whose website mentions fitness somewhere, or a YMCA or Gold's Gym listed under several names.
+- `strictnames.ts` judges the name once more. `markAll` runs it, so it also covers searches that are done and not sent yet. Such places move to "Needs a check" or "Chains"; nothing is deleted. Gymnastics and cheer gyms stay when their website proves them. Rules are the `strict` field in `kinds.ts`, only for gyms so far.
+
 ## Gym searches without rec centers and franchises · December 22, 2026 (Claude)
 
 - Ola asked for every gym in the U.S. The first gym searches had about 1 in 10 names that are not a gym business: city recreation centers, school, hotel and apartment gyms, homeowners' associations, sports leagues, and gym franchises.

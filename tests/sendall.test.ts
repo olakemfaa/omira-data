@@ -43,6 +43,13 @@ test('a list waits when it is done, then one press sends it, and a second press 
   const r2 = ok(await req(boss, 'POST', '/api/finder/list', { items: [item(plumb)] })); await wait(() => one('SELECT done_at FROM update_runs WHERE id=?', r2.id)?.done_at); assert.equal(ok(await req(boss, 'GET', '/api/finder')).unsent.length, 0); assert.equal(names(S[0]!.id).length, 3)
 })
 
+test('names get a last look before sending: what is not a gym, and franchises, stay out of the sheet', async () => {
+  const boss = person('Gina Gyms'), row = (business_name: string, i: number, o: any = {}) => ({ business_name, phone: '907555' + (2200 + i), town: 'Juneau', state: 'AK', level: 'Confirmed', why: 'Their website shows this work and this phone', chain: '', ...o })
+  const id = find(boss.id, 'Gyms in Alaska', ['gym'], ['AK'], [row('Iron House Gym', 1), row('Juneau Aquatic Center', 2), row('Eagle River YMCA', 3), row('Glacier Horse Stables', 4), row('Tundra Yoga', 5), row('The Zone', 6)])
+  ok(await req(boss, 'POST', '/api/finder/send', { ids: [id] })); await wait(() => one('SELECT merged FROM finds WHERE id=?', id)?.merged); const s = one('SELECT sheet_id FROM finds WHERE id=?', id)!.sheet_id
+  assert.deepEqual(names(s), ['Iron House Gym', 'The Zone', 'Tundra Yoga']); assert.deepEqual(all("SELECT business_name n, level, chain FROM found WHERE find_id=? AND moved IS NULL ORDER BY k", id).map((x) => [x.n, x.level, x.chain]), [['Juneau Aquatic Center', 'Check', ''], ['Eagle River YMCA', 'Confirmed', 'Franchise or national company'], ['Glacier Horse Stables', 'Check', '']])
+})
+
 test('searches started one by one can be sent together: each goes to its right sheet, and what two of them found goes in once', async () => {
   const boss = person('Gina Gyms'), fl = sheet('Gym (FL)', 'FL'), have = lead(fl, { business_name: 'Iron House', state: 'FL', town: 'Tampa', address: '9 Bay St', zip_code: '33601' })
   const a = find(boss.id, 'Gym in Florida', ['gym'], ['FL'], [{ business_name: 'Iron House Gym', town: 'Tampa', address: '9 Bay Street', zip_code: '33601', phone: '8135550001', email: 'hi@iron.test', email_score: 95 }, { business_name: 'Lift Lab', town: 'Miami', phone: '3055550002' }, { business_name: 'Lift Lab LLC', town: 'Miami', phone: '3055550003' }, { business_name: 'Big Chain', town: 'Miami', phone: '3055550004', chain: 'Franchise' }, { business_name: 'Maybe Gym', town: 'Miami', level: 'Check' }])

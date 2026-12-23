@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bigFor, KINDS } from '../server/kinds.ts'
 import { merge } from '../server/finder-worker.ts'
+import { ALONE, FRANCHISE, INSIDE, OTHER, strictJudge } from '../server/strictnames.ts'
 
 const gym = KINDS.find((k) => k.key === 'gym')!, big = bigFor([gym])
 let n = 0
@@ -22,5 +23,14 @@ test('a place only one directory calls a gym needs a name that says so, or proof
 })
 test('gym franchises are marked, also when they are written a little differently', () => {
   for (const x of ['[solidcore] South End Charlotte', 'The Bar Method', 'F45 Training Cary', 'Club Pilates', 'CycleBar', 'Orange Theory Fitness', 'Planet Fitness', "Gold's Gym", 'UFC GYM Raleigh', "Barry's", 'Jazzercise Fitness Center', 'Title Boxing Club', '9Round', 'Fit Body Boot Camp', 'CorePower Yoga', 'YogaSix']) assert.equal(judge(x).chain, 'Franchise or national company', x)
+})
+test('a last look at names: a website that mentions a gym does not make something else a gym', () => {
+  const last = strictJudge(gym)!, see = (business_name: string, why = 'Their website shows this work and this phone', sources = 'map') => last({ business_name, why, sources })
+  for (const x of ['Alexander Dawson Sports Fields', 'Deaconess Aquatic Center', 'Iron Horse Stables', 'Waterdogs Scuba and Safety, LLC', 'Community Park', 'Memorial Park Natatorium', 'Pritchette Physical Therapy', 'Kansas City United Tennis', 'Longview Recreation', 'NV Falcon Activity Center', 'Winchester Horse Farm', 'Salon Oasis Day Spa', 'Fleau Consulting LLC', 'Lakeshore Foundation', 'Skydive Toledo LLC', 'Merritt Properties', 'Hazleton Ball League', 'Nevada Firearms & Training']) assert.equal(see(x)?.why, OTHER, x)
+  for (const x of ['Reed College Sports Center', 'Marian University Weight Room', 'UL Lafayette Rec Sports', 'IU Student Recreational Sports Center', 'City of Newark Gym']) assert.equal(see(x)?.why, INSIDE, x)
+  for (const x of ['YMCA Creston, Iowa', "Gold's Gym: Seattle - Downtown", "Farrell's eXtreme Bodyshaping", 'KidStrong South Bend']) assert.equal(see(x)?.chain, FRANCHISE, x)
+  for (const x of ['The Zone', 'Swimming Dragon Tai Chi', 'The Ballet Physique', 'Barre Bliss St. Louis Park', 'Lift at Station Park', 'Excel Gymnastics', 'Rockstar Cheer Las Vegas', 'Flip Side Ninja Park', 'Nola Muscle Park', 'Foundation Athletics', 'The Farm Athletics', 'Coastal Rowing Studio', 'ROC Fitness & Recreation', 'Hype Tri-cities: Taekwondo & Activity Center', 'Tennis & Fitness of Troy', 'Studio Elevate', 'Krav Maga University', 'Oak Leaf Trail Cardio Workout']) assert.equal(see(x), null, x)
+  assert.equal(see('Goldenrod Solutions, LLC', 'An official list mentions this work', 'sba')?.why, ALONE); assert.equal(see('Goldenrod Solutions, LLC'), null); assert.equal(see('Iron Will Fitness LLC', 'An official list mentions this work', 'sba'), null)
+  for (const k of KINDS) if (k.key !== 'gym') assert.equal(strictJudge(k), null, k.key)
 })
 test('the gym names stay out of other searches', () => { const print = KINDS.find((k) => k.key === 'print_shop')!; assert.ok(!/row \?house/.test(bigFor([print]))); assert.ok(/planet fitness/.test(bigFor([print]))) })
