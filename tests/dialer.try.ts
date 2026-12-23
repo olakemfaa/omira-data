@@ -19,8 +19,7 @@ try {
   // Every button the caller needs is on the screen at once, and the page itself has nothing to scroll.
   const seen = async (p: any, what: string, names: any[], scroll = true) => { const h = p.viewportSize().height, bar = await p.locator('.phonebar').boundingBox().catch(() => null), low = bar && bar.y > 0 ? bar.y : h; for (const n of names) { const b = await p.getByRole('button', { name: n }).first().boundingBox(); assert.ok(b && b.y >= 0 && b.y + b.height <= low + 1, `${what}: ${n} is off the screen ${JSON.stringify(b)} of ${low}`) } if (scroll) assert.ok(await p.evaluate(() => { const m = document.getElementById('main')!; return m.scrollHeight <= m.clientHeight + 2 }), what + ' scrolls') ; await fits(p, what) }
   const ALL = ['Booking', 'Email', 'DM name', 'Call back time', 'Interested', 'Gatekeeper', 'Not interested', 'Do not call', 'No answer', 'Voicemail', 'Busy', 'Wrong number', /^Log call/] as any[]
-  // A pretend phone: the real one would open the phone app of this computer.
-  const begin = async (p: any, tap = 'click') => { await p.route('**/api/dialer/dial', async (r: any) => { const a = await r.fetch(), j = await a.json(); await r.fulfill({ response: a, json: a.ok() ? { ...j, provider: 'zoom' } : j }) }); run("UPDATE dial_sessions SET ended_at=? WHERE ended_at IS NULL", now()); run('DELETE FROM lead_leases'); await p.goto(url + '/sales/dialer'); await p.getByRole('button', { name: 'Start calling' })[tap](); await p.getByText(/^Calling in/).first().waitFor() }
+  const begin = async (p: any, tap = 'click') => {  run("UPDATE dial_sessions SET ended_at=? WHERE ended_at IS NULL", now()); run('DELETE FROM lead_leases'); await p.goto(url + '/sales/dialer'); await p.getByRole('button', { name: 'Start calling' })[tap](); await p.getByText(/^Calling in/).first().waitFor() }
 
   // PART=1 is the computer, PART=2 the phone, so they can run side by side.
   const part = process.env.PART
