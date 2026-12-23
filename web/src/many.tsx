@@ -25,10 +25,10 @@ export function Many({ label, any, more, find, options, value, onChange, ...f }:
 // ---------- positions ----------
 export type Jobs = 'office' | 'all' | string[]
 export type Kind = { k: string; office: boolean }
-const EVERY = 'All positions', OFFICE = 'Office jobs'
+const EVERY = 'All positions', OFFICE = 'What a virtual assistant does'
 export function jobsSaid(v: Jobs, kinds: Kind[]): string { if (v === 'all') return EVERY; if (v === 'office') return OFFICE; const o = kinds.filter((x) => x.office).map((x) => x.k), extra = v.filter((k) => !o.includes(k)); return o.every((k) => v.includes(k)) ? `${OFFICE} and ${extra.length} more` : v.length < 3 ? v.join(' and ') : `${v.length} kinds of job` }
 export function Positions({ kinds, value, onChange, count, ...f }: { kinds: Kind[]; value: Jobs; onChange: (v: Jobs) => void; count?: Map<string, number> } & Frame) {
   const office = kinds.filter((x) => x.office).map((x) => x.k), on = value === 'all' ? [] : value === 'office' ? office : value, whole = value !== 'all' && office.every((k) => on.includes(k))
   const put = (L: string[]) => onChange(!L.length || L.length === kinds.length ? 'all' : L.length === office.length && office.every((k) => L.includes(k)) ? 'office' : L), row = (x: Kind) => <Check key={x.k} label={<span className="many-row"><span>{x.k}</span>{count && <em>{num(count.get(x.k) ?? 0)}</em>}</span>} value={on.includes(x.k)} onChange={(y) => put(y ? [...on, x.k] : on.filter((k) => k !== x.k))} />
-  return <Shell label="Positions" text={jobsSaid(value, kinds)} {...f}><div className="many-list"><Check label={<b>{EVERY}</b>} value={value === 'all'} onChange={(y) => onChange(y ? 'all' : 'office')} /><Check label={<b>{OFFICE}</b>} help="What a virtual assistant can do" value={whole} onChange={(y) => put(y ? [...new Set([...on, ...office])] : on.filter((k) => !office.includes(k)))} /><div className="many-under">{kinds.filter((x) => x.office).map(row)}</div><b className="many-head">Other positions</b>{kinds.filter((x) => !x.office).map(row)}</div></Shell>
+  return <Shell label="Positions" text={jobsSaid(value, kinds)} {...f}><div className="many-list"><Check label={<b>{EVERY}</b>} value={value === 'all'} onChange={(y) => onChange(y ? 'all' : 'office')} /><Check label={<b>{OFFICE}</b>} value={whole} onChange={(y) => put(y ? [...new Set([...on, ...office])] : on.filter((k) => !office.includes(k)))} /><div className="many-under">{kinds.filter((x) => x.office).map(row)}</div><b className="many-head">Other remote jobs</b>{kinds.filter((x) => !x.office).map(row)}</div></Shell>
 }

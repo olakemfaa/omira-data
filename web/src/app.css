@@ -855,6 +855,7 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0 } fieldset.plain
 .between-cards { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px } .between-cards select { width: auto; max-width: 60% }
 .va-skills { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 12px; align-items: center } .va-card .member-acts { margin-top: auto } .va-card .member-acts .btn:first-child { grid-column: auto } .va-card .member-acts .btn:last-child:nth-child(odd) { grid-column: 1 / -1 }
 .va-top { display: flex; align-items: center; gap: 18px } .va-top .av.big { width: 112px; height: 112px; font-size: 34px } .va-top > .stack { flex: 1; min-width: 0 }
+.job-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px } .job-mail { overflow-wrap: anywhere }
 .job-line { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--soft) } .job-line svg { flex: none } .job-line b { color: var(--ink) }
 .job-tools { display: grid; justify-items: start; gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--line) } .job-filters { display: grid; width: 100%; grid-template-columns: minmax(200px, 1.6fr) repeat(3, minmax(0, 1fr)); gap: 10px }
 .job-all { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; min-height: 54px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--sunk) } .job-all label { gap: 12px; cursor: pointer }

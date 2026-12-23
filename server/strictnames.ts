@@ -2,7 +2,7 @@
 // a ball field or a stable a gym. It only makes a business less certain, never more, and it can run any number of times.
 import { bigFor, type Kind } from './kinds.ts'
 
-const phrase = (s: string) => new RegExp(`(?<![a-z0-9])(?:${s})(?![a-z0-9])`, 'i')
+export const phrase = (s: string) => new RegExp(`(?<![a-z0-9])(?:${s})(?![a-z0-9])`, 'i')
 export const INSIDE = 'Part of a school, city, hotel, building or other organization, not a business of its own', OTHER = 'The name suggests a different kind of business', ALONE = 'Only an official list mentions this work, and the name does not say so', FRANCHISE = 'Franchise or national company'
 export type Named = { business_name: string; why: string; sources: string }
 /** What is wrong with a name for this type of business, or null when nothing is. */

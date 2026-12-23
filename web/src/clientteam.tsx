@@ -19,7 +19,7 @@ export function ClientTeam({ row }: { row: any }) {
 
 /** The same number on other sheets, with what happened there. */
 /** What they are hiring for, so the caller can open with it. */
-export function HiringNote({ id }: { id: string }) { const d = useGet<any>(`/api/leads/${id}/hiring`), L = d.data?.ads ?? []; return L.length ? <p className="known-note"><BriefcaseBusiness size={16} /><span><b>They are hiring: {L.map((x: any) => x.title).join(', ')}.</b> <a className="link" href={L[0].url} target="_blank" rel="noopener noreferrer">See the job ad</a></span></p> : null }
+export function HiringNote({ id }: { id: string }) { const d = useGet<any>(`/api/leads/${id}/hiring`), L = d.data?.ads ?? []; return L.length ? <p className="known-note"><BriefcaseBusiness size={16} /><span><b>They want {L[0].way === 'Customer service' ? 'customer service' : L[0].way === 'Virtual assistant' ? 'a virtual assistant' : 'remote'}{L[0].way === 'Virtual assistant' ? '' : ' help'}: {L.map((x: any) => x.title).join(', ')}.</b> <a className="link" href={L[0].url} target="_blank" rel="noopener noreferrer">See the job ad</a></span></p> : null }
 export function AlsoOn({ rows }: { rows: any[] }) {
   return <div className="known-note"><Layers size={16} /><span><b>We know them from {rows.length === 1 ? 'another sheet' : `${num(rows.length)} other sheets`}.</b>{rows.map((r) => <small key={r.id}><A className="link" to={`/r/leads/${r.id}`}>{r.sheet ?? r.name}</A>: {r.do_not_call ? 'asked us not to call' : [r.last_outcome ?? (r.attempts ? 'called' : 'not called yet'), r.last_called_at && when(r.last_called_at)].filter(Boolean).join(', ')}{r.attempts > 1 && `, ${num(r.attempts)} calls`}</small>)}</span></div>
 }

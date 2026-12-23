@@ -9,7 +9,7 @@ import type { ModuleKey, Role } from '../../shared/schema.ts'
 import { savedMoment } from './personal-events.ts'
 export type User = { personalDates?: {birthday?:string;start_date?:string}; id: string; name: string; email: string; username: string | null; role: Role; status: string; phone: string | null; avatar: string | null; mfa: boolean; grants: Record<ModuleKey, number>; badge: string | null; brainOff: ModuleKey[]; staffId: string | null; staff: any; timezone: string | null; prefs: any; /** What is still missing from their staff record. */ todo?: string[] }
 export type Session = { joining?: { approve: boolean; invite: boolean }; executiveId?: string | null; workspace?: import('../../shared/workspaces.ts').ProfileInfo; user: User | null; site: { company: string; setup: boolean; needsCode: boolean; requests: boolean }; csrf: string; pushKey: string; unread: number; requests: number; chat: number }
-type Toast = { id: number; text: string; bad?: boolean; undo?: () => void }
+type Toast = { id: number; text: string; bad?: boolean; undo?: () => void; act?: [string, () => void] }
 type App = { session: Session | null; failed: string; version: number; theme: 'light' | 'dark'; toasts: Toast[]; brain: boolean; search: boolean; menu: boolean; ctx: { resource?: string; id?: string; page?: string; title?: string }; /** A message box is open or about to open, so the dialer waits. */ hold: boolean; /** The place on the dialer where a missed-call line goes. */ spot: HTMLElement | null }
 export const useApp = create<App>(() => ({ session: null, failed: '', version: 0, theme: 'light', toasts: [], brain: false, search: false, menu: false, ctx: {}, hold: false, spot: null }))
 export const set = useApp.setState, get = useApp.getState
@@ -85,7 +85,7 @@ export function stale(...starts: string[]) { for (const [u, w] of watching) if (
 export const qs = (o: Record<string, any>) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v)); const s = p.toString(); return s ? '?' + s : '' }
 
 let next = 1
-export const toast = (text: string, o: { bad?: boolean; undo?: () => void } = {}) => { const id = next++; set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, ...o }] })); setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), o.undo || o.bad ? 8000 : 3500) }
+export const toast = (text: string, o: { bad?: boolean; undo?: () => void; act?: [string, () => void] } = {}) => { const id = next++; set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, ...o }] })); setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), o.undo || o.bad || o.act ? 8000 : 3500) }
 export const oops = (e: unknown) => { if ((e as any)?.name !== 'AbortError') toast((e as Error).message || 'Something went wrong. Try again.', { bad: true }) }
 /** Runs a save or other action once, with a busy flag and a clear message when it fails. */
 export function useAct() { const [busy, setBusy] = useState(false), on = useRef(false); const act = useCallback(async (f: () => Promise<unknown>, done?: string) => { if (on.current) return false; on.current = true; setBusy(true); try { await f(); if (done) toast(done); return true } catch (e) { oops(e); return false } finally { on.current = false; setBusy(false) } }, []); return [busy, act] as const }

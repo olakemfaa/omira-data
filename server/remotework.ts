@@ -18,7 +18,6 @@ const FAR: [string, RegExp][] = [
   ['Accounting and tax', /\b((?:senior |staff |tax |junior )?accountant|cpa|tax (?:preparer|associate|professional|manager|specialist|senior)|controller|auditor|audit associate|financial analyst|enrolled agent|loan (?:officer|processor))\b/i],
   ['Sales', /\b((?:inside |outside |field |b2b )?sales (?:representative|rep|associate|consultant|executive|specialist|person|agent|manager|professional|advisor)|salesperson|account (?:executive|manager|representative)|business development (?:manager|associate|executive)|estimator|leasing (?:agent|consultant)|marketing (?:manager|director|specialist))\b/i],
   ['Design', /\b(graphic (?:designer|artist)|(?:web|production) (?:designer|artist)|designer)\b/i],
-  ['Other remote jobs', /\b((?:[a-z]+ )?(?:manager|supervisor|director|recruiter|writer|editor|analyst|coordinator)|team lead(?:er)?)\b/i],
 ]
 /** Work with the hands, or with people in the room. Never shown, whatever else the ad says. */
 const HANDS: RegExp[] = [
@@ -28,16 +27,19 @@ const HANDS: RegExp[] = [
   /\b((?:certified )?(?:personal|fitness|athletic) (?:trainer|instructor|coach)|group (?:fitness|exercise) instructor|(?:yoga|pilates|spin|swim|dance|gymnastics|martial arts|boxing|crossfit|zumba) (?:instructor|teacher|coach)|strength (?:and conditioning )?coach|trainer|coach|instructor|lifeguard)\b/i,
   /\b((?:senior |junior |digital |offset )?(?:press|printing press|print|prepress|bindery|embroidery|large format|laser|cnc|plotter) (?:operator|technician|specialist|assistant|worker)|screen ?printer|sign (?:installer|fabricator|maker)|(?:interior|floral) designer|pressman)\b/i,
   /\b((?:delivery |truck |cdl |cdl-a |bus |van |shuttle |route |box truck )?driver|courier|warehouse (?:associate|worker|clerk|manager|supervisor|staff|person|lead)|fork ?lift operator|(?:order )?picker|packer|mover|package handler|material handler|(?:shipping|receiving|inventory|shipping and receiving) (?:clerk|associate|specialist|coordinator)|stocker|merchandiser)\b/i,
-  /\b((?:hvac|service|lawn|irrigation|field|maintenance|installation|pest control|auto(?:motive)?|it|lab) (?:technician|tech)|technician|mechanic|installer|electrician|plumber|welder|carpenter|machinist|painter|roofer|maintenance (?:worker|person|man|assistant|mechanic)|grounds ?keeper|landscaper|(?:landscape|construction|general|lawn) (?:laborer|foreman|crew member|crew leader)|laborer|crew (?:member|leader|lead)|foreman|superintendent|machine operator|equipment operator|production (?:worker|associate)|engineer|detailer|arborist)\b/i,
+  /\b((?:hvac|service|lawn|irrigation|field|maintenance|installation|pest control|auto(?:motive)?|it|lab) (?:technician|tech)|technician|mechanic|installer|electrician|plumber|welder|carpenter|machinist|painter|roofer|locksmith|craftmaster|(?:plant|boiler|crane) operator|maintenance (?:worker|person|man|assistant|mechanic)|grounds ?keeper|landscaper|(?:landscape|construction|general|lawn) (?:laborer|foreman|crew member|crew leader)|laborer|crew (?:member|leader|lead)|foreman|superintendent|machine operator|equipment operator|production (?:worker|associate)|engineer|detailer|arborist)\b/i,
   /\b((?:line |prep |head )?cook|chef|(?:food )?server|waiter|waitress|bartender|dishwasher|barista|host(?:ess)?|kitchen (?:staff|assistant|helper|manager)|banquet (?:server|captain)|food service (?:worker|assistant|aide)|concierge|bell(?:man|hop)|front of house (?:staff|manager))\b/i,
 ]
 export const OFFICE = DESK.map((r) => r[0]), KINDS = [...OFFICE, ...FAR.map((r) => r[0])]
+/** The same words, another trade: planning a building site, or work that needs a licence. */
+const NOT_VA = /\b(?:project|construction|master|production|maintenance|controls|p6|principle|principal|proposal|programs?|port|dining|site)\b.*\b(?:schedul|operations coordinator)|\bschedul\w*\b.*\b(?:planner|planning|construction|p6|conversion|controls)\b|\blicen[cs]ed\b|\bseries (?:6|7|63)\b|\bdirector\b|\bvice president\b|\bcase manager\b|\b(?:medical )?cod(?:er|ing)\b/i
 type Role = { k: string; re: RegExp; hands: boolean; desk: boolean }
 const VIRTUAL = DESK[0]![1]
 /** What kind of job a title is. A title that names work with the hands is that, also when it names an office job next to it. */
 export function roleIn(t: string): Role | null {
   if (VIRTUAL.test(t)) return { k: 'Virtual assistant', re: VIRTUAL, hands: false, desk: true }
   const h = HANDS.find((r) => r.test(t)); if (h) return { k: '', re: h, hands: true, desk: false }
+  if (NOT_VA.test(t)) return null
   const d = DESK.find((r) => r[1].test(t)); if (d) return { k: d[0], re: d[1], hands: false, desk: true }
   const f = FAR.find((r) => r[1].test(t)); return f ? { k: f[0], re: f[1], hands: false, desk: false } : null
 }
@@ -57,6 +59,8 @@ const NOT_REMOTE = /\b(?:not (?:a |an )?(?:fully )?(?:remote|work[- ]from[- ]hom
 /** Signs that somebody has to be there. Enough to leave out a customer service ad that does not say it is remote. */
 const THERE = /\b(?:on-?site|in[- ]person|in[- ]office|in[- ]store|(?:in|at|to|from) (?:our|the) (?:[\w'-]+ ){0,3}(?:office|location|facility|shop|store|plant|warehouse|branch|showroom)|our (?:[\w'-]+ ){0,2}(?:office|location|facility|shop|store|showroom)s?|local residents?|must (?:live|reside)|resid(?:e|ing) (?:in|near)|within \d+ miles|commut(?:e|ing|able)|relocat\w+|reliable transportation|driver'?s licen[cs]e|walk[- ]ins?|counter|greet\w*|front desk|lift(?:ing)? (?:up to |at least )?\d+|\d+ ?(?:lbs?|pounds))\b/i
 const PLACE = /(?:,\s*[A-Z]{2}\b(?!\w)|\b\d{5}\b|\((?:on-?site|in[- ]office)[^)]*\)|\b(?:on-?site|in[- ]office)\b)/
+/** A town or a ZIP code in an ad that never says remote is where the work is. */
+const TOWN = /,\s*(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b(?:\s+\d{5})?|\b\d{5}-\d{4}\b/
 const TOIL = /\b(?:scrub\w*|mop\w*|vacuum\w*|dusting|sweep\w*|wip(?:e|ing) down|empty(?:ing)? (?:the )?trash|ladders?|climb\w*|power wash\w*|heavy lifting|fork ?lift|steel[- ]toe\w*|roof\w*|gutters?|clean(?:ing)? (?:of )?(?:designated|assigned|restrooms?|bathrooms?|floors|windows|surfaces|homes|houses|kitchens)|install (?:\w+ )?(?:gutters?|signs?|units?|flooring)|drive (?:a |the )?(?:van|truck|company))\b/gi
 /** Words that only stand in a real ad. A title on its own, in a list of "roles we have", has none of them. */
 const ASKS: RegExp[] = [/\bresponsib\w+|\bduties\b|what you(?:'ll| will) do/i, /\brequire\w*|\bqualif\w+|\bmust have\b/i, /\bexperience\b/i, /\$\s?\d|\bsalary\b|\bper hour\b|\bhourly\b|\bcompensation\b/i, /\bfull[- ]time\b|\bpart[- ]time\b|\bhours\b|\bmonday\b/i, /\bapply\b|\bresume\b/i]
@@ -64,19 +68,19 @@ export const isAd = (body: string) => body.replace(/\s+/g, ' ').length >= 140 &&
 
 export type Way = 'Remote' | 'Virtual assistant' | 'Customer service'
 export const WAYS: Way[] = ['Remote', 'Virtual assistant', 'Customer service']
-export type No = 'physical' | 'onsite' | 'unproven'
-export const WHY_NOT: Record<No, string> = { physical: 'Physical work', onsite: 'Office work in person, or not said to be remote', unproven: 'Only a job title, no real ad' }
+export type No = 'physical' | 'onsite' | 'unproven' | 'other'
+export const WHY_NOT: Record<No, string> = { physical: 'Physical work', onsite: 'Office work in person, or not said to be remote', unproven: 'Only a job title, no real ad', other: 'Another kind of job' }
 export type Verdict = { way: Way; role: string; no?: undefined } | { no: No; way?: undefined; role?: undefined }
 /** `known`: this list only holds remote jobs. `said`: one sentence that says they are hiring, so there is no longer ad to look for. */
 export function judge(title: string, body: string, o: { known?: boolean; said?: boolean; allRemote?: boolean } = {}): Verdict {
-  const r = roleIn(title); if (!r || r.hands) return { no: 'physical' }
+  const r = roleIn(title); if (!r) return { no: 'other' }; if (r.hands) return { no: 'physical' }
   const toil = new Set([...body.matchAll(TOIL)].map((m) => m[0].toLowerCase().slice(0, 5))).size, stated = IN_TITLE.test(title) || IN_BODY.test(body) || !!o.allRemote
   if (toil >= (stated || o.known ? 3 : 2)) return { no: 'physical' }
   if (NOT_REMOTE.test(`${title}\n${body}`)) return { no: 'onsite' }
-  if (r.k === 'Virtual assistant') return o.known || o.said || stated || isAd(body) ? { way: 'Virtual assistant', role: r.k } : { no: 'unproven' }
+  if (r.k === 'Virtual assistant') /* The word virtual alone proves nothing: the title has it already. */ return o.known || o.said || o.allRemote || /remote/i.test(title) || IN_BODY.test(body) || isAd(body) ? { way: 'Virtual assistant', role: r.k } : { no: 'unproven' }
   if (o.known || stated) return { way: 'Remote', role: r.k }
   if (r.k !== 'Customer service') return { no: r.desk && !o.said && !isAd(body) ? 'unproven' : 'onsite' }
-  if (PLACE.test(title) || THERE.test(body) || /\bdispatch/i.test(title)) return { no: 'onsite' }
+  if (PLACE.test(title) || TOWN.test(body) || THERE.test(body) || /\bdispatch/i.test(title)) return { no: 'onsite' }
   return o.said || isAd(body) ? { way: 'Customer service', role: r.k } : { no: 'unproven' }
 }
 /** "All of our positions are remote" settles it for every job on the page. */
