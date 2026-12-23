@@ -2,13 +2,13 @@
 // ENGINE=webkit uses the engine of Safari. Made-up businesses, a pretend mail server, and no real calls.
 import { createServer, type Socket } from 'node:net'
 import assert from 'node:assert/strict'
-import { Settings } from 'luxon'
+import { DateTime, Settings } from 'luxon'
 import { start } from './kit.ts'
 
 const got: string[] = [], smtp = createServer((s: Socket) => { let body = false, buf = ''; s.on('error', () => undefined); s.write('220 pretend ready\r\n'); s.on('data', (d) => { buf += d.toString(); for (;;) { if (body) { const e = buf.indexOf('\r\n.\r\n'); if (e < 0) return; got.push(buf.slice(0, e).replace(/=\r\n/g, '')); buf = buf.slice(e + 5); body = false; s.write('250 kept\r\n'); continue } const i = buf.indexOf('\r\n'); if (i < 0) return; const l = buf.slice(0, i); buf = buf.slice(i + 2); if (/^EHLO/i.test(l)) s.write('250-pretend\r\n250 AUTH PLAIN\r\n'); else if (/^AUTH/i.test(l)) s.write('235 in\r\n'); else if (/^DATA/i.test(l)) { body = true; s.write('354 go\r\n') } else if (/^QUIT/i.test(l)) s.end('221 bye\r\n'); else s.write('250 ok\r\n') } }) })
 await new Promise<void>((y) => smtp.listen(0, '127.0.0.1', y)); const port = (smtp.address() as any).port
 // A Tuesday at 11 in New York, so the emails about a missed call make sense at any hour this runs.
-const noon = Date.parse('2026-12-22T16:00:00Z'), real = Date.now(); Settings.now = () => noon + (Date.now() - real)
+const noon = DateTime.now().setZone('America/New_York').set({ hour: 11, minute: 0 }).toMillis(), real = Date.now(); Settings.now = () => noon + (Date.now() - real)
 const k = await start('dialer'), { insert, uuid, now, one, run, count, url, st, fits, shot } = k
 try {
   const sam = k.user('Sam Setter', 'setter', { calls: 1, dialer: 3, meetings: 1, followups: 1, leads: 2, outbox: 1 }), boss = k.user('Olive Owner', 'owner'), sheet = uuid(), camp = uuid(); void boss
@@ -22,6 +22,9 @@ try {
   // A pretend phone: the real one would open the phone app of this computer.
   const begin = async (p: any, tap = 'click') => { await p.route('**/api/dialer/dial', async (r: any) => { const a = await r.fetch(), j = await a.json(); await r.fulfill({ response: a, json: a.ok() ? { ...j, provider: 'zoom' } : j }) }); run("UPDATE dial_sessions SET ended_at=? WHERE ended_at IS NULL", now()); run('DELETE FROM lead_leases'); await p.goto(url + '/sales/dialer'); await p.getByRole('button', { name: 'Start calling' })[tap](); await p.getByText(/^Calling in/).first().waitFor() }
 
+  // PART=1 is the computer, PART=2 the phone, so they can run side by side.
+  const part = process.env.PART
+  if (part !== '2') {
   const p = await k.page(sam.id, { viewport: { width: 1366, height: 768 } }); await begin(p); const btn = (n: any) => p.getByRole('button', { name: n }).first(), ringing = async (n: number) => { await p.waitForFunction(() => /Ringing/.test(document.querySelector('.con-now')?.textContent ?? '')); await p.waitForTimeout(80); assert.equal(count('SELECT COUNT(*) n FROM calls'), n); assert.equal(sess().state, 'dialing') }
   assert.ok(await btn('No answer').isDisabled()); await shot(p, 'desk-ready'); await ringing(1); await seen(p, 'laptop', ALL); await shot(p, 'desk-calling')
   // Nobody answered: one press, and the next call goes out by itself.
@@ -33,7 +36,7 @@ try {
   // A booking.
   await btn('Booking').click(); await p.getByRole('button', { name: 'Tomorrow 10 AM' }).click(); await p.getByText(/For them/).waitFor(); await seen(p, 'laptop with a booking', [/^Log call/]); await shot(p, 'desk-booking'); await btn(/^Log call/).click(); const mbox = p.locator('dialog[open]').last(); await mbox.getByText(/the meeting details/).first().waitFor(); assert.equal(lastCall().outcome, 'Meeting booked'); assert.equal(count('SELECT COUNT(*) n FROM calls'), 3, 'the message box holds the next call'); await mbox.getByRole('button', { name: 'Not now' }).click(); await ringing(4)
   // They answered and nothing was got: the result, then Log call. A wrong press can be put right.
-  await btn('Not interested').click(); await btn(/^Log call/).click(); await ringing(5); assert.equal(lastCall().outcome, 'Not interested'); await p.getByRole('button', { name: 'Change', exact: true }).click(); const side = p.locator('dialog.side[open]'); await side.getByRole('button', { name: /^Interested/ }).click(); await side.getByRole('button', { name: 'Save the result' }).click(); await side.waitFor({ state: 'hidden' }); assert.equal(lastCall().outcome, 'Interested')
+  await btn('Not interested').click(); await btn(/^Log call/).click(); await ringing(5); assert.equal(lastCall().outcome, 'Not interested'); await p.getByRole('button', { name: 'Change', exact: true }).click(); const side = p.locator('dialog.side[open]'); await side.getByRole('button', { name: /^Gatekeeper/ }).click(); await side.getByRole('button', { name: 'Save the result' }).click(); await side.waitFor({ state: 'hidden' }); assert.equal(lastCall().outcome, 'Gatekeeper')
   // Keys: 9 is voicemail, and Stop auto-dial holds the next call until it is wanted again.
   await btn('Stop auto-dial').click(); await p.locator('.con-help').click(); await p.keyboard.press('9'); await btn('Call now').waitFor(); await p.waitForTimeout(700); assert.equal(count('SELECT COUNT(*) n FROM calls'), 5); await btn('Resume auto-dial').click(); await ringing(6)
 
@@ -47,8 +50,9 @@ try {
   // Somebody answered and wants it in writing: the email about us is ticked already.
   await btn('Email requested').click(); assert.ok(await p.getByRole('checkbox', { name: 'Email them about us' }).isChecked()); await btn(/^Log call/).click(); await ringing(11); await p.waitForTimeout(600); const m = got.at(-1)!; assert.match(m, /Thank you for speaking with me today/); assert.match(m, /1 Demo Street/); assert.match(m, /\/stop\//); assert.equal(count("SELECT COUNT(*) n FROM outbox WHERE kind='talk' AND state='sent'"), 1)
   await p.goto(url + '/sales/messages'); await p.getByText('After a talk').first().waitFor(); await fits(p, 'messages'); await p.setViewportSize({ width: 1920, height: 1080 }); await p.goto(url + '/sales/dialer'); await btn('Booking').waitFor(); await seen(p, 'big screen', ALL); await shot(p, 'desk-big')
+  }
 
   // The same on a phone: everything for a call fits above the bar at the bottom.
-  for (const look of ['dark', 'light']) { const q = await k.page(sam.id, k.phone, look); await begin(q, 'tap'); await q.waitForFunction(() => /Ringing/.test(document.querySelector('.con-now')?.textContent ?? '')); await q.waitForTimeout(500); await shot(q, 'phone-' + look); await seen(q, 'phone', ALL, false); await q.getByRole('button', { name: 'Call back time' }).tap(); await q.getByRole('button', { name: 'In 1 hour' }).tap(); await q.waitForTimeout(400); await shot(q, 'phone-callback-' + look); await seen(q, 'phone call back', [/^Log call/] as any, false); await q.getByRole('button', { name: /^Log call/ }).first().tap(); await q.getByText(/^Last:/).waitFor(); await shot(q, 'phone-full-' + look, true); await q.context().close() }
+  if (part !== '1') for (const look of ['dark', 'light']) { const q = await k.page(sam.id, k.phone, look); await begin(q, 'tap'); await q.waitForFunction(() => /Ringing/.test(document.querySelector('.con-now')?.textContent ?? '')); await q.waitForTimeout(500); await shot(q, 'phone-' + look); await seen(q, 'phone', ALL, false); await q.getByRole('button', { name: 'Call back time' }).tap(); await q.getByRole('button', { name: 'In 1 hour' }).tap(); await q.waitForTimeout(400); await shot(q, 'phone-callback-' + look); await seen(q, 'phone call back', [/^Log call/] as any, false); await q.getByRole('button', { name: /^Log call/ }).first().tap(); await q.getByText(/^Last:/).waitFor(); await shot(q, 'phone-full-' + look, true); await q.context().close() }
   assert.deepEqual(k.errors, []); k.state.passed = true; console.log('dialer: PASS')
 } finally { smtp.close(); await k.stop() }

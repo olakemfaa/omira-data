@@ -15,7 +15,7 @@ import { AlsoOn, HiringNote } from './clientteam.tsx'
 
 /** The calling screen is exactly as tall as the room under the top bar, so nobody scrolls between a call and its result. */
 function useFit(on: boolean) {
-  const box = useRef<HTMLDivElement>(null), fit = () => { const m = document.getElementById('main'), e = box.current; if (!m || !e) return; const h = Math.max(560, Math.floor(m.clientHeight - (e.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop) - 14)) + 'px'; if (e.style.getPropertyValue('--con-h') !== h) e.style.setProperty('--con-h', h) }
+  const box = useRef<HTMLDivElement>(null), fit = () => { const m = document.getElementById('main'), e = box.current; if (!m || !e) return; const h = Math.max(500, Math.floor(m.clientHeight - (e.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop) - 14)) + 'px'; if (e.style.getPropertyValue('--con-h') !== h) e.style.setProperty('--con-h', h) }
   useLayoutEffect(() => { if (on) fit() }); useEffect(() => { if (!on) return; addEventListener('resize', fit); const t = setInterval(fit, 700); return () => { removeEventListener('resize', fit); clearInterval(t) } }, [on]); return box
 }
 const RESULT_OF: Record<string, string> = { sent: 'email sent', opened: 'email opened in their own app', failed: 'the email did not go', waiting: 'email on its way', sending: 'email on its way' }

@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import { AlarmClock, Bell, CalendarCheck, CalendarClock, Check as Tick, ChevronDown, Phone, PhoneCall, Trophy, Users, X } from 'lucide-react'
 import { gradeOf } from '../../shared/schema.ts'
-import { api, can, day, go, many, monthName, ngn, num, oops, stale, time, todayIso, useAct, useGet, useParams, usePage, useWide, when } from './lib.ts'
+import { api, can, day, go, many, monthName, ngn, num, oops, stale, time, todayIso, useAct, useGet, useParams, usePage, usePath, useWide, when } from './lib.ts'
 import { A, Alert, Avatar, Button, Card, Confirm, Dialog, Empty, Figures, Head, Load, Pick, Tag, Text, Wide } from './ui.tsx'
 import { bothTime, bothWhen } from './zones.tsx'
 import { Bars, ChartCard, Columns } from './charts.tsx'
@@ -56,10 +56,10 @@ function PushNudge() {
 export function AlertBar() { return <><AlertRows /><SendHost /><ConnectHost /><PushNudge /><AskHost /></> }
 function AlertRows() {
   const [all, setAll] = useState(false), [confirm, setConfirm] = useState<any>(null), [next, setNext] = useState<any>(null)
-  const on = can('followups', 1) || can('meetings', 1), d = useGet<any>(on ? '/api/alerts' : null, 30), x = d.data, wide = useWide(760)
+  const on = can('followups', 1) || can('meetings', 1), d = useGet<any>(on ? '/api/alerts' : null, 30), x = d.data, dialing = usePath() === '/sales/dialer', wide = useWide(760) && !dialing
   if (!x) return null
   const now = Date.now(), due = x.callbacks.filter((c: any) => Date.parse(c.due_at) <= now), later = x.callbacks.filter((c: any) => Date.parse(c.due_at) > now), close = x.meetings.filter((m: any) => Date.parse(m.starts_at) - now <= 60 * 60_000)
-  const shut = (kind: string, ids: string[] = []) => (x.hold && !['team', 'confirm', 'nextstep'].includes(kind) ? undefined : () => void api('POST', '/api/alerts/close', { kind, ids }).then(d.put).catch(oops)), called = due.filter((c: any) => c.call), todo = due.filter((c: any) => !c.call), left = Math.max(todo.length, x.late - called.length)
+  const shut = (kind: string, ids: string[] = []) => (x.hold && !['team', 'confirm', 'nextstep'].includes(kind) ? undefined : () => void api('POST', '/api/alerts/close', { kind, ids }).then(d.put).catch(oops)), /* In the dialer the call itself is on the screen already. */ called = due.filter((c: any) => c.call && !(dialing && c.call === 'dialer')), todo = due.filter((c: any) => !c.call), left = Math.max(todo.length, x.late - due.filter((c: any) => c.call).length)
   const rows: ReactNode[] = [], names: string[] = []
   for (const c of called) rows.push(<div key={c.id} className="must-row warn press"><button type="button" className="must-press" onClick={() => (c.call === 'dialer' ? go('/sales/dialer') : dispatchEvent(new Event('call-open')))}><PhoneCall size={19} /><span className="grow"><b>You called {c.business_name ?? 'a lead'}. What happened?</b><small>This callback is finished when the call has a result.</small></span><span className="btn small main">Finish the call</span></button><Shut onClose={shut('callbacks', [c.id])} /></div>)
   if (todo.length) rows.push(<CallRow key="due" c={todo.find((c: any) => c.phone && c.lead_id) ?? todo[0]} n={left} due onClose={shut('callbacks')} />)
