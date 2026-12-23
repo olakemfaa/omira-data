@@ -32,7 +32,7 @@ const HANDS: RegExp[] = [
 ]
 export const OFFICE = DESK.map((r) => r[0]), KINDS = [...OFFICE, ...FAR.map((r) => r[0])]
 /** The same words, another trade: planning a building site, or work that needs a licence. */
-const NOT_VA = /\b(?:project|construction|master|production|maintenance|controls|p6|principle|principal|proposal|programs?|port|dining|site)\b.*\b(?:schedul|operations coordinator)|\bschedul\w*\b.*\b(?:planner|planning|construction|p6|conversion|controls)\b|\blicen[cs]ed\b|\bseries (?:6|7|63)\b|\bdirector\b|\bvice president\b|\bcase manager\b|\b(?:medical )?cod(?:er|ing)\b/i
+const NOT_VA = /\bcustomer success\b.*\bmanager\b|\b(?:enterprise|graduate|principal)\b.*\bmanager\b|\b(?:senior|sr\.?) manager\b|\b(?:project|construction|master|production|maintenance|controls|p6|principle|principal|proposal|programs?|port|dining|site)\b.*\b(?:schedul|operations coordinator)|\bschedul\w*\b.*\b(?:planner|planning|construction|p6|conversion|controls)\b|\blicen[cs]ed\b|\bseries (?:6|7|63)\b|\bdirector\b|\bvice president\b|\bcase manager\b|\b(?:medical )?cod(?:er|ing)\b/i
 type Role = { k: string; re: RegExp; hands: boolean; desk: boolean }
 const VIRTUAL = DESK[0]![1]
 /** What kind of job a title is. A title that names work with the hands is that, also when it names an office job next to it. */

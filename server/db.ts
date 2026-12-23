@@ -97,7 +97,7 @@ CREATE INDEX IF NOT EXISTS hiring_checks_site ON hiring_checks(site);
 CREATE TABLE IF NOT EXISTS job_ads (id TEXT PRIMARY KEY, lead_id TEXT, site TEXT, title TEXT, role TEXT, url TEXT, snippet TEXT, posted_on TEXT, state TEXT, found_at TEXT, seen_at TEXT, gone_at TEXT, by_id TEXT, state_at TEXT);
 CREATE INDEX IF NOT EXISTS job_ads_lead ON job_ads(lead_id);
 CREATE INDEX IF NOT EXISTS job_ads_state ON job_ads(state, found_at);
-CREATE TABLE IF NOT EXISTS web_jobs (id TEXT PRIMARY KEY, source TEXT, guid TEXT UNIQUE, company TEXT, ckey TEXT, title TEXT, role TEXT, way TEXT, url TEXT, snippet TEXT, pay TEXT, posted_on TEXT, expires_on TEXT, state TEXT, why TEXT, lead_id TEXT, website TEXT, how TEXT, phone TEXT, email TEXT, person TEXT, person_title TEXT, found_at TEXT, seen_at TEXT, gone_at TEXT, added_by TEXT, added_at TEXT, by_id TEXT, state_at TEXT);
+CREATE TABLE IF NOT EXISTS web_jobs (id TEXT PRIMARY KEY, source TEXT, guid TEXT UNIQUE, company TEXT, ckey TEXT, title TEXT, role TEXT, way TEXT, url TEXT, snippet TEXT, pay TEXT, posted_on TEXT, expires_on TEXT, state TEXT, why TEXT, lead_id TEXT, website TEXT, how TEXT, phone TEXT, email TEXT, found_at TEXT, seen_at TEXT, gone_at TEXT, added_by TEXT, added_at TEXT, by_id TEXT, state_at TEXT);
 CREATE INDEX IF NOT EXISTS web_jobs_state ON web_jobs(state, found_at);
 CREATE INDEX IF NOT EXISTS web_jobs_company ON web_jobs(ckey);
 CREATE TABLE IF NOT EXISTS web_runs (id TEXT PRIMARY KEY, at TEXT, done_at TEXT, by_id TEXT, asked INTEGER, read INTEGER, fresh INTEGER, failed INTEGER, note TEXT);
