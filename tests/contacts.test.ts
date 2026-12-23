@@ -24,8 +24,8 @@ test('who decides, and which address to write to', () => {
   const L = ['compliance@demo.com', 'info@demo.com', 'jobs@demo.com', 'pat.jones@demo.com', 'x@other.com']; assert.equal(bestMail(L, 'demo.com', 'Pat Jones'), 'pat.jones@demo.com'); assert.equal(bestMail(L, 'demo.com', 'Kim Bell'), 'jobs@demo.com'); assert.equal(bestMail(['compliance@demo.com', 'info@demo.com'], 'demo.com', ''), 'info@demo.com'); assert.equal(bestMail(['compliance@demo.com', 'x@other.com'], 'demo.com', ''), '')
 })
 test('people on a team page, without reviews from other companies or words that are not names', () => {
-  const T = '<h3>Pat Jones</h3><p>Founder &amp; CEO</p><h3>Dr. Kim Bell, CPA</h3><p>Office Manager</p><h3>Lee Park</h3><p>Bookkeeper</p><h3>Sam Stone</h3><p>CEO, Another Firm</p><h3>Shipping Options</h3><p>Operations Manager</p><p>see our shipping options</p>'
-  assert.deepEqual(staff(T, 'Demo Ledger'), [{ name: 'Pat Jones', title: 'Founder & CEO' }, { name: 'Kim Bell', title: 'Office Manager' }])
+  const T = '<h3>Pat Jones</h3><p>Founder &amp; CEO</p><h3>Dr. Kim Bell, CPA</h3><p>Office Manager</p><h3>Lee Park</h3><p>Bookkeeper</p><h3>Sam Stone</h3><p>CEO, Another Firm</p><h3>Shipping Options</h3><p>Operations Manager</p><h3>Vitreoretinal Surgeon</h3><p>CEO</p><h3>Olumide Demo</h3><p>President</p><p>see our shipping options</p>'
+  assert.deepEqual(staff(T, 'Demo Ledger'), [{ name: 'Pat Jones', title: 'Founder & CEO' }, { name: 'Kim Bell', title: 'Office Manager' }, { name: 'Olumide Demo', title: 'President' }])
 })
 test('robots.txt is kept to, and a closed website is left alone', async () => {
   sites.set('https://noread.com/robots.txt', 'User-agent: *\nDisallow: /'); sites.set('https://noread.com', FILL); opened.length = 0; assert.equal(await readSite('https://noread.com', 'No Read'), 'closed'); assert.deepEqual(opened, ['https://noread.com/robots.txt'])
@@ -37,6 +37,8 @@ test('a website found from the name, its email, owner, phone and place', async (
   const f = await contactsOf({ name: 'Demo Ledger LLC' }); assert.deepEqual([f.website, f.state, f.town, f.zip], ['https://demoledger.com', 'NY', 'Albany', '12207']); assert.match(f.phone, /5184349123/); assert.deepEqual([f.mails[0]!.v, f.mails[0]!.sure], ['pat@demoledger.com', true]); assert.deepEqual(f.people.map((p) => p.name), ['Pat Jones', 'Kim Bell']); assert.match(f.mails[0]!.from, /worked out from the name/)
   // The same single word on an unusual address could be anybody, so it is only a maybe.
   sites.set('https://savorix.io', `<title>Savorix</title>Savorix ${FILL} United States hello@savorix.io`); const g = await contactsOf({ name: 'Savorix' }); assert.deepEqual([g.mails[0]!.v, g.mails[0]!.sure, g.phone], ['hello@savorix.io', false, ''])
+  // Words that follow CEO are not always somebody.
+  sites.set('https://demoguard.com', `<title>Demo Guard</title>Demo Guard ${FILL}<a href="/about">About</a>`); sites.set('https://demoguard.com/about', '<p>Learn about CEO Fraud Ransomware today. CEO Zephyrine Quillfeather, 1 Main St, Albany, NY 12207</p>'); const h = await contactsOf({ name: 'Demo Guard' }); assert.ok(!h.people.some((p) => /Fraud/.test(p.name))); assert.ok(h.people.every((p) => !p.sure), 'a name nobody can confirm is only possible')
   sites.set('https://demobooks.com', `<title>Other</title>${FILL}`); assert.equal((await contactsOf({ name: 'Demo Books' })).website, '', 'a page that does not say the name')
 })
 test('public lists: a match needs the phone, the website or the state, or it is only a possible one', async () => {
