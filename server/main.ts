@@ -53,7 +53,7 @@ import { issue, workshopRoutes } from './workshop.ts'
 import { sync, zoomRoutes } from './zoom.ts'
 import { phoneRoutes } from './phone.ts'
 import { rcSync, ringcentralRoutes } from './ringcentral.ts'
-import { telegramRoutes } from './telegram.ts'
+import { telegramBeat, telegramRoutes } from './telegram.ts'
 import { checkAlerts, healthBeat, heartbeat, noticeDowntime, stopped, taskFailed, taskOk } from './alerts.ts'
 import { restoreAll, tend } from './r2.ts'
 
@@ -78,7 +78,7 @@ if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].to
   let stopping = false; const stop = async () => { if (stopping) return; stopping = true; timers.forEach(clearInterval); try { stopped() } catch { /* the database may already be closed */ } closeDoor(); stopJobs(); stopFinds(); stopMailcheck(); stopEngines(); await app.close().catch(() => undefined); closeDb(); process.exit((globalThis as any).omiraExit ?? 0) }; for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(s, stop)
   try { await app.listen({ host: config.host, port: config.port }) } catch (e: any) { log('error', e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. OMIRA DATA may already be running.` : String(e)); process.exit(1) }
   const getReady = setTimeout(warm, 20_000); getReady.unref()
-  noticeDowntime(); every(1, heartbeat, 'heartbeat'); every(5, checkAlerts, 'alert check'); every(10, healthBeat, 'health heartbeat'); every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(1, sendWaiting, 'missed-call emails'); every(10, checkTexts, 'text check'); every(1, () => void hiringStep(), 'hiring search'); every(20, hiringNews, 'hiring news'); every(5, checkReplies, 'email replies'); every(20, staleHandbooks, 'handbook check'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(10, tend, 'R2 storage'); every(15, () => sync(2), 'zoom check'); every(5, () => rcSync(6), 'RingCentral check'); every(10, wakeUp, 'Omira Brain'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
+  noticeDowntime(); every(1, heartbeat, 'heartbeat'); every(5, checkAlerts, 'alert check'); every(10, healthBeat, 'health heartbeat'); every(1, remind, 'reminders'); every(5, closeForgotten, 'time clock'); every(1, sendWaiting, 'missed-call emails'); every(10, checkTexts, 'text check'); every(1, () => void hiringStep(), 'hiring search'); every(20, hiringNews, 'hiring news'); every(5, checkReplies, 'email replies'); every(20, staleHandbooks, 'handbook check'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(10, tend, 'R2 storage'); every(15, () => sync(2), 'zoom check'); every(5, () => rcSync(6), 'RingCentral check'); every(10, wakeUp, 'Omira Brain'); every(15, telegramBeat, 'telegram updates'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
   if (!config.test) firstScripts()
   fillLeadQuality(() => log('info', 'every business on the data sheets has a lead quality score'))
   // When the whole server is stuck for more than 2 seconds, say so in the log: that is when the site stops answering.

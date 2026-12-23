@@ -19,8 +19,12 @@ export async function readFace(f: File): Promise<string> {
     return c.toDataURL('image/jpeg', .86)
   } finally { URL.revokeObjectURL(url) }
 }
-/** The picture as a file, for the places that send files. */
-export const faceFile = async (v: string) => new File([await (await fetch(v)).blob()], 'face.jpg', { type: 'image/jpeg' })
+/** The picture as a file, for the places that send files. The data: URL is decoded here, not fetched: a fetch of a data: URL is blocked by our connect-src CSP, which would fail the upload with "Failed to fetch". */
+export function faceFile(v: string): File {
+  const comma = v.indexOf(','), bin = atob(comma < 0 ? v : v.slice(comma + 1)), u8 = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i)
+  return new File([u8], 'face.jpg', { type: 'image/jpeg' })
+}
 
 export function Face({ value, onChange, wrong }: { value: string; onChange: (v: string) => void; wrong?: string }) {
   const pick = useRef<HTMLInputElement>(null), shoot = useRef<HTMLInputElement>(null), [bad, setBad] = useState(''), [busy, setBusy] = useState(false), touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches

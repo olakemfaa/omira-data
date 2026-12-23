@@ -2,6 +2,7 @@
 // The pages ask for them all the time, and counting more than a million rows each time held up the whole app (2026-12-22).
 // Only a search or a sheet whose rows changed is counted again.
 import type { DatabaseSync } from 'node:sqlite'
+import { config } from './config.ts'
 import { all, database } from './db.ts'
 import { inIcl } from './workspace-db.ts'
 
@@ -23,13 +24,31 @@ export function watchFound(d: DatabaseSync) {
     CREATE TEMP TRIGGER IF NOT EXISTS found_seen_update AFTER UPDATE ON main.found BEGIN SELECT found_changed(NEW.find_id); END;
     CREATE TEMP TRIGGER IF NOT EXISTS found_seen_delete AFTER DELETE ON main.found BEGIN SELECT found_changed(OLD.find_id); END;`)
 }
-export const forgetFound = () => { kept.clear(); sheets = null; stale.clear() }
+export const forgetFound = () => { kept.clear(); sheets = null; stale.clear(); building = false }
+// Counting every sheet at once scans the whole leads table (over a million rows) and, being synchronous, froze the
+// whole app for ~2 seconds whenever the cache was cold or many sheets had changed. So the full rebuild now runs a few
+// sheets at a time across event-loop ticks (each sheet uses the leads_sheet index, so it is quick), while requests are
+// served the counts gathered so far and filled in behind. One sheet on its own is still counted on the spot — it is cheap.
+let building = false
+function buildAll(read: (id?: string) => Zones) {
+  if (building) return; building = true; stale.clear()
+  const ids = all('SELECT id FROM sheets WHERE deleted_at IS NULL').map((s) => String(s.id)), base: Zones = sheets ?? (sheets = new Map()), live = new Set(ids)
+  for (const k of [...base.keys()]) if (!live.has(k)) base.delete(k)
+  let i = 0
+  const step = () => {
+    try { for (const id of ids.slice(i, i + 8)) { const z = read(id).get(id); if (z) base.set(id, z); else base.delete(id) } } catch { building = false; return }
+    i += 8; if (i < ids.length) setImmediate(step); else building = false
+  }
+  setImmediate(step)
+}
 /** The zones of every sheet, or of one. The icL workspace has its own calls and stages, so it always counts for itself. */
 export function keptZones(read: (id?: string) => Zones, id?: string): Zones {
   if (inIcl() || !settled() || (id && !sheets)) return read(id)
-  if (!sheets || (!id && stale.size > 40)) { stale.clear(); sheets = read(); return sheets }
-  for (const s of id ? (stale.has(id) ? [id] : []) : [...stale]) { const z = read(s).get(s); if (z) sheets.set(s, z); else sheets.delete(s); stale.delete(s) }
-  return id ? new Map(sheets.has(id) ? [[id, sheets.get(id)!]] : []) : sheets
+  if (!sheets || (!id && stale.size > 40)) { if (config.test) { stale.clear(); sheets = read() } else buildAll(read) }
+  if (!sheets) return new Map()
+  if (id) { if (stale.has(id) || !sheets.has(id)) { const z = read(id).get(id); if (z) sheets.set(id, z); else sheets.delete(id); stale.delete(id) } return new Map(sheets.has(id) ? [[id, sheets.get(id)!]] : []) }
+  for (const s of [...stale]) { const z = read(s).get(s); if (z) sheets.set(s, z); else sheets.delete(s); stale.delete(s) }
+  return sheets
 }
 function parts(id: string): Part[] {
   let p = kept.get(id); if (!p) { p = all<Part>("SELECT COALESCE(state,'') state, COALESCE(industry,'') industry, COALESCE(level,'') level, COUNT(*) n, SUM(phone<>'') phone, SUM(email<>'') email, SUM(person<>'') person, SUM(web='open') sites, SUM(moved IS NOT NULL) moved, SUM(level<>'Check' AND have IS NULL AND moved IS NULL) ready, SUM(level<>'Check' AND have IS NULL AND moved IS NULL AND chain='') ready_small FROM found WHERE find_id=? GROUP BY 1,2,3", id); if (settled()) kept.set(id, p) }

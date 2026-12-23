@@ -19,6 +19,7 @@ export const config = {
   llama: env.LLAMA_SERVER || first(join(scribe, 'tools/llama/llama-server.exe')), llamaModel: env.LLAMA_MODEL || first(join(models, 'Qwen3.5-4B-Q4_0.gguf'), join(scribe, 'models/Qwen3-4B-Q4_K_M.gguf')), bigModel: first(join(models, 'Qwen3.5-9B-Q4_K_M.gguf')), embedModel: env.EMBED_MODEL || first(join(models, 'nomic-embed-text-v1.5.Q8_0.gguf')), python: env.AUDIO_PYTHON || first(join(scribe, 'venv/Scripts/python.exe')), scribeModels: join(scribe, 'models'), scribeApp: env.SCRIBE_APP || first(join(homedir(), 'OneDrive/Desktop/icL AI/icL Scribe/app/engine.py')),
   zoomApi: env.ZOOM_API || 'https://api.zoom.us/v2', zoomAuth: env.ZOOM_AUTH || 'https://zoom.us/oauth/token',
   telegramApi: env.TELEGRAM_API || 'https://api.telegram.org', opsKey: env.OPS_KEY || '',
+  telegramUpdateHours: num('TELEGRAM_UPDATE_HOURS', 2), telegramQuietFrom: Math.max(0, Math.min(23, num('TELEGRAM_QUIET_FROM', 7))), telegramQuietTo: Math.max(1, Math.min(24, num('TELEGRAM_QUIET_TO', 23))), telegramReportHour: Math.max(0, Math.min(23, num('TELEGRAM_REPORT_HOUR', 18))),
 }
 const keyFile = join(home, 'secret.key')
 if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
