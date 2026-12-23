@@ -48,6 +48,18 @@ const SUMS = ['total', 'phones', 'emails', 'dms', 'called', 'leads', 'booked', '
 // Distinct email addresses that would actually sync: no repeats, and bounced or nonexistent ones left out — the number that lines up with Mailstream. Its own query, because the same address appears across sheets and the per-sheet counts cannot be added up. Cached so the overview does not scan every lead on each open.
 let emailsHot: { at: number; n: number } | null = null
 const uniqueEmails = () => { if (emailsHot && !config.test && Date.now() - emailsHot.at < 60_000) return emailsHot.n; const n = count("SELECT COUNT(DISTINCT lower(trim(email))) n FROM leads WHERE deleted_at IS NULL AND COALESCE(email,'')<>'' AND COALESCE(email_status,'') NOT IN ('Mailbox does not exist','Bounced')"); emailsHot = { at: Date.now(), n }; return n }
+/** The same count for only the sheets the filters of the page show. Kept for a minute for each set of filters. */
+const emailsKept = new Map<string, { at: number; n: number }>()
+function emailsIn(o: { state: string; industry: string; tz: string; q: string }) {
+  const key = JSON.stringify(o), kept = emailsKept.get(key); if (kept && !config.test && Date.now() - kept.at < 60_000) return kept.n
+  const w = ['s.deleted_at IS NULL'], p: any[] = []; if (o.state) { w.push('s.state=?'); p.push(o.state) } if (o.industry) { w.push('s.industry=?'); p.push(o.industry) } if (o.q) { w.push("instr(lower(s.name||' '||COALESCE(s.industry,'')||' '||COALESCE(s.state,'')), ?)>0"); p.push(o.q.toLowerCase()) }
+  let zone = ''; if (o.tz) { // Only states with two times are looked at row by row.
+    const S = all('SELECT DISTINCT state FROM leads WHERE state IS NOT NULL').map((x) => x.state as string), whole = S.filter((s) => !isSplit(s) && rowZone({ state: s }) === o.tz), split = S.filter((s) => isSplit(s)), box = (l: string[]) => l.map(() => '?').join(',')
+    zone = ` AND (state IN (${box(whole)})${split.length ? ` OR (state IN (${box(split)}) AND tz_of(state,zip_code,town)=?)` : ''})`; p.push(...whole, ...(split.length ? [...split, o.tz] : []))
+  }
+  const n = count(`SELECT COUNT(DISTINCT lower(trim(email))) n FROM leads WHERE deleted_at IS NULL AND COALESCE(email,'')<>'' AND COALESCE(email_status,'') NOT IN ('Mailbox does not exist','Bounced') AND sheet_id IN (SELECT s.id FROM sheets s WHERE ${w.join(' AND ')})${zone}`, ...p)
+  if (emailsKept.size > 200) emailsKept.clear(); emailsKept.set(key, { at: Date.now(), n }); return n
+}
 /** How many businesses of each sheet keep each time, the biggest first. Only the states with two times are looked at row by row. */
 export const sheetZones = (id?: string) => keptZones(countZones, id)
 export function countZones(id?: string): Map<string, any[]> {
@@ -75,6 +87,7 @@ export function sheetRoutes(route: Route) {
   route('POST', '/api/sheets/:id/clear-flags', { ...W, about: 'Cleared flags', body: z.object({ ids: z.array(z.string()).min(1).max(5000) }) }, (_a, q) => { const s = sheetRow(q.params.id!); for (const id of q.body.ids) run('UPDATE leads SET flag=NULL, updated_at=? WHERE id=? AND sheet_id=?', now(), id, s.id); q.note({ target: s.name }) })
   route('GET', '/api/sheet-rules', N, () => ({ text: setting('sheet_rules', '') })); route('PUT', '/api/sheet-rules', { ...Full, about: 'Changed the data sheet rules', body: z.object({ text: z.string().max(20_000) }) }, (_a, q) => saveSetting('sheet_rules', q.body.text))
   // With a state or an industry chosen on the Data sheets page, only businesses in sheets of that state and industry match (Ola, 2026-12-21).
+  route('GET', '/api/sheet-emails', N, (_a, q) => { const v = (k: string) => String(q.query[k] ?? '').trim().slice(0, 120); return { n: emailsIn({ state: v('state'), industry: v('industry'), tz: v('tz'), q: v('q') }) } })
   route('GET', '/api/lead-search', N, (a, q) => { const t = (q.query.q ?? '').trim(); if (t.length < 2) return { rows: [] }; const d = phoneNorm(t), st = String(q.query.state ?? '').trim(), ind = String(q.query.industry ?? '').trim(), tz = String(q.query.tz ?? '').trim(), scope = st || ind ? `AND sheet_id IN (SELECT id FROM sheets WHERE deleted_at IS NULL${st ? ' AND state=?' : ''}${ind ? ' AND industry=?' : ''})` : ''; return { rows: shape(a, R(), all(`SELECT * FROM leads WHERE deleted_at IS NULL AND (business_name LIKE ? ${d.length >= 4 ? 'OR phone_norm LIKE ?' : ''}) ${scope}${tz ? ' AND tz_of(state,zip_code,town)=?' : ''} ORDER BY attempts DESC LIMIT 20`, `%${t}%`, ...(d.length >= 4 ? [`%${d}%`] : []), ...(st ? [st] : []), ...(ind ? [ind] : []), ...(tz ? [tz] : []))).map((l) => ({ ...l, timezone: l.tz })) } })
 }
 void level; void need

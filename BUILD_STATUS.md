@@ -7,6 +7,10 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - Ola: they sometimes pay a little more or less than the commission. Pay now asks "Did you pay Ada ₦15,000?": yes, or the amount really paid. The screenshot is still asked for in the same box.
 - The payment tracker gets the amount really paid, with a line saying how much more or less it was. The commission counts as fully paid either way. "Paid" everywhere, and what calling costs, use the real amount: `PAID_NGN` in `commissionpaid.ts` works it out from the tracker entry, so correcting the entry there corrects the totals.
 
+## Emails on Data sheets follow the filters · December 23, 2026 (Claude)
+
+- The "With an email" card went away as soon as a state, industry, time zone or search was chosen. It is always there now and counts only what is shown: different addresses, without bounced or nonexistent ones (`/api/sheet-emails`, kept for a minute).
+
 ## Gyms, all states: finished December 23, 2026 (Claude)
 
 - 51 areas scraped and sent. 112,467 gyms added; Gym sheets went from 13 to 52 (Gym (GA) 2 is an old second sheet, left alone).
