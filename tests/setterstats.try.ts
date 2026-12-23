@@ -1,5 +1,5 @@
-// Run after npm run build. The setter hub (today, then the rankings and every statistic) and the weekly, monthly and quarterly reports in a real browser. Temporary database, made-up people.
-import { chromium } from 'playwright-core'
+// ENGINE=webkit uses the engine of Safari. Run after npm run build. The setter hub (today, then the rankings and every statistic) and the weekly, monthly and quarterly reports in a real browser. Temporary database, made-up people.
+import { chromium, webkit } from 'playwright-core'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +12,7 @@ const { closeDb, insert, now, run, tx, uuid } = await import('../server/db.ts')
 const { createUser, openSession } = await import('../server/auth.ts')
 const { local } = await import('../server/time.ts')
 const app = await build(), url = await app.listen({ host: '127.0.0.1', port: 0 })
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
+const browser = process.env.ENGINE === 'webkit' ? await webkit.launch() : await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
 try {
   const errors: string[] = [], add = (name: string, role: any) => { const id = createUser({ name, role, hash: 'unused', email: uuid() + '@example.test' }); insert('staff', { id: uuid(), user_id: id, name, status: 'Working', kind: 'Omira Staff', tier: 'Agent', created_at: now(), updated_at: now() }); return id }
   const owner = add('Olive Owner', 'owner'), team = ['Ada Okafor', 'Ben Adeyemi', 'Chidi Nwosu Oluwaseun', 'Dami Bello'].map((n) => add(n, 'setter')); run('UPDATE users SET grants=? WHERE id=?', JSON.stringify({ setterhub: 1, scoreboard: 1, setterreports: 1, appointments: 1 }), team[0])
