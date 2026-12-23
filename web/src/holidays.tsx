@@ -134,16 +134,15 @@ function Piece({ look, i, holiday }: { look: Look; i: number; holiday: string })
   }
 }
 
-/** The decorations. `place` is the dashboard or the sign-in page. */
+/** The decorations. `place` is the dashboard or the sign-in page. Closing them lasts until the page is left: they are back on the next visit. The profile is where a holiday is turned off for good. */
 export function Festive({ place }: { place: 'home' | 'login' }) {
   const [tick, setTick] = useState(0); useEffect(() => { const f = () => setTick((n) => n + 1); window.addEventListener('omira-holiday', f); return () => window.removeEventListener('omira-holiday', f) }, [])
-  const h = useMemo(() => holidayNow(), [tick]), key = h ? `omira.holiday.${h.key}.${h.day.getFullYear()}` : ''
-  const hidden = key && localStorage.getItem(key) === 'hidden'
-  if (!h || (hidden && !preview())) return null
-  const s = SHAPE[h.look], hide = () => { if (preview()) { setPreview(null); return } try { localStorage.setItem(key, 'hidden') } catch { /* private browsing */ } setTick(n => n + 1) }
+  const h = useMemo(() => holidayNow(), [tick]), [closed, setClosed] = useState('')
+  if (!h || (closed === h.key && !preview())) return null
+  const s = SHAPE[h.look], hide = () => { if (preview()) { setPreview(null); return } setClosed(h.key) }
   return <>
     {createPortal(<div key={h.key} data-effect={h.key} className={`festive ${h.look}${s.fall ? ' fall' : ' float'}`} aria-hidden="true">{Array.from({ length: s.n }, (_, i) => { const r = rnd(i + 1), q = rnd(i + 101), z = rnd(i + 201); return <span key={i} style={{ left: `${(r * 100).toFixed(2)}%`, top: s.fall ? undefined : `${(q * 92).toFixed(2)}%`, animationDuration: `${(s.fall ? (h.look === 'snow' ? 16 + q * 14 : 9 + q * 12) : 5 + q * 5).toFixed(1)}s`, animationDelay: `-${(z * 20).toFixed(1)}s`, ['--s' as any]: (0.5 + z * 0.9).toFixed(2) }}><Piece holiday={h.key} look={h.look} i={i} /></span> })}</div>, document.body)}
-    {place === 'home' && <div className={`festive-note ${h.look}`} role="status"><b>{h.greeting}</b>{preview() ? <button className="link" onClick={hide}>End preview</button> : <button type="button" className="festive-x" aria-label={`Hide the ${h.name} decorations`} onClick={hide}><X size={15} /></button>}</div>}
+    {place === 'home' && <div className={`festive-note ${h.look}`} role="status"><b>{h.greeting}</b>{preview() ? <button className="link" onClick={hide}>End preview</button> : <button type="button" className="festive-x" aria-label={`Hide the ${h.name} decorations for now`} title="Hide for now" onClick={hide}><X size={15} /></button>}</div>}
     {place === 'login' && <span className={`festive-note login ${h.look}`}>{h.greeting}</span>}
   </>
 }

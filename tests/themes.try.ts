@@ -1,5 +1,5 @@
 // Exercise the actual profile switches against a Christmas-week calendar.
-import { chromium } from 'playwright-core'
+import { chromium, webkit } from 'playwright-core'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ const { build } = await import('../server/main.ts')
 const { closeDb } = await import('../server/db.ts')
 const app = await build()
 const url = await app.listen({ host: '127.0.0.1', port: 0 })
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
+const browser = process.env.ENGINE === 'webkit' ? await webkit.launch() : await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
 try {
   const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 940 }, reducedMotion: 'no-preference' })
   await context.route('**/*', r => r.request().url().startsWith(url + '/') ? r.continue() : r.abort())
@@ -50,6 +50,28 @@ try {
   }
   await page.goto(url)
   await check('christmas', 'snow')
+  // X hides the greeting and the snow only until the page is left. One closed for good by an older version is back too.
+  await page.evaluate(() => localStorage.setItem('omira.holiday.christmas.2026', 'hidden'))
+  await page.reload()
+  await check('christmas', 'snow')
+  for (const size of [{ width: 390, height: 844 }, { width: 1440, height: 940 }]) {
+    await page.setViewportSize(size)
+    const x = page.getByRole('button', { name: 'Hide the Christmas decorations for now' })
+    await x.click()
+    await page.locator('.festive').waitFor({ state: 'detached' })
+    assert.equal(await page.locator('.festive-note').count(), 0)
+    await page.locator('a[href="/tasks"]:visible').first().click()
+    await page.waitForURL(url + '/tasks**')
+    await page.locator('a[href="/"]:visible').first().click()
+    await page.getByText('Merry Christmas from all of us.').waitFor()
+    await check('christmas', 'snow')
+    await capture('back-' + size.width)
+    await x.click()
+    await page.locator('.festive').waitFor({ state: 'detached' })
+    await page.reload()
+    await check('christmas', 'snow')
+  }
+  console.log('closed and back passed')
   await profile()
   await theme('Theme', 'Nigerian (green and white)')
   const green = async (mode: string) => {
