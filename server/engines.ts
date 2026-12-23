@@ -122,6 +122,8 @@ async function send(url: string, body: any, signal?: AbortSignal): Promise<Got> 
   if (!r.ok) { const s = r.status; await r.body?.cancel(); throw new AppError(502, 'cloud', s === 401 || s === 403 ? 'The cloud AI did not accept the key.' : s === 429 ? 'The cloud AI has reached its limit for now.' : s === 404 ? 'The cloud AI has no model with that name.' : s === 413 ? 'That was too long for the cloud AI.' : `The cloud AI answered with an error (${s}).`) } return r as unknown as Got
 }
 export const aiName = () => (claudeOn() ? 'Claude' : cloudOn() && cloud()!.use === 'all' ? cloud()!.model : writer.exe ? 'Free AI on this computer' : 'Not set up')
+/** Whether an AI can write up a call right now. A Claude account that is out of credit or does not answer cannot, until it answers again. */
+export const canListen = () => (claudeOn() && !setting('claude_trouble', null)) || (cloudOn() && cloud()!.use === 'all') || !!writer.exe
 export const engineState = () => ({ writer: { ready: claudeOn() || cloudOn() || !!writer.exe, running: !!writer.proc, name: aiName(), model: claudeOn() ? 'Claude Opus 5.5' : /9B/.test(model()) ? 'Qwen 3.5, large' : /3\.5/.test(model()) ? 'Qwen 3.5, fast' : 'Qwen 3', size: setting('brain_size', 'fast'), canSmart: !!config.bigModel }, meaning: { ready: embedReady(), running: !!meaning.proc }, expert: expertState(), speech: { ready: !!hearing.exe, running: !!hearing.proc, name: /turbo/.test(config.whisperModel) ? 'Whisper large v3 turbo' : 'Whisper small' }, audio: !!config.python })
 
 export type Msg = { role: 'system' | 'user' | 'assistant'; content: string }

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { grantsFor, type Actor } from './auth.ts'
 import { AppError } from './config.ts'
 import { all, saveSetting, setting } from './db.ts'
+import { canListen } from './engines.ts'
 import type { Route } from './http.ts'
 
 const Phone = z.object({
@@ -28,11 +29,13 @@ export function phoneRoutes(route: Route) {
   })
 }
 
+/** `ai`: the recording arrives and an AI can read it. Without both, the caller says how it went, so no call is left without a result. */
+const heard = (x: { provider: string; rcClient?: string; records: boolean }) => ({ ...x, ai: x.records && canListen() })
 export function phoneFor(a: Actor) {
   const rc = config()
   if (rc.enabled && a.grants.dialer >= 3 && rc.users.includes(a.userId))
-    return { provider: 'ringcentral', rcClient: rc.clientId, records: !!setting<any>('ringcentral', null)?.jwt }
-  return { provider: setting('zoom_embed', false) ? 'zoom' : 'click', records: !!setting<any>('zoom', null)?.client }
+    return heard({ provider: 'ringcentral', rcClient: rc.clientId, records: !!setting<any>('ringcentral', null)?.jwt })
+  return heard({ provider: setting('zoom_embed', false) ? 'zoom' : 'click', records: !!setting<any>('zoom', null)?.client })
 }
 
 // Only open a call record once the selected agent's browser phone is available.

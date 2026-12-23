@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'every-result', on: '2026-12-23', page: '/sales/dialer', needs: ['dialer', 3], title: 'Every call gets a result', text: 'When the AI cannot write up a call, you are asked how it went. The call stays under Calls to finish until you choose.' },
   { id: 'hiring-online', on: '2026-12-23', page: '/sales/hiring', needs: ['hiring_now', 2], title: 'It now searches the internet', text: 'Each morning the app looks on job boards for U.S. businesses that want a virtual assistant, remote or customer service help. A manager presses Add to data sheet, and then they can be called.' },
   { id: 'hiring-choose', on: '2026-12-23', page: '/sales/hiring', needs: ['hiring_now', 3], title: 'Search anything you like', text: 'Open On your data sheets, press Choose what to search and mix industries, states, data sheets and positions, or take all of them.' },
   { id: 'own-email', on: '2026-12-23', page: '/sales/dialer', needs: ['dialer', 3], title: 'Send from your own email', text: 'Connect your email once. The messages after your calls then go out from your address with one press.', act: ['Connect my email', 'connect-email'] },

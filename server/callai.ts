@@ -74,5 +74,6 @@ async function work(j: Job, say: (m: string) => void) {
     else if (!x.confirmed_at) notify(x.user_id, { title: p.outcome === 'Meeting booked' ? 'When is the meeting?' : p.outcome === 'Callback requested' ? 'When is the follow-up?' : 'Check a call result', body: `${x.title}: the AI heard "${p.outcome}". ${p.ask[0] ?? 'Please check it.'}`, link: `/sales/calls/${c.id}`, kind: 'sales' }) })
   return 'Reviewed'
 }
-handle('call', work, (j, m) => { run("UPDATE calls SET ai_state='failed', ai_note=? WHERE id=?", m, j.ref) })
+// The AI could not do it, so the person who made the call is asked at once. The call stays on their list until it has a result.
+handle('call', work, (j, m) => { run("UPDATE calls SET ai_state='failed', ai_note=? WHERE id=?", m, j.ref); const c = one('SELECT id, title, user_id, direction, confirmed_at FROM calls WHERE id=? AND deleted_at IS NULL', j.ref); if (c?.user_id && !c.confirmed_at && c.direction !== 'Meeting') notify(c.user_id, { title: 'How did this call go?', body: `${c.title}: the AI could not write it up. Choose the result yourself, it takes a few seconds.`, link: `/sales/calls/${c.id}`, kind: 'sales', once: `noresult:${c.id}` }) })
 void writeFileSync; void join; void config

@@ -2,20 +2,28 @@
 // and stays on their list until it has a result. Nobody answering is filed at once. The AI files the rest from the recording.
 import { z } from 'zod'
 import { AppError, log, notFound } from './config.ts'
-import { all, now, one, run, update } from './db.ts'
-import { asActor, type Actor } from './auth.ts'
+import { all, count, now, one, run, update } from './db.ts'
+import { asActor, peopleWith, type Actor } from './auth.ts'
 import { phoneNice, phoneNorm } from './crud.ts'
 import type { Route } from './http.ts'
 import { onTheClock } from './hub.ts'
+import { notify } from './notify.ts'
 import { finishCall, newCall, shapeCall } from './sales.ts'
+import { DateTime, today } from './time.ts'
 import { rowZone } from './geo.ts'
 import { dialProvider, phoneFor } from './phone.ts'
 import { lookSoon, numberOf, zoomReady } from './zoom.ts'
 
 const mine = (a: Actor, id: string) => { const c = one('SELECT * FROM calls WHERE id=? AND user_id=? AND deleted_at IS NULL', id, a.userId); if (!c) throw notFound('That call'); return c }
 const brief = (a: Actor, c: any) => { const l = c.lead_id ? one('SELECT id, business_name, dm_name, dm_title, email, phone, town, state, zip_code, notes, lead_at, sheet_id FROM leads WHERE id=?', c.lead_id) : null; return { ...shapeCall(a, c), transcript: undefined, segments: undefined, lead: l ? { ...l, tz: rowZone(l) } : null } }
+/** How long a call without a result stays on its caller's list. */
+const KEPT = 30 * 864e5
+/** Calls nobody gave a result, for the people who lead the callers. One that just ended is not late yet. */
+export const noResult = () => count("SELECT COUNT(*) n FROM calls WHERE deleted_at IS NULL AND confirmed_at IS NULL AND COALESCE(direction,'')<>'Meeting' AND (segments IS NOT NULL OR started_at<?)", new Date(Date.now() - 2 * 36e5).toISOString())
+/** Once each morning, to the people who lead the callers. */
+export function resultNews() { if (DateTime.now().setZone('America/New_York').hour !== 9) return; const n = noResult(); if (n) notify(peopleWith('calls', 3), { title: `${n} ${n === 1 ? 'call has' : 'calls have'} no result`, body: 'Whoever made the call can choose the result, or you can. Until then it is missing from the numbers.', link: '/sales/calls?outcome=(none)', kind: 'sales', once: `noresult:${today()}` }) }
 function state(a: Actor) {
-  const since = new Date(Date.now() - 4 * 864e5).toISOString(), open = all("SELECT c.* FROM calls c WHERE c.user_id=? AND c.deleted_at IS NULL AND c.confirmed_at IS NULL AND c.started_at>? AND c.direction='Outbound' AND c.provider<>'upload' AND NOT EXISTS (SELECT 1 FROM dial_sessions s WHERE s.call_id=c.id AND s.ended_at IS NULL) ORDER BY c.started_at DESC LIMIT 30", a.userId, since), live = open.find((c) => !c.ended_at && Date.parse(c.started_at) > Date.now() - 3 * 36e5)
+  const since = new Date(Date.now() - KEPT).toISOString(), open = all("SELECT c.* FROM calls c WHERE c.user_id=? AND c.deleted_at IS NULL AND c.confirmed_at IS NULL AND c.started_at>? AND c.direction='Outbound' AND c.provider<>'upload' AND NOT EXISTS (SELECT 1 FROM dial_sessions s WHERE s.call_id=c.id AND s.ended_at IS NULL) ORDER BY c.started_at DESC LIMIT 30", a.userId, since), live = open.find((c) => !c.ended_at && Date.parse(c.started_at) > Date.now() - 3 * 36e5)
   const phone = phoneFor(a)
   return { ...phone, from: phone.provider === 'ringcentral' ? null : numberOf(a.userId), live: live ? brief(a, live) : null, waiting: open.filter((c) => c.id !== live?.id).map((c) => brief(a, c)), closers: all("SELECT id, name FROM users WHERE status='active' AND role IN ('owner','admin','sales_manager') ORDER BY name") }
 }
