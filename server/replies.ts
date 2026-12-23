@@ -24,6 +24,8 @@ export function whoWrote(t: Thread): { person: boolean; why: string } {
   const from = String(t.other || t.email || '').toLowerCase(), no = (why: string) => ({ person: false, why }), text = String(t.last_text ?? '').replace(/[\u2018\u2019]/g, "'")
   if (t.label === 'bounce') return no('The email came back'); if (t.label === 'away') return no('An out-of-office note'); if (t.label === 'complaint') return no('A spam report'); if (MACHINE.test(from)) return no('Sent from an address nobody reads'); if (SUBJECT.test(String(t.subject ?? '').replace(/[\u2018\u2019]/g, "'"))) return no('The subject says it is automatic'); if (TEXT.test(text) || (MAYBE.test(text) && !/\?|\bcall\b/.test(text))) return no('The words of an automatic answer'); return { person: true, why: '' }
 }
+/** Our own mailboxes and our own team are not customers: test emails between us never count. */
+export function ours(email: string): boolean { const at = email.split('@')[1] ?? '', site = (() => { try { return new URL(mailSite() || '').hostname.replace(/^www\./, '').toLowerCase() } catch { return '' } })(); return !!at && ((!!site && (at === site || at.endsWith('.' + site))) || !!one('SELECT 1 x FROM users WHERE lower(email)=?', email) || !!one('SELECT 1 x FROM staff WHERE lower(email)=? AND deleted_at IS NULL', email)) }
 const active = (id?: string | null) => (id && one("SELECT 1 x FROM users WHERE id=? AND status='active'", id) ? id : null)
 /** Whoever has the lead, then whoever called it last, then the leader of the setters. */
 const whose = (l: any) => active(l?.owner_id) ?? active(l && one('SELECT user_id FROM calls WHERE lead_id=? AND deleted_at IS NULL AND user_id IS NOT NULL ORDER BY started_at DESC LIMIT 1', l.id)?.user_id) ?? active(leaders()[0]) ?? active(one("SELECT id FROM users WHERE status='active' AND role='owner' ORDER BY created_at LIMIT 1")?.id)
@@ -37,10 +39,11 @@ function alertFor(r: any) {
 }
 /** New answers in Mailstream since the last look. The practice mailbox never counts. */
 export function takeReplies(threads: Thread[]) {
+  for (const { email } of all('SELECT DISTINCT email FROM mail_replies WHERE follow_id IS NULL')) if (email && ours(email)) run('DELETE FROM mail_replies WHERE email=? AND follow_id IS NULL', email)
   let people = 0; const since = new Date(Date.now() - 3 * 864e5).toISOString()
   for (const t of threads) {
     if (!t?.id || !t.last_at || t.provider === 'practice' || t.has_reply === 0) continue; const was = one('SELECT * FROM mail_replies WHERE thread_id=?', t.id); if (was && (was.at >= t.last_at || !t.unread)) continue
-    const email = String(t.email || t.other || '').trim().toLowerCase(), l = leadOf(email) ?? leadOf(String(t.other ?? '').toLowerCase()), w = whoWrote(t), state = t.label === 'opt_out' ? 'Stop' : !w.person ? 'Automatic' : t.label === 'not_interested' ? 'Said no' : 'Reply'
+    const email = String(t.email || t.other || '').trim().toLowerCase(); if (ours(email)) continue; const l = leadOf(email) ?? leadOf(String(t.other ?? '').toLowerCase()), w = whoWrote(t), state = t.label === 'opt_out' ? 'Stop' : !w.person ? 'Automatic' : t.label === 'not_interested' ? 'Said no' : 'Reply'
     const row: any = { lead_id: l?.id ?? null, sheet_id: l?.sheet_id ?? null, email, name: [t.first_name, t.last_name].filter(Boolean).join(' ') || null, company: l?.business_name ?? t.company ?? null, subject: String(t.subject ?? '').slice(0, 300), text: String(t.last_text ?? '').slice(0, 400), label: t.label ?? 'unknown', at: t.last_at, state, why: w.why || null, seen_at: null }
     // A later out-of-office note does not undo an earlier answer from a person.
     if (was && state === 'Automatic' && was.state !== 'Automatic') { run('UPDATE mail_replies SET at=? WHERE thread_id=?', t.last_at, t.id); continue }

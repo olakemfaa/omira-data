@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 
 const dir = mkdtempSync(join(tmpdir(), 'omira-replies-')); Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', LOG_LEVEL: 'fatal', PUBLIC_URL: 'https://demo.example.test' })
 mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-15T16:00:00Z') }) // a Tuesday, 11 in the morning in New York
-const { build } = await import('../server/main.ts'), { closeDb, count, insert, now, one, run, uuid } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts'), { settle } = await import('../server/jobs.ts'), { takeReplies, whoWrote } = await import('../server/replies.ts')
+const { build } = await import('../server/main.ts'), { closeDb, count, insert, now, one, run, uuid } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts'), { settle } = await import('../server/jobs.ts'), { ours, takeReplies, whoWrote } = await import('../server/replies.ts'), { mailSite } = await import('../server/mailstream.ts')
 const app = await build(); after(async () => { await settle(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) })
 type Me = { cookie: string; csrf: string; id: string }
 async function req(me: Me, method: string, url: string, body?: any) { const r = await app.inject({ method: method as any, url, headers: { host: '127.0.0.1:4780', cookie: me.cookie, 'x-csrf': me.csrf, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, payload: body !== undefined ? JSON.stringify(body) : undefined }); let j: any; try { j = r.json() } catch { j = r.body } return { s: r.statusCode, j } }
@@ -30,6 +30,11 @@ test('a person goes to the top of the call list of whoever called them last', as
 })
 test('no, stop, old, unknown and do-not-call are not put on the call list', async () => {
   lead('Nope'); lead('Halt'); lead('Old'); lead('Dnc', { do_not_call: 1 }); const n = count('SELECT COUNT(*) n FROM followups'); takeReplies([T('nope', { label: 'not_interested' }), T('halt', { label: 'opt_out' }), T('old', { last_at: '2026-12-01T10:00:00.000Z' }), T('dnc'), T('stranger')] as any); assert.equal(count('SELECT COUNT(*) n FROM followups'), n); assert.ok(one("SELECT 1 x FROM mail_stop WHERE email='halt@demo.test'")); assert.ok(one("SELECT 1 x FROM notifications WHERE title LIKE 'stranger@demo.test replied%'")); assert.equal(one("SELECT state FROM mail_replies WHERE thread_id='nope'")!.state, 'Said no')
+})
+test('emails between ourselves are not customers', () => {
+  const n = count('SELECT COUNT(*) n FROM mail_replies'), site = new URL(mailSite()).hostname, tm = one('SELECT email FROM users WHERE id=?', tia.id)!.email; insert('mail_replies', { thread_id: 'kept-by-mistake', email: 'ola@' + site, subject: 'Testing', text: 'Did this arrive?', label: 'question', at: now(), state: 'Reply', created_at: now() })
+  assert.ok(ours('hello@' + site)); assert.ok(ours(tm)); assert.ok(!ours('hello@not' + site)); assert.ok(!ours('stranger@demo.test')); assert.ok(!ours(''))
+  assert.equal(takeReplies([T('self', { email: 'hello@' + site, other: 'hello@' + site }), T('self2', { email: '', other: 'hello@' + site }), T('team', { email: tm.toUpperCase() })] as any), 0); assert.equal(count('SELECT COUNT(*) n FROM mail_replies'), n, 'none kept, and an older one is taken out')
 })
 test('the page, its numbers, correcting a mistake, and who may', async () => {
   const x = ok(await req(boss, 'GET', '/api/replies?show=all')); assert.equal(x.numbers.people, 4); assert.equal(x.numbers.auto, 1); assert.equal(x.numbers.no, 2); assert.equal(x.total, 7); assert.equal(ok(await req(tia, 'GET', '/api/replies')).rows.length, 1, 'a setter sees their own'); assert.equal(ok(await req(una, 'GET', '/api/replies')).rows.length, 0); assert.equal((await req(tia, 'POST', '/api/replies/pat/person', { person: false })).s, 403); assert.equal((await req(boss, 'POST', '/api/replies/check', {})).s, 409)
