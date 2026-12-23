@@ -27,7 +27,7 @@ export const blocked = `EXISTS (SELECT 1 FROM leads z WHERE COALESCE(l.phone_nor
 /** Every data sheet a campaign calls. The first one is the main one. */
 export const sheetsOf = (c:any):string[] => [...new Set([c?.sheet_id,...json<string[]>(c?.sheets,[])].filter(Boolean) as string[])]
 export const marks = (l:unknown[]) => l.map(()=>'?').join(',')
-export type Area = { lat?: number; lon?: number; miles?: number; box?: [number, number, number, number]; states?: string[]; industries?: string[]; has?: string[] }
+export type Area = { lat?: number; lon?: number; miles?: number; box?: [number, number, number, number]; states?: string[]; industries?: string[]; towns?: string[]; stages?: string[]; zones?: string[]; has?: string[] }
 /** Miles for one degree north, and for one degree east on the equator. */
 export const LAT = 69.05, LON = 69.17
 // ---------- a campaign for one area ----------
@@ -37,7 +37,8 @@ export function areaSql(c: any, al = 'l'): string {
   const w: string[] = [], f = (v: any) => { const x = Number(v); return Number.isFinite(x) ? `(${x})` : '(0)' }, t = (l: string[]) => l.map((x) => `'${String(x).replaceAll("'", "''")}'`).join(',')
   if (A.miles && A.lat !== undefined && A.lon !== undefined) { const k = Math.cos((A.lat * Math.PI) / 180) * LON; w.push(`((${al}.lat-${f(A.lat)})*${LAT})*((${al}.lat-${f(A.lat)})*${LAT})+((${al}.lon-${f(A.lon)})*${f(k)})*((${al}.lon-${f(A.lon)})*${f(k)})<=${f(A.miles * A.miles)}`) }
   if (A.box) w.push(`${al}.lon BETWEEN ${f(A.box[0])} AND ${f(A.box[2])} AND ${al}.lat BETWEEN ${f(A.box[1])} AND ${f(A.box[3])}`)
-  if (A.states?.length) w.push(`UPPER(TRIM(${al}.state)) IN (${t(A.states)})`); if (A.industries?.length) w.push(`(${al}.industry COLLATE NOCASE) IN (${t(A.industries)})`); if (A.has?.includes('email')) w.push(`COALESCE(${al}.email,'')<>''`); if (A.has?.includes('dm')) w.push(`COALESCE(${al}.dm_name,'')<>''`)
+  if (A.states?.length) w.push(`UPPER(TRIM(${al}.state)) IN (${t(A.states)})`); if (A.industries?.length) w.push(`(${al}.industry COLLATE NOCASE) IN (${t(A.industries)})`); if (A.has?.includes('email')) w.push(`COALESCE(${al}.email,'')<>''`); if (A.has?.includes('dm')) w.push(`COALESCE(${al}.dm_name,'')<>''`); if (A.has?.includes('site')) w.push(`COALESCE(${al}.website,'')<>''`); if (A.has?.includes('nosite')) w.push(`COALESCE(${al}.website,'')=''`); if (A.has?.includes('noemail')) w.push(`COALESCE(${al}.email,'')=''`)
+  if (A.towns?.length) w.push(`LOWER(TRIM(${al}.town)||', '||TRIM(${al}.state)) IN (${t(A.towns.map((x) => x.toLowerCase()))})`); if (A.stages?.length) w.push(`${al}.stage IN (${t(A.stages)})`); if (A.zones?.length) w.push(`tz_of(${al}.state,${al}.zip_code,${al}.town) IN (${t(A.zones)})`)
   return w.length ? ` AND ${w.map((x) => `(${x})`).join(' AND ')}` : ''
 }
 /** What another sheet already taught us about this number: a client or a deal, a clear no, a wrong number, all tries used, or somebody who was just called. */
