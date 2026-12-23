@@ -46,5 +46,5 @@ try {
     draft(L[2]!, 2); await m.goto(url + '/sales/dialer'); const l = m.getByLabel('Email a business that did not pick up'); await l.waitFor(); await fits(m, 'phone line'); await shot(m, 'phone-line-' + look); await l.getByRole('button', { name: 'Do not send it' }).tap(); await l.waitFor({ state: 'hidden' }); await m.context().close()
     const q = await k.page(owner.id, k.phone, look); for (const [path, text, name] of [['/sales/messages', 'Demo Bright Offices', 'messages'], ['/sales/messages/replies', 'call me tomorrow', 'replies'], ['/sales/hiring?show=all', 'Front Desk Receptionist', 'hiring'], ['/admin/connections', 'Messages come from', 'account']] as const) { await q.goto(url + path); const t = q.getByText(text).first(); await t.waitFor(); if (name === 'account') await t.scrollIntoViewIfNeeded(); await fits(q, 'phone ' + name); await shot(q, `phone-${name}-${look}`, name !== 'account') } await q.context().close()
   }
-  assert.deepEqual(k.errors, []); console.log('emails, replies and hiring: PASS')
+  assert.deepEqual(k.errors, []); k.state.passed = true; console.log('emails, replies and hiring: PASS')
 } finally { smtp.close(); await k.stop() }
