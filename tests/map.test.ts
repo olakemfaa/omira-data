@@ -54,6 +54,10 @@ test('a campaign from a circle calls only the businesses inside it', async () =>
   for (const [show, n] of [[{ ...base, town: 'newark, NJ' }, 2], [{ ...base, stage: 'Interested' }, 1], [{ ...base, has: 'noemail,nosite' }, 3], [{ ...base, tz: 'America/New_York' }, 4]] as [any, number][]) assert.deepEqual(await inside(show), [n, n], JSON.stringify(show)); assert.equal((await req(boss, 'POST', '/api/map/campaign', { name: 'Check', start: false, show: { ...base, tz: 'America/Chicago' } })).s, 422)
   assert.equal((await req(boss, 'POST', '/api/map/campaign', { name: 'Empty', show: { circle: '0,0,5' } })).s, 422)
 })
+test('fifty state bubbles fit beside each other and stay near their states', async () => {
+  const { apart, sizeOf, tiny } = await import('../web/src/spread.ts'), { boxOf, STATES } = await import('../server/kinds.ts'), L = Object.keys(STATES).filter((s) => s !== 'AK' && s !== 'HI').map((s, i) => { const b = boxOf(s), lat = (b[0] + b[1]) / 2, lon = (b[2] + b[3]) / 2, w = 512 * 2 ** 2.95, q = Math.sin((lat * Math.PI) / 180), x = ((lon + 180) / 360) * w, y = (0.5 - Math.log((1 + q) / (1 - q)) / (4 * Math.PI)) * w; return { s, x, y, hx: x, hy: y, r: sizeOf(1500 + ((i * 7919) % 60_000), true) } })
+  apart(L); let touch = 0; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (Math.hypot(L[i]!.x - L[j]!.x, L[i]!.y - L[j]!.y) < L[i]!.r + L[j]!.r - 0.5) touch++; const far = L.map((s) => [s.s, Math.round(Math.hypot(s.x - s.hx, s.y - s.hy))] as [string, number]).sort((a, b) => b[1] - a[1]); assert.equal(touch, 0); assert.ok(far[0]![1] < 75, JSON.stringify(far.slice(0, 12))); assert.ok(far.filter((f) => f[1] < 30).length >= 34, JSON.stringify(far)); if (process.env.TELL) console.log(JSON.stringify(far)); assert.deepEqual([953, 4912, 14_700, 78_400].map(tiny), ['953', '4.9K', '15K', '78K'])
+})
 test('the icL side counts the same contacts with its own calls', async () => {
   const x = ok(await req(boss, 'GET', '/api/map/biz?layers=leads,data&zoom=3.5', undefined, { 'x-workspace': 'icl' })); assert.equal(x.total.n, 6)
 })
