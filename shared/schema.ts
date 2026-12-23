@@ -11,9 +11,9 @@ export type Resource = {
 }
 
 export const MODULES = {
-  teamclock: 'Team clock-in', setterhub: 'Setter hub', daylog: 'Setter daily log', sheets: 'Data sheets', finder: 'Lead scraper', schedule: 'Schedule', interviews: 'Interviews', payarchive: 'Payment archive', stats: 'Statistics', connections: 'Connections',
+  teamclock: 'Team clock-in', setterhub: 'Setter hub: today', daylog: 'Setter daily log', sheets: 'Data sheets', finder: 'Lead scraper', schedule: 'Schedule', interviews: 'Interviews', payarchive: 'Payment archive', stats: 'Statistics', connections: 'Connections',
   clients: 'Clients', client_reports: 'Weekly client reports', ops_stats: 'Business numbers', complaints: 'Complaints', assistants: 'Virtual assistants', worklog: 'VA work log', quality: 'Quality checks', ops_calls: 'Client call log', candidates: 'Applications', approved_vas: 'Approved VAs', shortlists: 'VA shortlists', handbook: 'Client handbook',
-  dialer: 'Auto dialer', outbox: 'Emails and texts', hiring_now: 'Hiring now', leads: 'All leads', pipeline: 'Sales pipeline', appointments: 'Calling numbers', meetings: 'Sales calendar', followups: 'Follow-ups', calls: 'Calls and reviews', proposals: 'Proposals', scoreboard: 'Appointment setter scoreboard', setterreports: 'Setter reports', commissions: 'Commissions', winning: 'Winning lists', guide: 'First-day guide', campaigns: 'Campaigns', playbook: 'Scripts and rules', coaching: 'Coaching',
+  dialer: 'Auto dialer', outbox: 'Emails and texts', hiring_now: 'Hiring now', leads: 'All leads', pipeline: 'Sales pipeline', appointments: 'Calling numbers', meetings: 'Sales calendar', followups: 'Follow-ups', calls: 'Calls and reviews', proposals: 'Proposals', scoreboard: 'Setter hub: rankings and statistics', setterreports: 'Setter reports', commissions: 'Commissions', winning: 'Winning lists', guide: 'First-day guide', campaigns: 'Campaigns', playbook: 'Scripts and rules', coaching: 'Coaching',
   client_payments: 'Client payments', staff_payments: 'Payment tracker', expenses: 'Expenses',
   staff: 'Team members', misconduct: 'Misconduct tracker', checkins: 'Monthly check-ins', reports: 'Daily reports', hiring: 'Open positions', forms: 'Forms',
   tasks: 'Tasks', chat: 'Chat', map: 'Omira Map', brain: 'Omira Brain', team: 'Team accounts and permissions', watch: 'Omira Watch', settings: 'Settings and backups',

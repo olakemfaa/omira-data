@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'one-setter-hub', on: '2026-12-23', page: '/sales/hub', needs: ['scoreboard', 1], title: 'The setter pages are one page now', text: 'Today is at the top: who is calling, callbacks and the daily goal. The rankings, awards and every chart are right below it.' },
   { id: 'call-anytime', on: '2026-12-23', page: '/sales/dialer', needs: ['dialer', 3], title: 'Call at any time', text: 'Campaigns have no calling hours anymore. Businesses that are at work right now come up first, then all the others.' },
   { id: 'every-result', on: '2026-12-23', page: '/sales/dialer', needs: ['dialer', 3], title: 'Every call gets a result', text: 'When the AI cannot write up a call, you are asked how it went. The call stays under Calls to finish until you choose.' },
   { id: 'hiring-online', on: '2026-12-23', page: '/sales/hiring', needs: ['hiring_now', 2], title: 'It now searches the internet', text: 'Each morning the app looks on job boards for U.S. businesses that want a virtual assistant, remote or customer service help. A manager presses Add to data sheet, and then they can be called.' },

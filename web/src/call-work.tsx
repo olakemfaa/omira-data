@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
-import { api, can, clock, go, num, stale, useAct, useGet, useUser, when, zone } from './lib.ts'
-import { Alert, Button, Card, Load, Pick, Text } from './ui.tsx'
-import { bothWhen, useNow } from './zones.tsx'
-import { timeIn, zoneName } from '../../shared/zones.ts'
+import { useState } from 'react'
+import { api, clock, stale, useAct, useGet, useUser, when, zone } from './lib.ts'
+import { Button, Card, Load, Pick, Text } from './ui.tsx'
+import { bothWhen } from './zones.tsx'
+import { zoneName } from '../../shared/zones.ts'
 
 export function Readiness({id}:{id:string}){
   const [bucket,pick]=useState(''), [page,setPage]=useState(0)

@@ -112,7 +112,7 @@ Most calls are not answered. That is normal and it is not about you. In our call
 
 > "Thank you. And when is usually a good time to catch them?"
 
-- Write down the owner's **first name**, even if you do not get through. Getting it counts as a deliverable on the [scoreboard](/sales/scoreboard).
+- Write down the owner's **first name**, even if you do not get through. Getting it counts as a deliverable in the rankings on your [Setter hub](/sales/hub).
 - They ask what it is about: "It's about taking some of the office work off the owner. It's a quick question for them."
 - They say "send an email": ask for the owner's email, and ask when you should call after they have read it.
 - Never pretend you know the owner or that they are waiting for your call.` },
@@ -204,7 +204,7 @@ Ask what they do again and again every week. If it happens on a computer or a ph
 - **Keep lists and names inside the app.** No copies, no photos of the screen, no sharing in personal chats.
 - **Never share your password** or let somebody else call from your account.
 - **Only write what happened.** Made-up calls or results are treated as dishonesty.` },
-  { id: 'numbers', group: 'Rules', title: 'Your numbers and what they tell you', text: 'Use them to know what to fix.', body: `See yours on the [Appointment setter scoreboard](/sales/scoreboard). Reports for the week, month and quarter are made there too.
+  { id: 'numbers', group: 'Rules', title: 'Your numbers and what they tell you', text: 'Use them to know what to fix.', body: `See yours on the [Setter hub](/sales/hub), under Rankings and statistics. Reports for the week, month and quarter are made there too.
 
 | When this is low | It usually means | Try this |
 | Calls made | Too much time between calls | Turn on auto-dial and keep notes to one line |

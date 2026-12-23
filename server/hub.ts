@@ -79,7 +79,7 @@ function team(a: Actor) {
 
 export function hubRoutes(route: Route) {
   const R = { needs: ['setterhub', 1] as ['setterhub', 1] }, D = { needs: ['daylog', 1] as ['daylog', 1] }
-  route('GET', '/api/hub', R, (a) => (isSetter(a) ? mine(a) : level(a, 'setterhub') >= 2 ? team(a) : mine(a)))
+  route('GET', '/api/hub', R, (a) => { const all = level(a, 'setterhub') >= 2; return isSetter(a) ? { ...mine(a), /** A setter who leads the others sees them too. */ crew: all ? team(a) : null } : all ? team(a) : mine(a) })
   route('GET', '/api/hub/clock', R, (a) => ({ shift: isSetter(a) ? shifts('k.user_id=? AND k.ended_at IS NULL', a.userId)[0] ?? null : null }))
   route('POST', '/api/hub/clock/:action', { ...R, kind: 'sales', about: 'Used the time clock', body: z.object({ note: z.string().trim().max(3000).optional() }) }, (a, q) => {
     if (!isSetter(a)) throw denied('Only appointment setters clock in here.'); const x = q.params.action, t = now(), k = open(a.userId); if (x !== 'in' && !k) throw new AppError(409, 'clock', 'You are not clocked in.')
