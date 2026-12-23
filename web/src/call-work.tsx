@@ -10,7 +10,7 @@ export function HoursNote({c,reload}:{c:any;reload:()=>void}){
   const t=useNow(), at=c?.opens?.at
   useEffect(()=>{ if(!at) return; const wait=Date.parse(at)-Date.now()+1500, x=setTimeout(reload,Math.min(Math.max(wait,1500),2_000_000_000)); return ()=>clearTimeout(x) },[at])
   if(!c?.opens) return null
-  return <Alert tone="warn" acts={can('campaigns',3)?<Button size="small" onClick={()=>go(`/r/campaigns/${c.id}`)}>Change the hours</Button>:undefined}><b>Nobody can be called yet.</b> It is {c.zones.slice(0,3).map((z:string)=>`${timeIn(t,z)} ${zoneName(z)}`).join(', ')} for them, and this campaign calls Monday to Friday, {hour(c.from_hour||'09:00')} to {hour(c.to_hour||'17:00')} their time. {c.opens.say}</Alert>
+  return <Alert tone="warn"><b>Nobody can be called yet.</b> It is {c.zones.slice(0,3).map((z:string)=>`${timeIn(t,z)} ${zoneName(z)}`).join(', ')} for them, and this campaign calls Monday to Friday, {hour(c.from_hour||'09:00')} to {hour(c.to_hour||'17:00')} their time. {c.opens.say}{can('campaigns',3) && <div style={{marginTop:10}}><Button size="small" onClick={()=>go(`/r/campaigns/${c.id}`)}>Change the hours</Button></div>}</Alert>
 }
 export function Readiness({id}:{id:string}){
   const [bucket,pick]=useState(''), [page,setPage]=useState(0)
