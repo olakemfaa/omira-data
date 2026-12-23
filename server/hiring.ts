@@ -47,16 +47,24 @@ const plain = (h: string) => h.replace(/<(script|style|noscript|svg|template)\b[
 export type Job = { title: string; role: string; snippet: string; posted: string | null; url: string }
 /** "Administrative Support (2)" is a kind of job on a large careers page, not a job. */
 export const dropGroups = () => run("DELETE FROM job_ads WHERE state='New' AND title GLOB '*([0-9]*)'")
+/** Job lists and ordinary sentences use the same words. A title ends with the job, or goes on with a place, a shift or a level:
+    "Night Janitor" and "Bus Driver (Full-Time)" are jobs, "valid driver's license", "Upright Carpet Cleaner" and "Server Support" are not. */
+function isTitle(l: string): boolean {
+  const r = otherOf(l); if (!r || l.includes('@')) return false; const m = r[1].exec(l)!, before = l.slice(0, m.index), after = l.slice(m.index + m[0].length)
+  if (/^(manager|supervisor|director|superintendent)$/i.test(l.trim()) || (before.match(/\(/g) ?? []).length > (before.match(/\)/g) ?? []).length || before.trim().split(/\s+/).length > 5) return false
+  if (/\b(with|to|of|your|our|by|have|has|had|yes|no|not|where|how|what|why|who|when|rent|buy|shop|is|are|was|be|been|will|must|can|from|this|that|these|i|we|you|they|find|hire|hiring|experience|qualifications?|benefits|meet|about|contact|call|ask|see|view|valid|upright|portable|steam|handheld|pool|spot|best|every|each|any)\b/i.test(before)) return false
+  return /^\s*$|^\s*[-–—|,/(&+:]|^\s+(?:needed|wanted|positions?|jobs?|openings?|i{1,3}|iv|v|\d|full|part|ft|pt|for|at|in|and|or|nights?|days?|evenings?|weekends?|mornings?|1st|2nd|3rd|first|second|third|entry|level|trainee|apprentice|remote|hourly|seasonal|temporary|per|prn)\b/i.test(after)
+}
 /** Job ads on one page. Only a page about jobs counts, so "our receptionist Ann" or "office cleaning" is never taken for one. */
 export function jobsOn(html: string, url: string, career: boolean, t = today()): Job[] {
-  const out: Job[] = [], add = (title: string, snippet: string, posted: string | null = null, u = url, form = false) => { const c = title.replace(/\s+/g, ' ').replace(/^[\s\-–•*:.]+|[\s\-–•*:.]+$/g, '').slice(0, 90), role = roleOf(c)?.[0] ?? otherOf(c)?.[0] ?? (form ? 'Other jobs' : undefined); if (role && c.length > 2 && !out.some((x) => x.title.toLowerCase() === c.toLowerCase())) out.push({ title: c, role, snippet: snippet.replace(/\s+/g, ' ').trim().slice(0, 240), posted, url: u }) }
+  const out: Job[] = [], add = (title: string, snippet: string, posted: string | null = null, u = url, form = false) => { const c = title.replace(/\s+/g, ' ').replace(/^\s*apply(?: now| today| here)?(?: for)?\s*[-–:|]\s*/i, '').replace(/\s+\|.*$/, '').replace(/^[\s\-–•*:.]+|[\s\-–•*:.]+$/g, '').slice(0, 90), role = roleOf(c)?.[0] ?? otherOf(c)?.[0] ?? (form ? 'Other jobs' : undefined); if (role && c.length > 2 && !out.some((x) => x.title.toLowerCase() === c.toLowerCase())) out.push({ title: c, role, snippet: snippet.replace(/\s+/g, ' ').trim().slice(0, 240), posted, url: u }) }
   // The careful way first: many websites describe each job in a form made for search engines, with the date it was posted.
   let listed = false
   for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) try { const walk = (o: any, d = 0): void => { if (!o || typeof o !== 'object' || d > 6) return; if (Array.isArray(o)) { for (const x of o.slice(0, 200)) walk(x, d + 1); return } if ([o['@type']].flat().includes('JobPosting') && typeof o.title === 'string') { listed = true; const posted = /^\d{4}-\d\d-\d\d/.exec(String(o.datePosted ?? ''))?.[0] ?? null, until = /^\d{4}-\d\d-\d\d/.exec(String(o.validThrough ?? ''))?.[0]; if ((!until || until >= t) && (!posted || Date.parse(t) - Date.parse(posted) < 150 * 864e5)) { let u = url; try { if (typeof o.url === 'string' && siteOf(new URL(o.url, url).href) === siteOf(url)) u = new URL(o.url, url).href } catch { /* keep the page */ } add(o.title, plain(String(o.description ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>')), posted, u, true) } } for (const k in o) walk(o[k], d + 1) }; walk(JSON.parse(m[1]!)) } catch { /* not readable */ }
   const best = () => out.map((x, i) => ({ x, i })).sort((a, b) => Number(!OFFICE.includes(a.x.role)) - Number(!OFFICE.includes(b.x.role)) || a.i - b.i).slice(0, 12).map((y) => y.x)
   if (listed) return best()
   const text = plain(html.slice(0, 900_000)), lines = text.split('\n').map((x) => x.trim()).filter(Boolean)
-  if (career && !NONE.test(text)) lines.forEach((l, i) => { if (l.length > 90 || isPerson(l) || /[?!]$|\(\s*\d+\s*\)$/.test(l) || /^(?:contact|call|email|meet|ask|see|talk)\b/i.test(l) || /\b(?:our|your|the) (?:receptionist|office manager|secretary|bookkeeper)\b/i.test(l)) return; if (!roleOf(l) && (l.length > 70 || l.split(' ').length > 9 || /[.:;,]$/.test(l) || /^(?:our|your|the|a|an|all|for|as|become|if|we|you|to|and|or|with|by|be)\b/i.test(l) || !otherOf(l))) return; const near = lines.slice(Math.max(0, i - 12), i + 14).join(' '); if (/\b(apply|resume|full[ -]time|part[ -]time|hour(?:ly)?|salary|experience|responsibilit|qualification|requirement|position|opening|hiring|\$\d)/i.test(near)) add(l, lines.slice(i + 1, i + 5).join(' ')) })
+  if (career && !NONE.test(text)) lines.forEach((l, i) => { if (l.length > 90 || isPerson(l) || /[?!]$|\(\s*\d+\s*\)$/.test(l) || /^(?:contact|call|email|meet|ask|see|talk)\b/i.test(l) || /\b(?:our|your|the) (?:receptionist|office manager|secretary|bookkeeper)\b/i.test(l)) return; if (!roleOf(l) && (l.length > 70 || l.split(' ').length > 9 || /[.:;,]$/.test(l) || /^(?:our|your|the|a|an|all|for|as|become|if|we|you|to|and|or|with|by|be)\b/i.test(l) || !isTitle(l))) return; const near = lines.slice(Math.max(0, i - 12), i + 14).join(' '); if (/\b(apply|resume|full[ -]time|part[ -]time|hour(?:ly)?|salary|experience|responsibilit|qualification|requirement|position|opening|hiring|\$\d)/i.test(near)) add(l, lines.slice(i + 1, i + 5).join(' ')) })
   if (!out.length && !NONE.test(text)) for (const s of text.replace(/\n+/g, '. ').split(/(?<=[.!])\s+/)) { if (s.length > 260) continue; const m = /\b(?:hiring|looking for|seeking|in need of|searching for)\b[^.!?]{0,60}/i.exec(s); if (!m || /\b(?:you(?:'re| are)?|if you|are you|clients?|customers?)\b[^.]{0,40}\b(?:hiring|looking for|seeking|searching for|in need of)\b/i.test(s)) continue; const alone = m[0].replace(/([a-z]{3,}[^s\W])s\b/gi, '$1'), office = roleOf(m[0]), r = office ?? otherOf(alone); if (r && (career || /\b(?:now|currently|we(?:'| a)re|we are) hiring\b/i.test(s))) { const w = r[1].exec(office ? m[0] : alone)![0]; add(w[0]!.toUpperCase() + w.slice(1), s) } }
   return best()
 }
@@ -100,7 +108,7 @@ export async function checkSite(website: string): Promise<{ state: 'Hiring' | 'N
 export type Jobs = 'office' | 'all' | string[]
 type Rules = { on: boolean; days: number; sheets: string[] | null; industries?: string[] | null; states?: string[] | null; roles?: Jobs | null; at?: string; by?: string }
 /** Checks from before every kind of job was kept are done again. */
-const V = 2, AT_ONCE = 10
+const V = 3, AT_ONCE = 10
 export const hiringRules = (): Rules => ({ on: true, sheets: null, days: 30, ...setting<Partial<Rules>>('hiring_rules', {}) })
 type Walk = { v?: number; sheet?: string; after?: string; done: Record<string, string>; rule?: string; told?: string }
 const walkAt = (): Walk => { const w = setting<Walk>('hiring_walk', { done: {} }); return w.v === V ? w : { v: V, done: {} } }
@@ -126,8 +134,8 @@ const ranked = (m: Map<string, number>, most = 60) => [...m].map(([k, n]) => ({ 
 const isDue = (w: Walk, id: string, days: number) => !w.done[id] || w.done[id]! < new Date(Date.now() - days * 864e5).toISOString()
 async function progress() {
   const n = await siteCounts(), w = walkAt(), r = hiringRules(), by = new Map(all("SELECT sheet_id k, COUNT(*) n, SUM(state='Hiring') h, SUM(state IN ('Hiring','Nothing found')) o FROM hiring_checks WHERE v=? GROUP BY 1", V).map((x) => [x.k as string, x]))
-  const hour = count('SELECT COUNT(*) n FROM hiring_checks WHERE at>?', new Date(Date.now() - 36e5).toISOString())
-  return { of: (id: string) => { const total = n.get(id) ?? 0, done = !isDue(w, id, r.days); return { sites: total, done, checked: done ? total : Math.min(total, by.get(id)?.n ?? 0), opened: by.get(id)?.o ?? 0 } }, perMin: hour > 300 ? Math.round(hour / 60) : 50 }
+  const lately = count('SELECT COUNT(*) n FROM hiring_checks WHERE at>?', new Date(Date.now() - 6e5).toISOString())
+  return { of: (id: string) => { const total = n.get(id) ?? 0, done = !isDue(w, id, r.days); return { sites: total, done, checked: done ? total : Math.min(total, by.get(id)?.n ?? 0), opened: by.get(id)?.o ?? 0 } }, /** The pace of the last ten minutes, or the usual one while it is only starting. */ perMin: lately > 200 ? Math.round(lately / 10) : 50 }
 }
 export function keep(l: { id: string; website: string; sheet_id?: string | null }, x: Awaited<ReturnType<typeof checkSite>>) {
   const t = now(), site = siteOf(l.website); run('INSERT INTO hiring_checks (lead_id,site,at,state,page,sheet_id,v) VALUES (?,?,?,?,?,?,?) ON CONFLICT(lead_id) DO UPDATE SET site=excluded.site, at=excluded.at, state=excluded.state, page=excluded.page, sheet_id=excluded.sheet_id, v=excluded.v', l.id, site, t, x.state, x.page || null, l.sheet_id ?? null, V)
@@ -140,7 +148,7 @@ const resting = () => !!one("SELECT 1 x FROM finds WHERE state IN ('Searching','
 /** Started each minute and goes on for ten, ten different websites side by side. Businesses found hiring are looked at again after a week. */
 export async function hiringStep(most = 600_000) {
   let r = hiringRules(); if (running || !r.on || resting()) return 0; running = true; const end = Date.now() + most; let n = 0; dropGroups()
-  const look = async (l: any) => { const site = siteOf(l.website); if (!site || one("SELECT 1 x FROM hiring_checks WHERE site=? AND v=2 AND at>? AND (state<>'Did not open' OR lead_id=?) LIMIT 1", site, new Date(Date.now() - (l.again ? 6 : r.days) * 864e5).toISOString(), l.id)) return; keep(l, await checkSite(l.website)); n++; if (net.gap) await rest(1000) }
+  const look = async (l: any) => { const site = siteOf(l.website); if (!site || one("SELECT 1 x FROM hiring_checks WHERE site=? AND v=? AND at>? AND (state<>'Did not open' OR lead_id=?) LIMIT 1", site, V, new Date(Date.now() - (l.again ? 6 : r.days) * 864e5).toISOString(), l.id)) return; keep(l, await checkSite(l.website)); n++; if (net.gap) await rest(1000) }
   try {
     for (const l of all("SELECT DISTINCT l.id, l.website, l.sheet_id, 1 again FROM job_ads j JOIN leads l ON l.id=j.lead_id WHERE j.state='New' AND j.seen_at<? AND l.deleted_at IS NULL LIMIT 3", new Date(Date.now() - 7 * 864e5).toISOString())) { if (Date.now() > end) return n; await look(l); run("UPDATE job_ads SET seen_at=? WHERE lead_id=? AND state='New' AND seen_at<?", now(), l.id, new Date(Date.now() - 7 * 864e5).toISOString()) }
     const w = walkAt()
