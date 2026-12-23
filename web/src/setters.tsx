@@ -51,7 +51,7 @@ function CallRow({ c, n = 1, due, onClose }: { c: any; n?: number; due: boolean;
 function PushNudge() {
   const [busy, act] = useAct(), [gone, setGone] = useState(() => { try { return !pushAsk() || localStorage.getItem('push-nudge') === 'no' } catch { return !pushAsk() } })
   if (gone) return null
-  return <div className="must-row info"><Bell size={19} /><span className="grow"><b>Turn on notifications on this device</b><small>See calls, meetings and messages even when OMIRA DATA is closed.</small></span><button type="button" className="btn small main" disabled={busy} onClick={() => act(async () => { await turnOnPush(); setGone(true) }, 'Notifications are on for this device')}>Turn on</button><Shut onClose={() => { try { localStorage.setItem('push-nudge', 'no') } catch { /* private mode */ } setGone(true) }} /></div>
+  return <div className="must-row info nudge"><Bell size={19} /><span className="grow"><b>Turn on notifications on this device</b><small>See calls, meetings and messages even when OMIRA DATA is closed.</small></span><button type="button" className="btn small main" disabled={busy} onClick={() => act(async () => { await turnOnPush(); setGone(true) }, 'Notifications are on for this device')}>Turn on</button><Shut onClose={() => { try { localStorage.setItem('push-nudge', 'no') } catch { /* private mode */ } setGone(true) }} /></div>
 }
 export function AlertBar() { return <><AlertRows /><SendHost /><ConnectHost /><PushNudge /><AskHost /></> }
 function AlertRows() {
