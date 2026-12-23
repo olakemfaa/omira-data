@@ -1,0 +1,15 @@
+// Who follows up on proposals, in a real browser: the owner sees them and not whoever made them, and can hand them to somebody else.
+import assert from 'node:assert/strict'
+import { start } from './kit.ts'
+const { insert, one, uuid, url, st, errors, user, page, shot, fits, stop, state, desk, phone } = await start('chaser')
+try {
+  const boss = user('Olive Owner', 'owner'), maker = user('Mia Maker', 'admin', { proposals: 3, followups: 3, clients: 1 }), sam = user('Sam Closer', 'sales_manager', { proposals: 3, followups: 3 }), lead = uuid(), prop = uuid(), late = new Date(Date.now() - 5 * 36e5).toISOString()
+  insert('leads', { id: lead, business_name: 'Made-up Printing', phone: '(212) 555-0111', phone_norm: '2125550111', state: 'NJ', town: 'Newark', stage: 'Proposal sent', ...st }); insert('proposals', { id: prop, name: 'Made-up Printing', lead_id: lead, status: 'Waiting on decision', monthly: 400, sent_on: late.slice(0, 10), owner_id: maker.id, created_by: maker.id, ...st }); const f = uuid(); insert('followups', { id: f, due_at: late, reason: 'Follow up on the proposal sent December 21 (1 of 3)', owner_id: maker.id, lead_id: lead, proposal_id: prop, kind: 'Proposal', status: 'Open', priority: 'High', ...st })
+  const { chase } = await import('../server/chase.ts'); chase(); assert.equal(one('SELECT owner_id FROM followups WHERE id=?', f)!.owner_id, boss.id)
+  const m = await page(maker.id, desk); await m.goto(url + '/r/followups'); await m.getByText('Olive Owner follows up on proposals').waitFor(); assert.equal(await m.locator('.must').getByText(/Made-up Printing|follow up on|late/).count(), 0, 'nothing about it for the maker')
+  const p = await page(boss.id, desk); await p.goto(url + '/r/followups'); await p.getByText('Follow up on the proposal: Made-up Printing').waitFor(); await fits(p, 'follow-ups'); await shot(p, '1-owner'); await p.getByRole('button', { name: 'Change who, when and the messages' }).click(); const who = p.getByLabel('Who follows up on proposals'); await who.waitFor(); await fits(p, 'the rules'); await shot(p, '2-rules')
+  await who.selectOption({ label: 'Sam Closer' }); await p.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click(); await p.getByText('Sam Closer follows up on proposals').waitFor(); assert.equal(one('SELECT owner_id FROM followups WHERE id=?', f)!.owner_id, sam.id); await p.reload(); await p.getByText('Sam Closer has 1 proposal to follow up on').waitFor(); await shot(p, '3-other')
+  const h = await page(boss.id, phone); await h.goto(url + '/r/followups'); await h.getByRole('button', { name: 'Change who, when and the messages' }).click(); await h.getByLabel('Who follows up on proposals').waitFor(); await fits(h, 'the rules on a phone'); await shot(h, '4-phone')
+  const g = await page(sam.id, phone); await g.goto(url + '/r/proposals/' + prop); await g.getByText(/By Sam Closer/).waitFor(); await fits(g, 'the proposal on a phone'); await shot(g, '5-phone-proposal')
+  assert.deepEqual(errors, []); state.passed = true; console.log('PASSED')
+} finally { await stop() }

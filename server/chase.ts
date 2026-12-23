@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { AppError, notFound } from './config.ts'
 import { all, insert, json, now, one, run, saveSetting, setting, tx, update, uuid } from './db.ts'
-import { asActor, level, type Actor } from './auth.ts'
+import { asActor, level, peopleWith, type Actor } from './auth.ts'
 import { keepHistory, save } from './crud.ts'
 import type { Route } from './http.ts'
 import { notify } from './notify.ts'
@@ -15,9 +15,10 @@ import { E, timeIn, zoneName } from '../shared/zones.ts'
 import { inIcl } from './workspace-db.ts'
 
 // ---------- the rules an admin can change ----------
-export type ChaseRules = { days: number[]; time: string; tries: number; confirm: boolean; confirm_subject: string; confirm_text: string; proposal_subject: string; proposal_text: string }
+/** `who` follows up on proposals: empty is the owner of the app, 'maker' is whoever made the proposal, anything else is one person. */
+export type ChaseRules = { who: string; days: number[]; time: string; tries: number; confirm: boolean; confirm_subject: string; confirm_text: string; proposal_subject: string; proposal_text: string }
 export const CHASE: ChaseRules = {
-  days: [2, 5, 10], time: '10:00', tries: 8, confirm: true,
+  who: '', days: [2, 5, 10], time: '10:00', tries: 8, confirm: true,
   confirm_subject: 'Our call {day} at {time}',
   confirm_text: 'Hi {first},\n\nThis is {me} from {company}. I\'m looking forward to speaking with you {day} at {time}.\n\nDoes that time still work for you? Just reply yes, or tell me a better time and I\'ll move it.\n\nBest regards,\n{me}',
   proposal_subject: 'The proposal for {business}',
@@ -48,6 +49,15 @@ export function nextTry(tz: string, tries: number, from = DateTime.now()) {
 export const soon = (tz: string) => { const d = DateTime.now().setZone(tz); return d.weekday <= 5 && d.hour >= 9 && d.hour < 16 ? iso(d.plus({ hours: 1 })) : nextWeekday(tz) }
 
 // ---------- follow-ups ----------
+const firstOwner = () => one("SELECT id FROM users WHERE role='owner' AND status='active' ORDER BY created_at LIMIT 1")?.id ?? null
+/** Making a proposal and following up on it are two different jobs, so this never just takes whoever typed it in. */
+const chaserOf = (p: any): string | null => { const w = chaseRules().who; return (w === 'maker' ? active(p.owner_id) ?? active(p.created_by) : active(w)) ?? firstOwner() }
+/** Proposals that are waiting for a follow-up move to the right person, once, whenever that person changes. A single one that was given to somebody else by hand stays there until then. */
+function handOver() {
+  const key = inIcl() ? 'chase_by_icl' : 'chase_by', w = chaseRules().who, is = w === 'maker' ? 'maker' : active(w) ?? firstOwner(), was = setting<string | null>(key, null); if (!is || was === is) return
+  const got = new Map<string, number>(); tx(() => { for (const f of all("SELECT f.id, f.owner_id, p.owner_id maker, p.created_by FROM followups f JOIN proposals p ON p.id=f.proposal_id WHERE f.kind='Proposal' AND f.status='Open' AND f.deleted_at IS NULL")) { const to = chaserOf({ owner_id: f.maker, created_by: f.created_by }); if (!to || to === f.owner_id) continue; update('followups', f.id, { owner_id: to, updated_at: now() }); forget(f.id); got.set(to, (got.get(to) ?? 0) + 1) } saveSetting(key, is) })
+  if (was) for (const [id, n] of got) notify(id, { title: 'You follow up on proposals now', body: n === 1 ? '1 proposal is waiting for its follow-up.' : `${n} proposals are waiting for their follow-up.`, link: '/r/followups?f.owner_id=me&f.status=Open', kind: 'sales' })
+}
 const active = (id?: string | null) => (id && one("SELECT 1 x FROM users WHERE id=? AND status='active'", id) ? id : null)
 const forget = (id: string) => run('DELETE FROM reminders WHERE key LIKE ?', `follow:${id}:%`)
 /** The lead shows the next moment somebody promised to call. */
@@ -186,7 +196,7 @@ export function chaseProposals(only?: string) {
     while (step + 1 < days.length && dueFor(p, days[step + 1]!, time, tz) <= t) step++ // Days that passed before anybody was told are not made up for one by one.
     if (step >= days.length) continue; let due = dueFor(p, days[step]!, time, tz)
     if (due <= t) due = t < clock(t, time) && t.weekday <= 5 && !last ? clock(t, time) : DateTime.fromISO(nextWeekday(tz, time))
-    addFollow(null, { due_at: iso(due), reason: `Follow up on the proposal sent ${DateTime.fromISO(sentDay(p)).toFormat('MMMM d')} (${step + 1} of ${days.length})${p.lead_id ? '' : `: ${p.name}`}`, owner_id: active(p.owner_id) ?? active(p.created_by), kind: 'Proposal', lead_id: p.lead_id, timezone: tz, proposal_id: p.id, step, notes: p.next_step })
+    addFollow(null, { due_at: iso(due), reason: `Follow up on the proposal sent ${DateTime.fromISO(sentDay(p)).toFormat('MMMM d')} (${step + 1} of ${days.length})${p.lead_id ? '' : `: ${p.name}`}`, owner_id: chaserOf(p), kind: 'Proposal', lead_id: p.lead_id, timezone: tz, proposal_id: p.id, step, notes: p.next_step })
   }
 }
 /** The days or the time changed, so a follow-up that is still to come moves with them. */
@@ -202,7 +212,7 @@ function catchUp() {
   tx(() => { for (const p of all("SELECT * FROM proposals WHERE status IN ('Sent','Waiting on decision') AND deleted_at IS NULL")) { linkLead(p); moveDeal(asActor(u), { lead_id: p.lead_id, name: p.name, owner_id: p.owner_id }, 'Proposal sent', priceOf(p)) } saveSetting(key, now()) })
 }
 /** Once a minute, from the reminders. */
-export function chase() { catchUp(); chaseProposals(); askToConfirm() }
+export function chase() { catchUp(); handOver(); chaseProposals(); askToConfirm() }
 
 // ---------- messages that are ready to send ----------
 const fill = (t: string, o: Record<string, string>) => t.replace(/\{(\w+)\}/g, (m, k) => o[k] ?? m)
@@ -229,10 +239,11 @@ export function chaseRoutes(route: Route) {
     const set = stepSet(q.body); checkStep({ ...m, ...set }); const r = tx(() => save(full(a), byKey.meetings!, set, m.id)); q.note({ target: `${m.title}: ${set.next_step}`, link: `/r/meetings/${m.id}` }); return { row: r }
   })
   route('GET', '/api/proposals/:id/message', { needs: ['proposals', 1] }, (a, q) => { const p = one('SELECT * FROM proposals WHERE id=? AND deleted_at IS NULL', q.params.id!); if (!p || (level(a, 'proposals') < 2 && p.owner_id !== a.userId)) throw notFound('That proposal'); return proposalMessage(a, p) })
-  route('GET', '/api/chase', { needs: ['followups', 1] }, () => ({ rules: chaseRules(), usual: CHASE }))
-  route('PUT', '/api/chase', { needs: ['followups', 3], about: 'Changed how we follow up', kind: 'sales', body: z.object({ days: z.string().max(80), time: z.string().regex(/^\d\d:\d\d$/), tries: z.number().int().min(1).max(30), confirm: z.boolean(), confirm_subject: z.string().trim().min(2).max(200), confirm_text: z.string().trim().min(10).max(4000), proposal_subject: z.string().trim().min(2).max(200), proposal_text: z.string().trim().min(10).max(4000) }) }, (_a, q) => {
+  route('GET', '/api/chase', { needs: ['followups', 1] }, (a) => { const r = chaseRules(), name = (id: string | null) => one('SELECT name FROM users WHERE id=?', id ?? '-')?.name ?? null; return { rules: r, usual: CHASE, owner: name(firstOwner()), by: r.who === 'maker' ? null : name(active(r.who) ?? firstOwner()), people: level(a, 'followups') >= 3 ? peopleWith('followups', 1).filter((id) => id !== firstOwner()).map((id) => [id, name(id)]).sort((x, y) => String(x[1]).localeCompare(String(y[1]))) : [] } })
+  route('PUT', '/api/chase', { needs: ['followups', 3], about: 'Changed how we follow up', kind: 'sales', body: z.object({ who: z.string().max(60).optional(), days: z.string().max(80), time: z.string().regex(/^\d\d:\d\d$/), tries: z.number().int().min(1).max(30), confirm: z.boolean(), confirm_subject: z.string().trim().min(2).max(200), confirm_text: z.string().trim().min(10).max(4000), proposal_subject: z.string().trim().min(2).max(200), proposal_text: z.string().trim().min(10).max(4000) }) }, (_a, q) => {
     const days = daysFrom(q.body.days); if (!days) throw new AppError(422, 'days', 'Write at least one day.'); if (q.body.time < '07:00' || q.body.time > '20:00') throw new AppError(422, 'time', 'Choose a time between 7 AM and 8 PM, their time.')
-    saveSetting('chase_rules', { ...q.body, days }); for (const p of all("SELECT id FROM proposals WHERE status IN ('Sent','Waiting on decision') AND deleted_at IS NULL")) replan(p); chaseProposals(); return { rules: chaseRules() }
+    const who = q.body.who ?? chaseRules().who; if (who && who !== 'maker' && (!active(who) || !peopleWith('followups', 1).includes(who))) throw new AppError(422, 'who', 'Choose somebody who can open Follow-ups.')
+    saveSetting('chase_rules', { ...q.body, who, days }); handOver(); for (const p of all("SELECT id FROM proposals WHERE status IN ('Sent','Waiting on decision') AND deleted_at IS NULL")) replan(p); chaseProposals(); return { rules: chaseRules() }
   })
 }
 export const Next = z.object({ step: z.enum(NEXT_STEPS), at: z.string().datetime({ offset: true }).nullish(), note: z.string().max(3000).nullish(), lost: z.enum(LOST_REASONS).nullish() })
