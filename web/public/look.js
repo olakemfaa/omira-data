@@ -1,0 +1,2 @@
+// Chooses light or dark before anything is drawn, so a light page never starts dark. The same choice as paint() in lib.ts.
+;(function () { try { var w = localStorage.getItem('look') || 'dark', t = w === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : w; document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark'); if (t === 'light') { var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', '#ffffff') } } catch (e) { /* the page starts dark */ } })()

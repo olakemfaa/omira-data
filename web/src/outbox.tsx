@@ -77,7 +77,7 @@ export function SendHost() {
   // Never left on by accident: without a box on the screen the dialer goes on.
   useEffect(() => { if (!hold || box) return; const t = setTimeout(() => setApp({ hold: false }), 6000); return () => clearTimeout(t) }, [hold, !!box])
   useEffect(() => { const s = x?.soon; if (!s || told.current === s.id || sessionStorage.getItem('soon') === s.id) return; told.current = s.id; sessionStorage.setItem('soon', s.id); toast(`An email to ${s.title} goes out in 5 minutes`, { undo: () => { void api('POST', `/api/outbox/${s.id}/skip`).then(fresh).catch(oops) } }) }, [x?.soon?.id])
-  useEffect(() => { if (spot && x?.missed) document.querySelector('.dial-ready')?.scrollIntoView({ block: 'nearest' }) }, [spot, x?.missed?.id])
+  useEffect(() => { if (spot && x?.missed) { document.querySelector('.dial-ready')?.scrollIntoView({ block: 'nearest' }); spot.scrollIntoView({ block: 'nearest' }) } }, [spot, x?.missed?.id])
   if (!on) return null
   const m = x?.missed, close = () => { if (box) shut.current.add(box.id); setBox(null); setApp({ hold: false }) }
   const quick = () => act(async () => { if (x.more > 1) { const s = await api('POST', '/api/outbox/missed/all'); toast(s.failed ? `${many(s.sent, 'email')} sent, ${s.failed} did not go` : `${many(s.sent, 'email')} sent`, { bad: !!s.failed }) } else { await api('POST', `/api/outbox/${m.id}/send`, { to: m.to, subject: m.subject, text: m.text }); toast(`Email sent to ${m.title}`) } fresh() })
