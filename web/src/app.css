@@ -877,6 +877,10 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0 } fieldset.plain
 .rail .count.new { background: var(--info-bg); color: var(--info); font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 99px } .rail-group > button .count.new { margin-left: auto } .rail-group > button .count.new + svg:last-child { margin-left: 0 }
 /* Seven tiles on one line of a laptop: a little less room around the words, so none of them runs over the edge. */
 @media (min-width: 901px) and (max-width: 1560px) { .figures .fig:has(> .chip-ico) { padding-inline: 14px; column-gap: 9px } .fig:has(> .chip-ico) > .chip-ico { width: 30px; height: 30px } .fig:has(> .chip-ico) > span { font-size: 13px } } .more-tile .dot.new { background: var(--info); color: var(--surface); min-width: 0; width: auto; padding: 0 6px } .news-list p { margin: 3px 0 } .news-list li { align-items: flex-start }
+.missed-spot:empty { display: none } .missed-spot .must { max-width: none; margin: 0; padding: 0 } .dial-ready { scroll-margin-bottom: 24px } @media (max-width: 900px) { .dial-ready { scroll-margin-bottom: 110px } }
+.job-row .job-tick { align-self: start } .job-side .now-there { flex-wrap: nowrap; align-items: flex-start } .job-side .now-there:has(> .tag) { flex-wrap: wrap } .job-side .now-there > span:not(.tag) { flex: 1 1 0; min-width: 150px }
+/* The bar at the bottom of a phone is solid, so the page behind it never mixes with its words. */
+:root .phonebar, :root[data-theme='dark'] .phonebar, :root:not([data-theme='dark']) .phonebar { background: #121214; -webkit-backdrop-filter: none; backdrop-filter: none } .phonebar a:not([aria-current]), .phonebar button:not([aria-current]) { color: #c6c6cb }
 .pay-whose { display: grid; gap: 8px; margin-bottom: 18px } .pay-whose p { margin: 0 }
 /* The private page a prospect opens. White, calm, one person after the other. */
 .pick-page { min-height: 100%; background: #fff; color: #16181d; padding-bottom: 96px } html:has(.pick-page) body, html:has(.pick-page) { background: #fff }

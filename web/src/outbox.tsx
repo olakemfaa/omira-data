@@ -1,6 +1,7 @@
 // Messages that are ready to send: the details after a booked meeting, a short email to a business that did not pick up,
 // and the page where every one of them is kept with its numbers.
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Mail, MessageSquareText, PhoneMissed, Plug, Send, Settings2, X } from 'lucide-react'
 import { api, can, copy, day, go, many, num, oops, set as setApp, stale, toast, useAct, useApp, useGet, useParams, usePage, when } from './lib.ts'
 import { A, Alert, Button, Card, Confirm, Dialog, Empty, Field, Figures, Head, Load, Pages, Period, Pick, Switch, Tabs, Tag, Text, Wide } from './ui.tsx'
@@ -62,9 +63,11 @@ export function MissedBox({ d, onClose }: { d: any; onClose: () => void }) {
   </div></Dialog>
 }
 
+/** The dialer scrolls down to the business it calls, so there the missed-call line sits right above it. */
+export const missedSpot = (n: HTMLElement | null) => setApp({ spot: n })
 /** Sits at the top of every page. A booked meeting opens its box; a missed call only leaves a quiet line that never stops the dialing. */
 export function SendHost() {
-  const on = can('calls', 1) || can('meetings', 1) || can('dialer', 3), r = useGet<any>(on ? READY : null), x = r.data, hold = useApp((s) => s.hold), [box, setBox] = useState<any>(null), [look, setLook] = useState<any>(null), [busy, act] = useAct(), told = useRef(''), shut = useRef(new Set<string>())
+  const on = can('calls', 1) || can('meetings', 1) || can('dialer', 3), r = useGet<any>(on ? READY : null), x = r.data, hold = useApp((s) => s.hold), spot = useApp((s) => s.spot), [box, setBox] = useState<any>(null), [look, setLook] = useState<any>(null), [busy, act] = useAct(), told = useRef(''), shut = useRef(new Set<string>())
   useEffect(() => {
     if (!on) return
     const again = () => { void api('GET', READY).then((v) => { r.put(v); if (v.booked && !shut.current.has(v.booked.id)) { setBox(v.booked); setApp({ hold: true }) } else if (!v.booked) setApp({ hold: false }) }).catch(() => setApp({ hold: false })) }
@@ -74,11 +77,12 @@ export function SendHost() {
   // Never left on by accident: without a box on the screen the dialer goes on.
   useEffect(() => { if (!hold || box) return; const t = setTimeout(() => setApp({ hold: false }), 6000); return () => clearTimeout(t) }, [hold, !!box])
   useEffect(() => { const s = x?.soon; if (!s || told.current === s.id || sessionStorage.getItem('soon') === s.id) return; told.current = s.id; sessionStorage.setItem('soon', s.id); toast(`An email to ${s.title} goes out in 5 minutes`, { undo: () => { void api('POST', `/api/outbox/${s.id}/skip`).then(fresh).catch(oops) } }) }, [x?.soon?.id])
+  useEffect(() => { if (spot && x?.missed) document.querySelector('.dial-ready')?.scrollIntoView({ block: 'nearest' }) }, [spot, x?.missed?.id])
   if (!on) return null
   const m = x?.missed, close = () => { if (box) shut.current.add(box.id); setBox(null); setApp({ hold: false }) }
   const quick = () => act(async () => { if (x.more > 1) { const s = await api('POST', '/api/outbox/missed/all'); toast(s.failed ? `${many(s.sent, 'email')} sent, ${s.failed} did not go` : `${many(s.sent, 'email')} sent`, { bad: !!s.failed }) } else { await api('POST', `/api/outbox/${m.id}/send`, { to: m.to, subject: m.subject, text: m.text }); toast(`Email sent to ${m.title}`) } fresh() })
-  return <>{m && <section className="must" aria-label="Email a business that did not pick up"><div className="must-row info out-row"><PhoneMissed size={19} /><span className="grow"><b>Nobody picked up at {m.title}. Send a short email?</b><small>{x.more > 1 ? `${x.more} emails are ready. This one goes to ${m.to}` : `It is ready and goes to ${m.to}`}</small></span><span className="row out-acts"><Button size="small" onClick={() => setLook(m)}>Read it first</Button>{m.may.email ? <Button size="small" kind="main" icon={Send} busy={busy} onClick={() => void quick()}>{x.more > 1 ? `Send all ${x.more}` : 'Send'}</Button> : null}</span><button type="button" className="alert-x" aria-label="Do not send it" onClick={() => void api('POST', `/api/outbox/${m.id}/skip`).then(fresh).catch(oops)}><X size={17} /></button></div></section>}
-    {look && <MissedBox d={look} onClose={() => setLook(null)} />}{box && <BookedBox key={box.id} d={box} onClose={close} />}</>
+  const line = m && <section className="must" aria-label="Email a business that did not pick up"><div className="must-row info out-row"><PhoneMissed size={19} /><span className="grow"><b>Nobody picked up at {m.title}. Send a short email?</b><small>{x.more > 1 ? `${x.more} emails are ready. This one goes to ${m.to}` : `It is ready and goes to ${m.to}`}</small></span><span className="row out-acts"><Button size="small" onClick={() => setLook(m)}>Read it first</Button>{m.may.email ? <Button size="small" kind="main" icon={Send} busy={busy} onClick={() => void quick()}>{x.more > 1 ? `Send all ${x.more}` : 'Send'}</Button> : null}</span><button type="button" className="alert-x" aria-label="Do not send it" onClick={() => void api('POST', `/api/outbox/${m.id}/skip`).then(fresh).catch(oops)}><X size={17} /></button></div></section>
+  return <>{line && (spot ? createPortal(line, spot) : line)}{look && <MissedBox d={look} onClose={() => setLook(null)} />}{box && <BookedBox key={box.id} d={box} onClose={close} />}</>
 }
 
 // ---------- the page ----------
