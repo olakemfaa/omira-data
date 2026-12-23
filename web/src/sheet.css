@@ -1,6 +1,6 @@
 /* The top of a data sheet: how many businesses it holds, then what they have. */
 .no-mail { display: grid; gap: 4px; justify-items: start } .no-mail .link { white-space: nowrap }
-.jobs-open { display: grid; gap: 1px; min-width: 0 } .jobs-open a { display: block; max-width: 270px } .mail-at { color: var(--soft); font-size: 12px; white-space: nowrap }
+.jobs-open { display: grid; gap: 1px; min-width: 0 } .jobs-open a { display: block; max-width: 190px } .far .lead-cell { max-width: 200px } .mail-at { color: var(--soft); font-size: 12px; white-space: nowrap }
 .sheet-sum { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px 34px; margin-bottom: 12px; padding: 20px 24px }
 .sheet-all { display: grid; gap: 2px } .sheet-all b { font: 700 56px/1 var(--head); letter-spacing: -.035em; font-variant-numeric: tabular-nums } .sheet-all span { font-size: 16px; font-weight: 600 } .sheet-all small { color: var(--soft); font-size: 14px; margin-top: 2px }
 .sheet-sum ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 4px }
