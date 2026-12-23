@@ -10,6 +10,7 @@ import { Bars, ChartCard, Columns } from './charts.tsx'
 import { Receipt, usePasted } from './receipt.tsx'
 import { callNow } from './phone.tsx'
 import { SendHost } from './outbox.tsx'
+import { ConnectHost } from './senders.tsx'
 import { AskHost, askNext, ConfirmMeeting, MeetingConfirm, MeetingNext, NextStepForm } from './nextstep.tsx'
 import { pushAsk, turnOnPush } from './push.ts'
 
@@ -52,7 +53,7 @@ function PushNudge() {
   if (gone) return null
   return <div className="must-row info"><Bell size={19} /><span className="grow"><b>Turn on notifications on this device</b><small>See calls, meetings and messages even when OMIRA DATA is closed.</small></span><button type="button" className="btn small main" disabled={busy} onClick={() => act(async () => { await turnOnPush(); setGone(true) }, 'Notifications are on for this device')}>Turn on</button><Shut onClose={() => { try { localStorage.setItem('push-nudge', 'no') } catch { /* private mode */ } setGone(true) }} /></div>
 }
-export function AlertBar() { return <><AlertRows /><SendHost /><PushNudge /><AskHost /></> }
+export function AlertBar() { return <><AlertRows /><SendHost /><ConnectHost /><PushNudge /><AskHost /></> }
 function AlertRows() {
   const [all, setAll] = useState(false), [confirm, setConfirm] = useState<any>(null), [next, setNext] = useState<any>(null)
   const on = can('followups', 1) || can('meetings', 1), d = useGet<any>(on ? '/api/alerts' : null, 30), x = d.data, wide = useWide(760)

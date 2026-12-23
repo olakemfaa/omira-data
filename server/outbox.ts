@@ -1,17 +1,18 @@
 // Emails and texts the app writes for people: the details after a booked meeting, and a short note to a business that did
 // not pick up. A person presses send, or an admin lets the missed-call email go by itself. Everything is written down here.
-// Nothing leaves before Ola connects an email account. Until then the ready message opens in the person's own email app.
-import { createTransport } from 'nodemailer'
+// It goes out from the mailbox that person connected, or from the one for everybody (senders.ts). Without either it opens in their own email app.
 import { z } from 'zod'
-import { AppError, config, log, notFound, redact, seal, unseal } from './config.ts'
+import { AppError, config, notFound } from './config.ts'
 import { all, insert, now, one, run, saveSetting, setting, update, uuid } from './db.ts'
 import { level, type Actor } from './auth.ts'
 import { company } from './chase.ts'
 import { rowZone } from './geo.ts'
 import { limit, type Route } from './http.ts'
-import { admins, notify } from './notify.ts'
+import { notify } from './notify.ts'
+import { accountOf, anyAccount, biz, canEmail, mailAddress, mailboxRoutes, own, post, why } from './senders.ts'
 import { DateTime, dayOf, local, period, today } from './time.ts'
 import { inIcl, workspace } from './workspace-db.ts'
+export { canEmail } from './senders.ts'
 import { NO_TALK } from '../shared/schema.ts'
 import { E, timeIn, zoneName } from '../shared/zones.ts'
 
@@ -27,28 +28,12 @@ export const WORDS_OUT: OutRules = {
   missed_text: 'Hi {first},\n\nThis is {me} from {company}. {called}\n\nWhen your team is busy, the same thing can happen to a customer who calls. One of our virtual assistants could answer those calls for you, take messages and book appointments.\n\nWould you like to hear how that would work for {business}? Just reply with a good time to reach you.\n\nBest regards,\n{me}\n{company}',
   missed_days: 14, missed_limit: 40, address: '',
 }
-const own = (k: string) => (inIcl() ? `${k}_icl` : k), biz = () => (inIcl() ? 'icl' : 'omira')
 export const outRules = (): OutRules => ({ ...WORDS_OUT, ...setting<Partial<OutRules>>(own('outbox_rules'), {}) })
 
-// ---------- the email account ----------
-type Account = { host: string; port: number; user: string; pass: string; from: string; name: string; address: string; at: string; ok?: string }
-const account = () => setting<Account | null>(own('mail_account'), null)
-export const canEmail = () => !!account()
+// ---------- addresses ----------
 const MAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[a-z]{2,}$/i
 export const oneEmail = (v: unknown) => String(v ?? '').toLowerCase().split(/[\s,;|]+/).map((x) => x.replace(/^mailto:/, '')).find((x) => x.length < 255 && MAIL.test(x)) ?? ''
 const line = (s: unknown, n = 200) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, n)
-function why(e: any): string {
-  const t = String(e?.response ?? e?.message ?? e); log('warn', 'an email was not sent', { code: e?.code, error: redact(t).slice(0, 300) })
-  if (e?.code === 'EAUTH') return 'The email account did not accept the password. An admin can enter it again on Connections.'
-  if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS', 'ENOTFOUND'].includes(e?.code)) return 'The email server could not be reached. Try again in a few minutes.'
-  if (e?.code === 'EENVELOPE' || /^5\d\d/.test(t)) return `The email server refused this address (${line(t, 140)}).`
-  return `The email could not be sent (${line(t, 140)}).`
-}
-async function post(acc: Account, m: { to: string; subject: string; text: string; who?: string; stop?: string }): Promise<string> {
-  const t = createTransport({ host: acc.host, port: acc.port, secure: acc.port === 465, requireTLS: acc.port !== 465 && !config.test, auth: { user: acc.user, pass: unseal(acc.pass) }, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 })
-  try { const r = await t.sendMail({ from: { name: line(m.who ? `${m.who}, ${acc.name}` : acc.name, 90), address: acc.from }, to: m.to, subject: line(m.subject, 250), text: m.text, ...(m.stop ? { headers: { 'List-Unsubscribe': `<${m.stop}>` } } : {}) }); return String(r.messageId ?? '') } finally { t.close() }
-}
-
 // ---------- putting a message together ----------
 const first = (n?: string | null) => String(n ?? '').trim().split(/\s+/)[0] || ''
 /** Fills the words in. A line whose only word is empty goes away, so no message has a hole in it. */
@@ -73,7 +58,7 @@ function missed(a: { name: string }, l: any, id: string) {
 }
 /** U.S. law asks for a way to stop and a business address on emails like these. */
 const stopLink = (id: string) => `${config.publicUrl || `http://127.0.0.1:${config.port}`}/stop/${id}`
-const foot = (id: string) => { const at = account()?.address || outRules().address; return `\n\n${at ? `${company()}, ${at}\n` : ''}If you do not want emails from us, open ${stopLink(id)}` }
+const foot = (id: string) => { const at = mailAddress(); return `\n\n${at ? `${company()}, ${at}\n` : ''}If you do not want emails from us, open ${stopLink(id)}` }
 
 // ---------- when a message is offered ----------
 const offer = (o: Record<string, any>) => { const id = uuid(), t = now(); insert('outbox', { id, workspace: biz(), channel: 'email', state: 'draft', auto: 0, created_at: t, updated_at: t, ...o }); return id }
@@ -98,7 +83,7 @@ const DELAY = 5 * 60_000
 /** Nobody picked up during their working day: the email is ready, and it goes by itself when an admin turned that on. */
 export function offerMissed(a: Actor, call: any, l: any, who: string) {
   const r = outRules(); if (!r.missed_on || !l || Date.now() - Date.parse(call.started_at ?? now()) > 12 * 36e5) return; const at = DateTime.fromISO(call.started_at ?? now()).setZone(rowZone(l)); if (at.weekday > 5 || at.hour < 8 || at.hour >= 18) return
-  const to = mayWrite(l); if (!to) return; const auto = r.missed_auto && canEmail() && sentToday() < r.missed_limit
+  const to = mayWrite(l); if (!to) return; const auto = r.missed_auto && canEmail(who) && !!mailAddress() && sentToday() < r.missed_limit
   offer({ kind: 'missed', call_id: call.id, lead_id: l.id, user_id: who, to_addr: to, to_name: l.dm_name ?? null, ...(auto ? { state: 'waiting', auto: 1, send_at: new Date(Date.now() + (config.test ? 0 : DELAY)).toISOString() } : {}) })
 }
 const sentToday = () => Number(one("SELECT COUNT(*) n FROM outbox WHERE kind='missed' AND workspace=? AND auto=1 AND state IN ('waiting','sending','sent') AND created_at>=?", biz(), local().startOf('day').toUTC().toISO()!)!.n)
@@ -107,7 +92,7 @@ const sentToday = () => Number(one("SELECT COUNT(*) n FROM outbox WHERE kind='mi
 const leadOf = (id?: string | null) => (id ? one('SELECT * FROM leads WHERE id=?', id) : null)
 async function texts(): Promise<boolean> { if (inIcl()) return false; try { const m = await import('./ringcentral.ts'); return !!(await m.textFrom()) } catch { return false } }
 async function show(a: Actor, d: any) {
-  const may = { email: canEmail(), text: d.kind === 'booked' && (await texts()), auto: level(a, 'outbox') >= 3 }, base = { id: d.id, kind: d.kind, state: d.state, error: d.error, at: d.created_at, send_at: d.send_at, may, from: account()?.from ?? null }
+  const may = { email: canEmail(a.userId) && (d.kind !== 'missed' || !!mailAddress()), text: d.kind === 'booked' && (await texts()), auto: level(a, 'outbox') >= 3 }, base = { id: d.id, kind: d.kind, state: d.state, error: d.error, at: d.created_at, send_at: d.send_at, may, from: accountOf(a.userId)?.from ?? null }
   if (d.kind === 'booked') {
     const m = one('SELECT * FROM meetings WHERE id=? AND deleted_at IS NULL', d.meeting_id); if (!m || !['Scheduled', 'Confirmed'].includes(m.status) || Date.parse(m.starts_at) < Date.now()) { if (d.state === 'draft') update('outbox', d.id, { state: 'skipped', error: 'The meeting changed', updated_at: now() }); return null }
     const l = leadOf(m.lead_id); return { ...base, title: m.title, who: m.contact_name, to: oneEmail(m.email || l?.email), phone: m.phone || l?.phone || '', starts_at: m.starts_at, tz: m.timezone || E, mode: m.mode, hint: m.reason || '', meeting: m.id, ...booked(a, m), sent: all("SELECT channel, state, sent_at, to_addr FROM outbox WHERE meeting_id=? AND kind='booked' AND state IN ('sent','opened') ORDER BY sent_at", m.id) }
@@ -120,12 +105,12 @@ const mine = (a: Actor, id: string) => { const d = one('SELECT * FROM outbox WHE
 const take = (id: string, from: string) => Number(run(`UPDATE outbox SET state='sending', updated_at=? WHERE id=? AND state IN (${from})`, now(), id)) === 1
 /** Sends one message and writes down what happened. It can never go twice: whoever takes it first sends it. */
 export async function deliver(a: Actor | null, id: string, m: { to: string; subject: string; text: string; who?: string; stop?: boolean }) {
-  const acc = account(); if (!acc) throw new AppError(409, 'no_mail', 'No email account is connected yet. An admin can add it on Connections.')
+  const acc = accountOf(a?.userId ?? one('SELECT user_id FROM outbox WHERE id=?', id)?.user_id); if (!acc) throw new AppError(409, 'no_mail', 'Connect your email first. Then messages go out from here.')
   const to = oneEmail(m.to); if (!to || to !== m.to.trim().toLowerCase()) throw new AppError(422, 'email', 'That email address is not complete.')
   if (!take(id, "'draft','waiting','failed'")) throw new AppError(409, 'sent', 'This message was already sent.')
-  update('outbox', id, { to_addr: to, subject: line(m.subject, 250), body: m.text.slice(0, 20_000), sent_by: a?.userId ?? null })
+  update('outbox', id, { to_addr: to, subject: line(m.subject, 250), body: m.text.slice(0, 20_000), sent_by: a?.userId ?? null, from_addr: acc.from })
   try { const ref = await post(acc, { ...m, to, stop: m.stop ? stopLink(id) : undefined }); update('outbox', id, { state: 'sent', sent_at: now(), updated_at: now(), ref, error: null }) }
-  catch (e: any) { const say = why(e); update('outbox', id, { state: 'failed', error: say, updated_at: now() }); if (e?.code === 'EAUTH') notify(admins(), { title: 'The email account needs its password again', body: 'Emails after calls and meetings cannot go out until it is entered.', link: '/admin/connections', kind: 'system', once: `mailauth:${today()}` }); throw new AppError(502, 'not_sent', say) }
+  catch (e: any) { const say = why(e, acc); update('outbox', id, { state: 'failed', error: say, updated_at: now() }); throw new AppError(502, 'not_sent', say) }
 }
 /** Another message about the same thing, such as the text that goes with an email. */
 export const another = (d: any, o: Record<string, any>) => offer({ kind: d.kind, meeting_id: d.meeting_id ?? null, lead_id: d.lead_id ?? null, call_id: d.call_id ?? null, shortlist_id: d.shortlist_id ?? null, user_id: d.user_id, to_name: d.to_name, ...o })
@@ -139,7 +124,7 @@ export async function textOut(a: Actor, d: any, to: string, body: string) {
 export async function sendWaiting() {
   for (const d of all("SELECT * FROM outbox WHERE state='waiting' AND send_at<=? ORDER BY send_at LIMIT 10", now())) await workspace.run(d.workspace === 'icl' ? 'icl' : 'omira', async () => {
     const skip = (error: string) => update('outbox', d.id, { state: 'skipped', error, updated_at: now() }), c = one('SELECT outcome, deleted_at FROM calls WHERE id=?', d.call_id), l = leadOf(d.lead_id), u = one("SELECT * FROM users WHERE id=? AND status='active'", d.user_id)
-    if (!c || c.deleted_at || !NO_TALK.includes(c.outcome) || !l || !u || mayWrite(l, d.id) !== d.to_addr) return void skip('It no longer fits this business'); if (!outRules().missed_auto || !canEmail()) return void update('outbox', d.id, { state: 'draft', auto: 0, send_at: null, updated_at: now() })
+    if (!c || c.deleted_at || !NO_TALK.includes(c.outcome) || !l || !u || mayWrite(l, d.id) !== d.to_addr) return void skip('It no longer fits this business'); if (!outRules().missed_auto || !canEmail(d.user_id) || !mailAddress()) return void update('outbox', d.id, { state: 'draft', auto: 0, send_at: null, updated_at: now() })
     const x = missed(u as any, l, d.id); try { await deliver(null, d.id, { to: d.to_addr, subject: x.subject, text: x.text, who: first(u.name), stop: true }) } catch { /* written down on the message */ }
   })
   // Anything the server was busy sending when it stopped is marked, never sent a second time by itself.
@@ -157,17 +142,19 @@ export async function checkTexts() {
 // ---------- numbers ----------
 function numbers(a: Actor, q: Record<string, string>) {
   const s = period(q.period || '30', q.from, q.to), only = level(a, 'outbox') >= 2 ? '' : a.userId, W = `workspace=? AND created_at>=? AND created_at<? ${only ? 'AND user_id=?' : ''}`, P = [biz(), s.from, s.to, ...(only ? [only] : [])]
-  const rows = all(`SELECT o.id, o.kind, o.channel, o.state, o.lead_id, o.to_addr, o.user_id, o.auto, o.created_at, o.sent_at, u.name person FROM outbox o LEFT JOIN users u ON u.id=o.user_id WHERE ${W.replace(/\b(workspace|created_at|user_id)\b/g, 'o.$1')}`, ...P)
+  const rows = all(`SELECT o.id, o.kind, o.channel, o.state, o.lead_id, o.to_addr, o.from_addr, o.user_id, o.auto, o.created_at, o.sent_at, u.name person FROM outbox o LEFT JOIN users u ON u.id=o.user_id WHERE ${W.replace(/\b(workspace|created_at|user_id)\b/g, 'o.$1')}`, ...P)
   const out = rows.filter((r) => r.state === 'sent' || r.state === 'opened'), n = (f: (r: any) => boolean) => rows.filter(f).length, days = new Map<string, { booked: number; missed: number; shortlist: number }>()
   for (let d = DateTime.fromISO(s.fromDay), i = 0; d.toISODate()! <= s.toDay && i < 400; d = d.plus({ days: 1 }), i++) days.set(d.toISODate()!, { booked: 0, missed: 0, shortlist: 0 })
   for (const r of out) { const d = days.get(dayOf(r.sent_at ?? r.created_at)); if (d && r.kind in d) (d as any)[r.kind]++ }
   const group = (k: (r: any) => string, L = out) => { const m = new Map<string, number>(); for (const r of L) m.set(k(r), (m.get(k(r)) ?? 0) + 1); return [...m].map(([k, n]) => ({ k, n })).sort((x, y) => y.n - x.n) }
   const wrote = new Map(out.filter((r) => r.to_addr && r.channel === 'email').map((r) => [r.to_addr as string, r.sent_at ?? r.created_at])), replied = [...wrote].filter(([e, at]) => one('SELECT 1 x FROM mail_replies WHERE email=? AND at>?', e, at)).length
-  return { label: s.label, sent: out.length, emails: out.filter((r) => r.channel === 'email').length, texts: out.filter((r) => r.channel === 'text').length, booked: out.filter((r) => r.kind === 'booked').length, missed: out.filter((r) => r.kind === 'missed').length, auto: out.filter((r) => r.auto).length, skipped: n((r) => r.state === 'skipped'), failed: n((r) => r.state === 'failed'), waiting: n((r) => r.state === 'draft' || r.state === 'waiting'), replied, people: wrote.size, days: [...days].map(([day, x]) => ({ day, ...x })), byPerson: group((r) => r.person ?? 'Somebody'), byKind: group((r) => KINDS[r.kind] ?? r.kind) }
+  return { label: s.label, sent: out.length, emails: out.filter((r) => r.channel === 'email').length, texts: out.filter((r) => r.channel === 'text').length, booked: out.filter((r) => r.kind === 'booked').length, missed: out.filter((r) => r.kind === 'missed').length, auto: out.filter((r) => r.auto).length, skipped: n((r) => r.state === 'skipped'), failed: n((r) => r.state === 'failed'), waiting: n((r) => r.state === 'draft' || r.state === 'waiting'), replied, people: wrote.size, days: [...days].map(([day, x]) => ({ day, ...x })), byPerson: group((r) => r.person ?? 'Somebody'), byFrom: group((r) => r.from_addr as string, out.filter((r) => r.from_addr)), byKind: group((r) => KINDS[r.kind] ?? r.kind) }
 }
+const NO_ADDRESS = 'Your business mailing address is missing. U.S. law asks for it on missed-call emails. A manager can add it under Change the messages.'
 const KINDS: Record<string, string> = { booked: 'Meeting details', missed: 'Missed call', shortlist: 'VA shortlist' }
 
 export function outboxRoutes(route: Route) {
+  mailboxRoutes(route, texts)
   const Send = z.object({ to: z.string().trim().max(254).optional(), subject: z.string().trim().max(250).optional(), text: z.string().trim().max(20_000).optional(), sms_to: z.string().trim().max(40).optional(), sms: z.string().trim().max(1000).optional(), email: z.boolean().default(true), by_text: z.boolean().default(false), own_app: z.boolean().default(false) })
   // What is ready for this person right now. Yesterday's are on the page, not in a box in the way.
   route('GET', '/api/outbox/ready', {}, async (a) => { const L = all("SELECT * FROM outbox WHERE user_id=? AND workspace=? AND state='draft' AND created_at>? ORDER BY created_at DESC LIMIT 40", a.userId, biz(), new Date(Date.now() - 12 * 36e5).toISOString()), B = L.filter((d) => d.kind === 'booked' && Date.now() - Date.parse(d.created_at) < 36e5), M = L.filter((d) => d.kind === 'missed'); return { booked: B[0] ? await show(a, B[0]) : null, missed: M[0] ? await show(a, M[0]) : null, more: M.length, soon: all("SELECT o.id, o.send_at, l.business_name title FROM outbox o LEFT JOIN leads l ON l.id=o.lead_id WHERE o.user_id=? AND o.workspace=? AND o.state='waiting' ORDER BY o.created_at DESC LIMIT 1", a.userId, biz())[0] ?? null } })
@@ -186,7 +173,7 @@ export function outboxRoutes(route: Route) {
     let said: { ok: boolean; error?: string } | null = null
     if (b.email) {
       const subject = b.subject || x.subject, body = b.text || x.text
-      if (b.own_app || !canEmail()) { if (!take(d.id, "'draft','waiting','failed'")) throw new AppError(409, 'sent', 'This message was already sent.'); update('outbox', d.id, { state: 'opened', to_addr: to, subject: line(subject, 250), body, sent_by: a.userId, sent_at: now() }) }
+      if (b.own_app || !x.may.email) { if (!take(d.id, "'draft','waiting','failed'")) throw new AppError(409, 'sent', 'This message was already sent.'); update('outbox', d.id, { state: 'opened', to_addr: to, subject: line(subject, 250), body, sent_by: a.userId, sent_at: now() }) }
       else await deliver(a, d.id, { to, subject, text: d.kind === 'missed' && !body.includes(stopLink(d.id)) ? body + foot(d.id) : body, who: first(a.name), stop: d.kind === 'missed' })
     }
     if (b.by_text) { const words = b.sms || (x as any).sms || ''; if (b.own_app || !x.may.text) { another(d, { channel: 'text', state: 'opened', to_addr: sms, body: words, sent_by: a.userId, sent_at: now() }); said = { ok: true } } else said = await textOut(a, d, sms, words); if (!b.email && said.ok) update('outbox', d.id, { state: 'skipped', error: 'Sent as a text instead', updated_at: now() }) }
@@ -194,33 +181,20 @@ export function outboxRoutes(route: Route) {
   })
   route('POST', '/api/outbox/:id/skip', { about: 'Chose not to send a message', kind: 'sales' }, (a, q) => { const d = mine(a, q.params.id!); if (!take(d.id, "'draft','waiting','failed'")) throw new AppError(409, 'sent', 'This message was already sent.'); update('outbox', d.id, { state: 'skipped', by_hand: 1, error: d.state === 'waiting' ? 'Stopped before it went' : 'Not sent on purpose', updated_at: now() }) })
   route('POST', '/api/outbox/missed/all', { about: 'Sent the missed-call emails that were ready', kind: 'sales' }, async (a, q) => {
-    if (!canEmail()) throw new AppError(409, 'no_mail', 'No email account is connected yet.'); let sent = 0; const bad: string[] = []
-    for (const d of all("SELECT * FROM outbox WHERE user_id=? AND workspace=? AND kind='missed' AND state='draft' AND created_at>? ORDER BY created_at LIMIT 40", a.userId, biz(), new Date(Date.now() - 12 * 36e5).toISOString())) { const l = leadOf(d.lead_id); if (!l || mayWrite(l, d.id) !== d.to_addr) { update('outbox', d.id, { state: 'skipped', error: 'It no longer fits this business', updated_at: now() }); continue } limit(`outbox:${a.userId}`, 120, 24 * 60, 'You have sent 120 messages today. That is the most for one person in a day.'); const x = missed(a, l, d.id); try { await deliver(a, d.id, { to: d.to_addr, subject: x.subject, text: x.text, who: first(a.name), stop: true }); sent++ } catch (e: any) { bad.push(e.message); if (/password|reached/.test(e.message)) break } }
+    if (!canEmail(a.userId)) throw new AppError(409, 'no_mail', 'Connect your email first.'); if (!mailAddress()) throw new AppError(409, 'no_address', NO_ADDRESS); let sent = 0; const bad: string[] = []
+    for (const d of all("SELECT * FROM outbox WHERE user_id=? AND workspace=? AND kind='missed' AND state='draft' AND created_at>? ORDER BY created_at LIMIT 40", a.userId, biz(), new Date(Date.now() - 12 * 36e5).toISOString())) { const l = leadOf(d.lead_id); if (!l || mayWrite(l, d.id) !== d.to_addr) { update('outbox', d.id, { state: 'skipped', error: 'It no longer fits this business', updated_at: now() }); continue } limit(`outbox:${a.userId}`, 120, 24 * 60, 'You have sent 120 messages today. That is the most for one person in a day.'); const x = missed(a, l, d.id); try { await deliver(a, d.id, { to: d.to_addr, subject: x.subject, text: x.text, who: first(a.name), stop: true }); sent++ } catch (e: any) { bad.push(e.message); if (/password|reached|Connect your email/.test(e.message)) break } }
     q.note({ target: `${sent} sent` }); if (!sent && bad.length) throw new AppError(502, 'not_sent', bad[0]!); return { sent, failed: bad.length }
   })
   route('GET', '/api/outbox', { needs: ['outbox', 1] }, async (a, q) => {
     const all2 = level(a, 'outbox') >= 2, f = q.query.show ?? '', W = ['o.workspace=?'], P: any[] = [biz()]; if (!all2) { W.push('o.user_id=?'); P.push(a.userId) } if (['booked', 'missed', 'shortlist'].includes(f)) { W.push('o.kind=?'); P.push(f) } if (f === 'ready') W.push("o.state IN ('draft','waiting') AND o.created_at>'" + new Date(Date.now() - 7 * 864e5).toISOString() + "'"); else if (f === 'failed') W.push("o.state='failed'"); else W.push("o.state NOT IN ('draft','waiting')"); const page = Math.max(1, Number(q.query.page) || 1)
     const from = `FROM outbox o LEFT JOIN users u ON u.id=o.user_id WHERE ${W.join(' AND ')}`, rows = all(`SELECT o.*, u.name person ${from} ORDER BY COALESCE(o.sent_at,o.created_at) DESC LIMIT 40 OFFSET ${(page - 1) * 40}`, ...P).map((r) => ({ ...r, title: leadOf(r.lead_id)?.business_name ?? one('SELECT title FROM meetings WHERE id=?', r.meeting_id ?? '-')?.title ?? r.to_name ?? r.to_addr }))
-    return { numbers: numbers(a, q.query), rows, total: Number(one(`SELECT COUNT(*) n ${from}`, ...P)!.n), page, connected: canEmail(), from: account()?.from ?? null, texts: await texts(), auto: outRules().missed_auto, edit: level(a, 'outbox') >= 3 }
+    return { numbers: numbers(a, q.query), rows, total: Number(one(`SELECT COUNT(*) n ${from}`, ...P)!.n), page, texts: await texts(), auto: outRules().missed_auto, edit: level(a, 'outbox') >= 3 }
   })
-  route('GET', '/api/outbox/rules', { needs: ['outbox', 1] }, (a) => ({ rules: outRules(), usual: WORDS_OUT, connected: canEmail(), address: account()?.address ?? '', edit: level(a, 'outbox') >= 3 }))
+  route('GET', '/api/outbox/rules', { needs: ['outbox', 1] }, (a) => ({ rules: outRules(), usual: WORDS_OUT, connected: anyAccount(), address: mailAddress(), edit: level(a, 'outbox') >= 3 }))
   route('PATCH', '/api/outbox/rules', { needs: ['outbox', 3], about: 'Changed the emails and texts', kind: 'sales', body: z.object({ topics: z.string().trim().min(5).max(600), booked_subject: z.string().trim().min(2).max(200), booked_text: z.string().trim().min(20).max(6000), booked_sms: z.string().trim().min(10).max(600), missed_on: z.boolean(), missed_auto: z.boolean(), missed_subject: z.string().trim().min(2).max(200), missed_text: z.string().trim().min(20).max(6000), missed_days: z.number().int().min(3).max(365), missed_limit: z.number().int().min(1).max(200), address: z.string().trim().max(200) }).partial() }, (_a, q) => {
-    if (q.body.missed_auto && !canEmail()) throw new AppError(409, 'no_mail', 'Connect an email account on Connections first. Then the emails can go by themselves.')
+    if (q.body.missed_auto && !outRules().missed_auto) { if (!anyAccount()) throw new AppError(409, 'no_mail', 'Connect an email first. Then the emails can go by themselves.'); if (!mailAddress() && !q.body.address) throw new AppError(409, 'no_address', NO_ADDRESS) }
     saveSetting(own('outbox_rules'), { ...setting<any>(own('outbox_rules'), {}), ...q.body }); if (q.body.missed_auto === false) run("UPDATE outbox SET state='draft', auto=0, send_at=NULL WHERE state='waiting' AND workspace=?", biz()); return { rules: outRules() }
   })
-
-  // ---------- the account ----------
-  const view = () => { const x = account(); return x ? { connected: true, host: x.host, port: x.port, user: x.user, from: x.from, name: x.name, address: x.address, ok: x.ok ?? null } : { connected: false, name: company() } }
-  route('GET', '/api/mail-account', { needs: ['connections', 2] }, async () => ({ ...view(), texts: await texts() }))
-  route('PUT', '/api/mail-account', { needs: ['connections', 4], limit: 10, about: 'Connected the email account', kind: 'admin', body: z.object({ host: z.string().trim().toLowerCase().regex(/^[a-z0-9.-]{3,200}$/, 'Write the outgoing mail server, such as mail.privateemail.com.'), port: z.number().int().refine((p) => [465, 587, 2525].includes(p) || config.test, 'Use port 465 or 587.'), user: z.string().trim().min(3).max(254), password: z.string().max(300).optional(), from: z.email('Write the email address messages come from.').max(254), name: z.string().trim().min(2, 'Write the name people see.').max(80), address: z.string().trim().min(8, 'Write your business mailing address. U.S. law asks for it on these emails.').max(200) }) }, async (_a, q) => {
-    const b = q.body, was = account(), pass = b.password ? seal(b.password) : was && was.host === b.host && was.user === b.user ? was.pass : ''; if (!pass) throw new AppError(422, 'password', 'Enter the password of this email account.')
-    if (!config.test && /^(localhost|.*\.local|.*\.internal|[\d.]+)$/.test(b.host)) throw new AppError(422, 'host', 'Write the name of the outgoing mail server, such as mail.privateemail.com.')
-    const t = createTransport({ host: b.host, port: b.port, secure: b.port === 465, requireTLS: b.port !== 465 && !config.test, auth: { user: b.user, pass: unseal(pass) }, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 20_000 })
-    try { await t.verify() } catch (e: any) { throw new AppError(422, 'mail', e?.code === 'EAUTH' ? 'The email server did not accept that address and password.' : 'The email server could not be reached. Check its name and port.') } finally { t.close() }
-    saveSetting(own('mail_account'), { host: b.host, port: b.port, user: b.user, pass, from: b.from.toLowerCase(), name: b.name, address: line(b.address), at: now(), ok: now() }); q.note({ detail: { host: b.host, from: b.from } }); return view()
-  })
-  route('DELETE', '/api/mail-account', { needs: ['connections', 4], about: 'Disconnected the email account', kind: 'admin' }, () => { saveSetting(own('mail_account'), null); saveSetting(own('outbox_rules'), { ...setting<any>(own('outbox_rules'), {}), missed_auto: false }); run("UPDATE outbox SET state='draft', auto=0, send_at=NULL WHERE state='waiting' AND workspace=?", biz()) })
-  route('POST', '/api/mail-account/test', { needs: ['connections', 4], limit: 5, about: 'Sent a test email to themselves', kind: 'admin' }, async (a) => { const x = account(); if (!x) throw new AppError(409, 'no_mail', 'Connect the email account first.'); try { await post(x, { to: a.email, subject: `Test from ${x.name}`, text: 'This is a test from OMIRA DATA. Emails after booked meetings and missed calls will come from this address.' }) } catch (e) { throw new AppError(502, 'not_sent', why(e)) } return { to: a.email } })
 
   // ---------- somebody who does not want our emails ----------
   const asked = (id: string) => one("SELECT id, to_addr, workspace FROM outbox WHERE id=? AND kind='missed'", id)

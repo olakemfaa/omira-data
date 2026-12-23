@@ -14,7 +14,7 @@ function markSeen(id: string) { const s = get().session, u = s?.user; if (!s || 
 export function NewHere({ path }: { path: string }) {
   const [n, setN] = useState<News | null>(null)
   useEffect(() => { const x = unseen().find((y) => y.page === path.replace(/\/$/, '')) ?? null; setN(x); if (!x) return; const t = setTimeout(() => markSeen(x.id), 6000); return () => clearTimeout(t) }, [path])
-  return n ? <aside className="new-here" aria-label="What is new on this page"><Sparkles size={18} aria-hidden /><p><b>{n.title}.</b> {n.text} <A className="link" to="/whats-new">See everything new</A></p><Icon small icon={X} label="Close this note" onClick={() => { markSeen(n.id); setN(null) }} /></aside> : null
+  return n ? <aside className="new-here" aria-label="What is new on this page"><Sparkles size={18} aria-hidden /><p><b>{n.title}.</b> {n.text} {n.act && <><button type="button" className="link" onClick={() => dispatchEvent(new CustomEvent(n.act![1]))}>{n.act[0]}</button>{' or '}</>}<A className="link" to="/whats-new">See everything new</A></p><Icon small icon={X} label="Close this note" onClick={() => { markSeen(n.id); setN(null) }} /></aside> : null
 }
 export function WhatsNew() {
   usePage("What's new"); useApp((s) => s.session); const who = useGet<any>(can('team', 2) ? '/api/whats-new' : null), L = NEWS.filter(mine), had = seen()

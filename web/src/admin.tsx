@@ -60,7 +60,7 @@ function Fix({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 // ---------- connections ----------
-import { EmailAccount } from './outbox.tsx'
+import { EmailAccount } from './senders.tsx'
 export function Connections() {
   usePage('Connections'); const s = useGet<any>('/api/settings'), z = useGet<any>('/api/zoom', 30), rc = useGet<any>('/api/ringcentral', 30), tg = useGet<any>('/api/telegram', 30), [busy, act] = useAct(), owner = isOwner(), x = s.data
   return <div className="page"><Head title="Connections" text="Everything here is optional. The app works without any of it." /><Load of={s}>{() => <div className="cols"><div className="s6 stack"><EmailAccount /><Load of={rc}>{(v) => <RingCentral r={v} done={() => rc.reload()} />}</Load><Load of={z}>{(v) => <Zoom z={v} done={() => z.reload()} />}</Load><Load of={tg}>{(v) => <Telegram t={v} done={() => tg.reload()} />}</Load></div>

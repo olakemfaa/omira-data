@@ -11,6 +11,7 @@ import { type Route } from './http.ts'
 import { notify } from './notify.ts'
 import { askMail, mailLink, mailSite } from './mailstream.ts'
 import { stopWriting } from './outbox.ts'
+import { ownMailboxes } from './senders.ts'
 import { DateTime, dayOf, period } from './time.ts'
 
 type Thread = { id: string; subject?: string; label?: string; last_at: string; unread?: number; has_reply?: number; first_name?: string; last_name?: string; company?: string; email?: string; provider?: string; other?: string; last_text?: string }
@@ -25,7 +26,7 @@ export function whoWrote(t: Thread): { person: boolean; why: string } {
   if (t.label === 'bounce') return no('The email came back'); if (t.label === 'away') return no('An out-of-office note'); if (t.label === 'complaint') return no('A spam report'); if (MACHINE.test(from)) return no('Sent from an address nobody reads'); if (SUBJECT.test(String(t.subject ?? '').replace(/[\u2018\u2019]/g, "'"))) return no('The subject says it is automatic'); if (TEXT.test(text) || (MAYBE.test(text) && !/\?|\bcall\b/.test(text))) return no('The words of an automatic answer'); return { person: true, why: '' }
 }
 /** Our own mailboxes and our own team are not customers: test emails between us never count. */
-export function ours(email: string): boolean { const at = email.split('@')[1] ?? '', site = (() => { try { return new URL(mailSite() || '').hostname.replace(/^www\./, '').toLowerCase() } catch { return '' } })(); return !!at && ((!!site && (at === site || at.endsWith('.' + site))) || !!one('SELECT 1 x FROM users WHERE lower(email)=?', email) || !!one('SELECT 1 x FROM staff WHERE lower(email)=? AND deleted_at IS NULL', email)) }
+export function ours(email: string): boolean { const at = email.split('@')[1] ?? '', site = (() => { try { return new URL(mailSite() || '').hostname.replace(/^www\./, '').toLowerCase() } catch { return '' } })(); return !!at && (ownMailboxes().has(email) || (!!site && (at === site || at.endsWith('.' + site))) || !!one('SELECT 1 x FROM users WHERE lower(email)=?', email) || !!one('SELECT 1 x FROM staff WHERE lower(email)=? AND deleted_at IS NULL', email)) }
 const active = (id?: string | null) => (id && one("SELECT 1 x FROM users WHERE id=? AND status='active'", id) ? id : null)
 /** Whoever has the lead, then whoever called it last, then the leader of the setters. */
 const whose = (l: any) => active(l?.owner_id) ?? active(l && one('SELECT user_id FROM calls WHERE lead_id=? AND deleted_at IS NULL AND user_id IS NOT NULL ORDER BY started_at DESC LIMIT 1', l.id)?.user_id) ?? active(leaders()[0]) ?? active(one("SELECT id FROM users WHERE status='active' AND role='owner' ORDER BY created_at LIMIT 1")?.id)
