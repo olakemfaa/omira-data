@@ -34,7 +34,7 @@ try {
   draft(L[3]!, 3); await p.reload(); await line.getByRole('button', { name: 'Do not send it' }).click(); await line.waitFor({ state: 'hidden' }); assert.equal(got.length, 2)
 
   // The messages page, the words and the switch.
-  await o.goto(url + '/sales/messages'); await o.getByText('Demo Bright Offices').first().waitFor(); await fits(o, 'messages'); await shot(o, 'desk-messages', true); await o.locator('tbody tr').filter({ hasText: 'Demo Bright' }).first().click(); await w.locator('p.pre').first().waitFor(); await shot(o, 'desk-message'); await w.locator('footer, .foot').getByRole('button', { name: 'Close' }).last().click()
+  await o.goto(url + '/sales/messages'); await o.getByText('Demo Bright Offices').first().waitFor(); assert.equal(await o.getByText(/mailing address is missing/).count(), 0); await fits(o, 'messages'); await shot(o, 'desk-messages', true); await o.locator('tbody tr').filter({ hasText: 'Demo Bright' }).first().click(); await w.locator('p.pre').first().waitFor(); await shot(o, 'desk-message'); await w.locator('footer, .foot').getByRole('button', { name: 'Close' }).last().click()
   await o.getByLabel('Send them by themselves').click(); await o.getByText('They go by themselves from now on').waitFor(); await o.getByRole('button', { name: 'Change the messages' }).click(); await w.getByRole('button', { name: 'After a missed call' }).click(); await fits(o, 'words'); await shot(o, 'desk-words'); await w.getByLabel('Subject').fill('We tried to reach you'); await w.getByRole('button', { name: 'Save' }).click(); await w.waitFor({ state: 'hidden' }); assert.match(one("SELECT value FROM settings WHERE value LIKE '%We tried to reach you%'")!.value, /"missed_auto":true/)
 
   // Replies and Hiring now.

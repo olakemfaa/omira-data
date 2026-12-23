@@ -23,7 +23,7 @@ const mineOf = (userId?: string | null): Account | null => { const r = userId ? 
 export const accountOf = (userId?: string | null) => mineOf(userId) ?? teamAccount()
 export const canEmail = (userId?: string | null) => !!accountOf(userId)
 export const anyAccount = () => !!teamAccount() || !!one("SELECT 1 x FROM mail_accounts m JOIN users u ON u.id=m.user_id AND u.status='active' WHERE m.workspace=? LIMIT 1", biz())
-/** U.S. law wants a business address on emails to somebody who did not ask for them. */
+/** The business address under emails to somebody who did not ask for them. It can be left empty. */
 export const mailAddress = () => teamAccount()?.address || String(setting<any>(own('outbox_rules'), {})?.address ?? '').trim()
 export const ownMailboxes = () => new Set([...all('SELECT lower(from_addr) e FROM mail_accounts').map((r) => r.e as string), ...(teamAccount() ? [teamAccount()!.from.toLowerCase()] : [])])
 
@@ -95,7 +95,7 @@ export const forgetMailbox = (userId: string) => { run('DELETE FROM mail_account
 export function mailboxRoutes(route: Route, texts: () => Promise<boolean>) {
   const Host = z.string().trim().toLowerCase().regex(/^[a-z0-9.-]{3,200}$/, 'Write the outgoing mail server, such as mail.privateemail.com.').optional(), Port = z.number().int().refine((p) => [465, 587, 2525].includes(p) || config.test, 'Use port 465 or 587.').optional()
   const Box = z.object({ email: z.string().trim().pipe(z.email('Write your complete email address.').max(254)), password: z.string().max(300).optional(), name: z.string().trim().min(2, 'Write the name people see.').max(80), host: Host, port: Port }), need = (a: Actor) => { if (!maySend(a)) throw new AppError(403, 'not_allowed', 'You do not send emails from the app, so there is nothing to connect.') }
-  const view = (a: Actor) => { const m = mineOf(a.userId), t = teamAccount(), address = !!mailAddress(); return { may: maySend(a), mine: m ? { from: m.from, name: m.name, at: m.at, error: m.error ?? null, host: m.host, port: m.port } : null, team: t ? { from: t.from, name: t.name } : null, ready: !!(m ?? t), missed: !!(m ?? t) && address, from: (m ?? t)?.from ?? null, address, usual: `${first(a.name)}, ${company()}`, company: company(), admin: level(a, 'connections') >= 4 } }
+  const view = (a: Actor) => { const m = mineOf(a.userId), t = teamAccount(), address = !!mailAddress(); return { may: maySend(a), mine: m ? { from: m.from, name: m.name, at: m.at, error: m.error ?? null, host: m.host, port: m.port } : null, team: t ? { from: t.from, name: t.name } : null, ready: !!(m ?? t), from: (m ?? t)?.from ?? null, address, usual: `${first(a.name)}, ${company()}`, company: company(), admin: level(a, 'connections') >= 4 } }
   route('GET', '/api/my-email', {}, (a) => view(a))
   route('POST', '/api/my-email/find', { quiet: true, limit: 60, body: z.object({ email: z.string().trim().max(254) }) }, async (a, q) => { need(a); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(q.body.email)) return null; return findWay(q.body.email) })
   route('PUT', '/api/my-email', { limit: 10, about: 'Connected their own email', kind: 'sales', body: Box }, async (a, q) => {
@@ -108,7 +108,7 @@ export function mailboxRoutes(route: Route, texts: () => Promise<boolean>) {
   // One mailbox for everybody who did not connect their own.
   const all1 = () => { const x = teamAccount(); return x ? { connected: true, host: x.host, port: x.port, user: x.user, from: x.from, name: x.name, address: x.address, ok: x.ok ?? null } : { connected: false, name: company() } }
   route('GET', '/api/mail-account', { needs: ['connections', 2] }, async () => ({ ...all1(), texts: await texts() }))
-  route('PUT', '/api/mail-account', { needs: ['connections', 4], limit: 10, about: 'Connected the email account', kind: 'admin', body: Box.extend({ address: z.string().trim().min(8, 'Write your business mailing address. U.S. law asks for it on these emails.').max(200) }) }, async (_a, q) => { const x = await signIn(q.body, teamAccount()); saveSetting(own('mail_account'), { ...x, name: q.body.name, address: line(q.body.address), at: now(), ok: now() }); q.note({ detail: { host: x.host, from: x.from } }); return all1() })
+  route('PUT', '/api/mail-account', { needs: ['connections', 4], limit: 10, about: 'Connected the email account', kind: 'admin', body: Box.extend({ address: z.string().trim().max(200).optional() }) }, async (_a, q) => { const x = await signIn(q.body, teamAccount()); saveSetting(own('mail_account'), { ...x, name: q.body.name, address: line(q.body.address ?? teamAccount()?.address ?? ''), at: now(), ok: now() }); q.note({ detail: { host: x.host, from: x.from } }); return all1() })
   route('DELETE', '/api/mail-account', { needs: ['connections', 4], about: 'Disconnected the email account', kind: 'admin' }, () => { const at = mailAddress(); saveSetting(own('mail_account'), null); saveSetting(own('outbox_rules'), { ...setting<any>(own('outbox_rules'), {}), address: at, ...(anyAccount() ? {} : { missed_auto: false }) }); holdBack() })
   route('POST', '/api/mail-account/test', { needs: ['connections', 4], limit: 5, about: 'Sent a test email to themselves', kind: 'admin' }, (a) => test(a, teamAccount()))
 

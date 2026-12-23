@@ -41,7 +41,7 @@ try {
 
   // With an email connected the only question is whether to send it.
   const { connect } = { connect: async (q: any) => { await q.goto(url + '/me'); await q.getByRole('button', { name: 'Connect my email' }).first().click(); const b = q.locator('dialog[open]').last(); await b.getByLabel('Email address').fill('sam@demo.test'); await b.getByLabel('Outgoing mail server').fill('127.0.0.1'); await b.getByLabel('Port').fill(String(port)); await b.getByLabel('Password of this mailbox').fill('made-up'); await b.getByRole('button', { name: 'Connect', exact: true }).click(); await b.getByText('Your email is connected').waitFor() } }
-  run("INSERT INTO settings (key,value) VALUES ('outbox_rules','{\"address\":\"1 Demo Street, Albany, NY 12207\"}') ON CONFLICT(key) DO UPDATE SET value=excluded.value"); await connect(p); await p.goto(url + '/sales/dialer'); assert.equal(sess().state, 'dialing')
+  await connect(p); await p.goto(url + '/sales/dialer'); assert.equal(sess().state, 'dialing')
   await btn('No answer').click(); await p.getByText('No answer. Send them the short email?').waitFor(); await shot(p, 'desk-ask'); assert.equal(count("SELECT COUNT(*) n FROM calls WHERE confirmed_at IS NULL"), 1); await btn(/^Send it/).click(); await ringing(7); await p.waitForTimeout(500); assert.equal(got.length, 1); assert.match(got[0]!, /nobody was able to pick up/); assert.equal(one("SELECT auto FROM outbox WHERE state='sent'")!.auto, 0)
   await btn('Busy').click(); await btn('No email, next call').click(); await ringing(8); assert.equal(got.length, 1); assert.equal(count("SELECT COUNT(*) n FROM outbox WHERE state='skipped' AND by_hand=1 AND kind='missed'"), 1)
   // Turned on: one press again, and the email goes by itself.

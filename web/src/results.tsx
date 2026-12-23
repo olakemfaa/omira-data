@@ -104,7 +104,7 @@ export function DialSettings({ mail, auto, onAuto, delay, onDelay, saving }: { m
     <section><Switch label="Send the email by itself after a call" value={mail?.all || pr.missed === true} disabled={busy || !mail || mail.all || (!mail.ready && pr.missed !== true)} onChange={(v) => turn({ missed: v }, v ? 'Emails go by themselves from now on' : 'You are asked each time')} />
       <p className="soft">{mail?.all ? 'An admin turned this on for everybody. ' : ''}Nobody picked up: a short email goes out 5 minutes later. They answered: the email about us is ticked for you. A business that said no never gets one.</p>
       <Switch label="Send the meeting details by itself after a booking" value={pr.booked === true} disabled={busy || !mail || (!mail.box && pr.booked !== true)} onChange={(v) => turn({ booked: v }, v ? 'Meeting details go by themselves from now on' : 'You see the message first')} />
-      {mail && !mail.ready && <p className="con-need">{mail.box ? 'The business mailing address is missing. A manager can add it under Emails and texts, Change the messages. U.S. law asks for it on these emails.' : <>Your email is not connected yet, so nothing can be sent from here. <button type="button" className="link" onClick={() => connectEmail()}>Connect my email</button></>}</p>}
+      {mail && !mail.ready && <p className="con-need">Your email is not connected yet, so nothing can be sent from here. <button type="button" className="link" onClick={() => connectEmail()}>Connect my email</button></p>}
       {mail?.ready && <small className="soft">{mail.used} of {mail.limit} automatic emails used today.</small>}</section></div>
 }
 
