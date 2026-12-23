@@ -28,6 +28,8 @@ try {
   const menu = readFileSync(new URL('../web/src/shell.tsx', import.meta.url), 'utf8').split('export const NAV')[1]!.split('export const onPage')[0]!
   const pages = new Set([...menu.matchAll(/to: '(\/[^']*)'/g)].map(m => m[1]!))
   for (const path of ['/brain/library', '/brain/memory', '/stats/business']) pages.add(path)
+  // PART=1/4 checks a quarter of the pages, so four runs can go side by side.
+  const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number) as [number, number], mine = [...pages].filter((_x, i) => i % parts === part - 1 || _x === '/sales/setting')
   for (const sample of [false, true]) {
     if (sample) {
       const id = uuid()
@@ -35,7 +37,7 @@ try {
       insert('setter_days', { user_id: id, day: today(), dials: 22, spoken: 6, bookings: 1, at: now() })
       insert('clients', { id: uuid(), name: 'Example client', status: 'Active', monthly_fee: 1000, created_at: now(), updated_at: now() })
     }
-    for (const path of pages) {
+    for (const path of mine) {
       await page.goto(url + path)
       await page.locator('#main').waitFor()
       await page.waitForLoadState('networkidle')
@@ -43,7 +45,7 @@ try {
       assert.ok(body.trim() && !/something went wrong|could not open this page|render error/i.test(body), path + ' ' + body.slice(0, 140))
       if (path === '/sales/setting' && sample) assert.match(body, /Goal met.*Meeting booked/)
     }
-    console.log(pages.size, sample ? 'seeded pages checked' : 'empty pages checked')
+    console.log(mine.length, sample ? 'seeded pages checked' : 'empty pages checked')
   }
   await page.goto(url + '/admin/connections')
   await page.getByLabel('OpenAI API key').fill('fake-key-never-sent')

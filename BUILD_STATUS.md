@@ -2,6 +2,20 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Emails after calls, shortlists, hiring signals, replies, handbooks, what is new, company money · December 23, 2026 (Claude)
+
+- **After a call** (`server/outbox.ts`, `web/src/outbox.tsx`): Meeting booked opens a written thank-you email and text; the dialer waits for that box. A missed call leaves a line (above the business card on the dialer) with a written email: send, read first, or not. "Send them by themselves" is off until somebody turns it on; then they go after 5 minutes, at most 40 a day, one per business in 14 days, never after a no, a stop, or a meeting. Every missed-call email has the business address and a stop link (`/stop/<id>`).
+- Sending needs an email account on Connections (Ola types the password). Without one, messages open in the person's own email app. Texts need RingCentral's SMS permission; without it they open on the phone.
+- `api()` in `lib.ts` fires the `outbox` event after any save under /api/calls, /api/dialer or meetings. It must look at the address, not at anything else: it once did not, and the box never opened.
+- **VA shortlists** (`shortlist.ts`): a private page for a prospect with each chosen VA's profile, CV and intro video. No phone, email or LinkedIn on it; age and gender are off unless turned on. Links end after the chosen days.
+- **Hiring now** (`hiring.ts`): reads businesses' own websites for office jobs, slowly, starting with cleaning companies and print shops. Respects robots.txt.
+- **Email replies** (`replies.ts`): only answers from a person go to the top of the call list; automatic ones are kept apart. Never opens a thread in Mailstream, because that marks it read.
+- **Client handbooks** (`handbook.ts`): each client's tasks step by step with pictures, and who could take over.
+- **What's new** (`shared/whatsnew.ts`): add one line to `NEWS` for each new thing. It shows once on its page to people who can use it, and "New" shows in the menu.
+- **Money for company work** (payment tracker): category `Company work` with a required `what_for` and an optional kind of cost. It is a company cost, never the person's pay: `stats.ts` counts it under expenses, `paystats.ts` keeps it out of the per-person figures. Do not also add it to Expenses.
+- Light or dark is set by `web/public/look.js` before the page is drawn. Without it Safari's engine sometimes left words white on a light page.
+- Browser tests: `selling.try.ts`, `sharing.try.ts`, `payments.try.ts` (ENGINE=webkit for Safari's engine); `screens.try.ts` and `taps.try.ts` take PART=1/4.
+
 ## Paying a commission asks for the amount · December 22, 2026 (Claude)
 
 - Ola: they sometimes pay a little more or less than the commission. Pay now asks "Did you pay Ada ₦15,000?": yes, or the amount really paid. The screenshot is still asked for in the same box.
