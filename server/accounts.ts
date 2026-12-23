@@ -11,7 +11,7 @@ import { PART_KEYS } from '../shared/access.ts'
 import { NEWS } from '../shared/whatsnew.ts'
 import { level } from './auth.ts'
 import { clearLimit, COOKIE, cookieOpts, limit, type Q, type Route } from './http.ts'
-import { admins, notify, pushKey, subscribe, testPush } from './notify.ts'
+import { admins, notify, pushDiag, pushKey, subscribe, testPush } from './notify.ts'
 import { store } from './files.ts'
 import { device, nameVisitor } from './watch.ts'
 import { homeProblem, nearTown, placeOf, townsIn } from './geo.ts'
@@ -287,7 +287,8 @@ export function accountRoutes(route: Route) {
   route('GET', '/api/notifications', {}, (a, q) => ({ rows: all(`SELECT * FROM notifications WHERE user_id=? ${q.query.unread ? 'AND read_at IS NULL' : ''} ORDER BY at DESC LIMIT 100`, a.userId), unread: count('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL', a.userId), devices: all('SELECT id, device, created_at, last_ok FROM push_subs WHERE user_id=?', a.userId) }))
   route('POST', '/api/notifications/read', { quiet: true, body: z.object({ id: z.string().optional() }) }, (a, q) => { if (q.body.id) run('UPDATE notifications SET read_at=? WHERE id=? AND user_id=?', now(), q.body.id, a.userId); else run('UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL', now(), a.userId) })
   route('POST', '/api/push/subscribe', { about: 'Turned on phone notifications', kind: 'tools', body: z.object({ endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }) }) }, (a, q) => { if (!subscribe(a.userId, q.body, device(q.agent).text)) throw new AppError(422, 'push', 'This browser uses a notification service that is not supported.') })
-  route('POST', '/api/push/test', { limit: 6, about: 'Sent themselves a test notification', kind: 'tools' }, async (a) => ({ devices: await testPush(a.userId) }))
+  route('POST', '/api/push/test', { limit: 6, about: 'Sent themselves a test notification', kind: 'tools' }, async (a) => await testPush(a.userId))
+  route('GET', '/api/push/diag', { limit: 20 }, (a) => { if (!isAdmin(a)) throw new AppError(403, 'push', 'Not allowed.'); return pushDiag(a.userId) })
   route('DELETE', '/api/push/:id', { about: 'Turned off notifications on a device', kind: 'tools' }, (a, q) => { run('DELETE FROM push_subs WHERE id=? AND user_id=?', q.params.id, a.userId) })
   route('PUT', '/api/settings/access', { owner: true, about: 'Changed sign-up settings', kind: 'admin', body: z.object({ allow_requests: z.boolean() }) }, (_a, q) => saveSetting('allow_requests', q.body.allow_requests))
 }
