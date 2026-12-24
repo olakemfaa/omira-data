@@ -109,6 +109,10 @@ CREATE TABLE IF NOT EXISTS handbook_about (client_id TEXT PRIMARY KEY, hours TEX
 CREATE TABLE IF NOT EXISTS handbook_log (id TEXT PRIMARY KEY, client_id TEXT, task_id TEXT, title TEXT, user_id TEXT, at TEXT, what TEXT, was TEXT);
 CREATE INDEX IF NOT EXISTS handbook_log_client ON handbook_log(client_id, at);
 CREATE TABLE IF NOT EXISTS handbook_learned (task_id TEXT, user_id TEXT, at TEXT, PRIMARY KEY (task_id, user_id));
+CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, name TEXT, kind TEXT, file_id TEXT, pages INTEGER, created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS document_log (id TEXT PRIMARY KEY, doc_id TEXT, user_id TEXT, at TEXT, what TEXT);
+CREATE INDEX IF NOT EXISTS document_log_doc ON document_log(doc_id, what, at);
+CREATE INDEX IF NOT EXISTS document_log_at ON document_log(at);
 `
 /** Columns that came after the first version. */
 const LATER: Record<string, string[]> = { clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT'], finds: ['deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT', 'run_id TEXT', 'auto INTEGER', 'hold INTEGER'], update_runs: ['kind TEXT'], users: ['zone_seen TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER', 'site TEXT', 'nk TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'], calls: ['deliverables TEXT', 'got_booking INTEGER', 'got_callback INTEGER'], mail_sent: ['email TEXT'], outbox: ['from_addr TEXT'], hiring_checks: ['sheet_id TEXT', 'v INTEGER'], job_ads: ['way TEXT', 'src TEXT'] }

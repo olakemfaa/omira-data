@@ -1,0 +1,39 @@
+// Documents in a real browser: attach, name, read, replace, remove and bring back, on a computer and a phone. Made-up papers only.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { start } from './kit.ts'
+
+const { user, page, shot, fits, stop, state, errors, url, desk, phone, one, count } = await start('documents')
+const pdf = (pages: string[]) => { const o = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']; for (const [i, t] of pages.entries()) { const c = `BT /F1 24 Tf 60 700 Td (${t}) Tj ET`; o.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`, `<< /Length ${c.length} >>\nstream\n${c}\nendstream`) } let s = '%PDF-1.4\n'; const at: number[] = []; o.forEach((x, i) => { at.push(s.length); s += `${i + 1} 0 obj\n${x}\nendobj\n` }); const x = s.length; return Buffer.from(s + `xref\n0 ${o.length + 1}\n0000000000 65535 f \n${at.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${o.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`) }
+const file = (name: string, pages: string[]) => ({ name, mimeType: 'application/pdf', buffer: pdf(pages) })
+try {
+  const boss = user('Olive Owner', 'owner'), rae = user('Rae Reader', 'member', { documents: 2 }), sam = user('Sam Setter', 'setter', { leads: 2 })
+  for (const [kind, o, look] of [['desk', desk, 'dark'], ['phone', phone, 'light']] as const) {
+    const p = await page(boss.id, o, look), n = kind === 'desk' ? '' : ' two'
+    if (kind === 'desk') { await p.goto(url + '/'); await p.getByRole('link', { name: 'Documents', exact: true }).first().click() } else await p.goto(url + '/admin/documents')
+    await p.getByRole('heading', { name: 'Documents', exact: true }).waitFor(); if (kind === 'desk') { await p.getByText('No documents yet').waitFor(); await shot(p, 'desk-empty') }
+    // Attach document, name it, attach the PDF.
+    await p.getByRole('button', { name: 'Attach document' }).first().click(); const box = p.getByRole('dialog', { name: 'Attach document' }), go = box.getByRole('button', { name: 'Attach', exact: true }); await box.waitFor(); assert.ok(await go.isDisabled(), 'not without a name and a PDF')
+    await box.getByLabel('Document name').fill('Client service agreement' + n); assert.equal(await box.getByRole('button', { name: 'Agreement', exact: true }).getAttribute('aria-pressed'), 'true'); assert.ok(await go.isDisabled(), 'not without a PDF'); await fits(p, kind + ' attach')
+    await box.getByLabel('The PDF').setInputFiles({ name: 'notes.docx', mimeType: 'application/msword', buffer: Buffer.from('x') }); await p.getByText('Only PDFs can be attached here').waitFor(); assert.ok(await go.isDisabled())
+    await box.getByLabel('The PDF').setInputFiles(file('signed.pdf', ['Client service agreement' + n, 'Signatures'])); await box.getByText('signed.pdf').waitFor(); await shot(p, kind + '-attach'); await go.click(); await box.waitFor({ state: 'detached' }); await p.getByText('Document attached').waitFor(); await p.getByText('Client service agreement' + n, { exact: true }).first().waitFor()
+    // The PDF first: its file name becomes the name, and a template is seen as one.
+    await p.getByRole('button', { name: 'Attach document' }).first().click(); await box.getByLabel('The PDF').setInputFiles(file(`VA_agreement_template${n} (1).pdf`, ['Blank' + n])); assert.equal(await box.getByLabel('Document name').inputValue(), 'VA agreement template' + n); assert.equal(await box.getByRole('button', { name: 'Template', exact: true }).getAttribute('aria-pressed'), 'true'); await go.click(); await box.waitFor({ state: 'detached' })
+    await p.getByText('VA agreement template' + n, { exact: true }).first().waitFor(); await fits(p, kind + ' list'); await shot(p, kind + '-list', true)
+    // Reading it: every page is a real picture.
+    await p.getByRole('button', { name: new RegExp(`^Client service agreement${n}\\s*Agreement`) }).click(); const read = p.getByRole('dialog', { name: 'Client service agreement' + n }); await read.waitFor(); const pic = read.getByAltText('Page 1 of 2'); await pic.waitFor(); await p.waitForFunction(() => { const i = document.querySelector<HTMLImageElement>('.cv-pages img'); return !!i && i.complete && i.naturalWidth > 500 }); await fits(p, kind + ' reading'); await shot(p, kind + '-read')
+    const down = p.waitForEvent('download'); await read.getByRole('button', { name: 'Download', exact: true }).click(); const d = await down; assert.equal(d.suggestedFilename(), `Client service agreement${n}.pdf`); assert.ok(readFileSync((await d.path())!).equals(pdf(['Client service agreement' + n, 'Signatures'])), 'the same file comes back')
+    await read.getByRole('button', { name: 'Replace PDF' }).click(); const swap = p.getByRole('dialog', { name: 'Replace the PDF' }); await swap.getByLabel('The PDF').setInputFiles(file('v2.pdf', ['Second version' + n])); await swap.getByRole('button', { name: 'Replace', exact: true }).click(); await read.getByAltText('Page 1 of 1').waitFor(); await read.getByText('Earlier versions').waitFor()
+    await read.getByRole('button', { name: 'Close', exact: true }).last().click(); await read.waitFor({ state: 'detached' }); assert.equal(new URL(p.url()).pathname, '/admin/documents')
+    // Rename, remove, undo, remove again and bring back.
+    const more = (t: string) => p.getByRole('button', { name: 'More for ' + t, exact: true }); await more('VA agreement template' + n).click(); await p.getByRole('button', { name: 'Change name or type' }).click(); const ch = p.getByRole('dialog', { name: 'Change this document' }); await ch.getByLabel('Document name').fill('VA contract template' + n); await ch.getByRole('button', { name: 'Save' }).click(); await ch.waitFor({ state: 'detached' }); await more('VA contract template' + n).waitFor()
+    const kill = async () => { await more('VA contract template' + n).click(); await p.getByRole('button', { name: 'Remove', exact: true }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click(); await more('VA contract template' + n).waitFor({ state: 'detached' }) }
+    await kill(); await p.getByRole('button', { name: 'Undo' }).click(); await more('VA contract template' + n).waitFor(); await kill(); await p.getByRole('button', { name: 'Show', exact: true }).click(); await shot(p, kind + '-removed', true); await p.getByRole('button', { name: 'Bring back' }).click(); await more('VA contract template' + n).waitFor()
+    await p.getByRole('button', { name: /^Templates/ }).click(); assert.equal(await p.getByText('Client service agreement' + n, { exact: true }).count() - await p.locator('.bars').getByText('Client service agreement' + n, { exact: true }).count(), 0, 'the type filter works'); await p.context().close()
+  }
+  assert.equal(count('SELECT COUNT(*) n FROM documents WHERE deleted_at IS NULL'), 4); assert.equal(one("SELECT COUNT(*) n FROM document_log WHERE what='opened'")!.n, 2)
+  // Somebody who may only look, and somebody who may not.
+  const r = await page(rae.id, desk); await r.goto(url + '/admin/documents'); await r.getByText('Client service agreement', { exact: true }).first().waitFor(); assert.equal(await r.getByRole('button', { name: 'Attach document' }).count(), 0); assert.equal(await r.getByRole('button', { name: /^More for/ }).count(), 0); await shot(r, 'desk-reader', true)
+  const s = await page(sam.id, phone); await s.goto(url + '/admin/documents'); await s.getByText('Not available to you').waitFor(); assert.equal(await s.getByRole('link', { name: 'Documents', exact: true }).count(), 0)
+  assert.deepEqual(errors, []); state.passed = true; console.log('PASS documents')
+} finally { await stop() }

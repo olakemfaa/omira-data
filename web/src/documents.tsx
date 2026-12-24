@@ -1,0 +1,75 @@
+// Documents: the company's agreements, templates and proposals. Press Attach document, name it, attach the PDF.
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, Download, EllipsisVertical, FileText, FileUp, Paperclip, Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { ago, api, day, download, go, many, num, oops, profileUrl, size, stale, toast, useAct, useGet, useParams, usePage } from './lib.ts'
+import { Alert, Button, Card, Confirm, Dialog, Empty, Figures, Head, Icon, Load, Menu, Period, SearchBox, Seg, Text } from './ui.tsx'
+import { Bars, ChartCard, Stacked } from './charts.tsx'
+import { DOC_KINDS, DOC_MB, docKind, type DocKind } from '../../shared/documents.ts'
+
+const HERE = '/admin/documents', fresh = () => stale('/api/documents'), get = (id: string, version?: string) => download(`/api/documents/${id}/file${version ? `?version=${version}` : ''}`)
+const MANY: Record<DocKind, string> = { Agreement: 'Agreements', Template: 'Templates', Proposal: 'Proposals', Other: 'Other' }
+const DID: Record<string, string> = { added: 'attached it', changed: 'changed the name or type', replaced: 'replaced the PDF', removed: 'removed it', restored: 'brought it back', opened: 'opened it', downloaded: 'downloaded it' }
+/** "2024_VA-agreement (1).pdf" reads as "2024 VA-agreement". */
+const plain = (f: string) => f.replace(/\.pdf$/i, '').replace(/_+/g, ' ').replace(/\s*\(\d+\)$/, '').replace(/\s+/g, ' ').trim().slice(0, 160)
+
+function PdfBox({ file, onFile }: { file: File | null; onFile: (f: File | null) => void }) {
+  const box = useRef<HTMLInputElement>(null), [over, setOver] = useState(false), pick = () => box.current?.click()
+  const take = (f?: File) => { if (!f) return; if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) return toast('Only PDFs can be attached here. Save the document as a PDF first.', { bad: true }); if (f.size > DOC_MB * 1048576) return toast(`Choose a PDF under ${DOC_MB} MB.`, { bad: true }); onFile(f) }
+  return <div className={`slip ${over ? 'over' : ''} ${file ? 'has' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files[0]) }}>
+    <input ref={box} hidden type="file" accept="application/pdf,.pdf" aria-label="The PDF" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; take(f) }} />
+    {file ? <><span className="doc-ico" aria-hidden><FileText size={24} /></span><span className="grow cut"><b className="cut" style={{ display: 'block' }}>{file.name}</b><small className="soft">{size(file.size)}</small></span><Button size="small" onClick={pick}>Change</Button></>
+      : <button type="button" className="slip-ask" onClick={pick}><FileUp size={24} aria-hidden /><span><b>Attach the PDF</b><small>Choose it, or drop it here</small></span></button>}
+  </div>
+}
+function Kinds({ value, onChange }: { value: DocKind; onChange: (k: DocKind) => void }) { return <div className="field"><b className="label">Type</b><div className="chips" role="group" aria-label="Type">{DOC_KINDS.map((k) => <button key={k} type="button" className="chip" aria-pressed={value === k} onClick={() => onChange(k)}>{k}</button>)}</div></div> }
+
+/** One box for a new document, for a new name or type, and for a new PDF. */
+function Attach({ old, swap, onClose }: { old?: any; swap?: boolean; onClose: () => void }) {
+  const [name, setName] = useState<string>(old?.name ?? ''), [kind, setKind] = useState<DocKind | null>(old?.kind ?? null), [file, setFile] = useState<File | null>(null), [busy, act] = useAct(), k = kind ?? docKind(name || (file ? file.name.replace(/[_-]+/g, ' ') : '')), ready = swap ? !!file : name.trim().length > 1 && (!!old || !!file)
+  const save = () => act(async () => {
+    if (old && !swap) await api('PATCH', `/api/documents/${old.id}`, { name, kind: k })
+    else { const b = new FormData(); if (!swap) { b.append('name', name.trim()); b.append('kind', k) } b.append('file', file!); await api('POST', swap ? `/api/documents/${old.id}/file` : '/api/documents', b) }
+    fresh(); onClose()
+  }, swap ? 'PDF replaced' : old ? 'Saved' : 'Document attached')
+  return <Dialog title={swap ? 'Replace the PDF' : old ? 'Change this document' : 'Attach document'} text={swap ? `For ${old.name}. The PDF it has now is kept under Earlier versions.` : undefined} onClose={() => { if (!busy) onClose() }} foot={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button kind="main" icon={old && !swap ? undefined : Paperclip} busy={busy} disabled={!ready} onClick={() => void save()}>{swap ? 'Replace' : old ? 'Save' : busy ? 'Attaching' : 'Attach'}</Button></>}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void save() }}>
+      {!swap && <Text label="Document name" value={name} onChange={setName} maxLength={160} placeholder="Client service agreement" autoFocus={!old} />}
+      {(!old || swap) && <PdfBox file={file} onFile={(f) => { setFile(f); if (f && !swap && !name.trim()) setName(plain(f.name)) }} />}
+      {!swap && <Kinds value={k} onChange={setKind} />}
+    </form></Dialog>
+}
+
+function Reader({ id, edit, onClose, onChange, onSwap }: { id: string; edit: boolean; onClose: () => void; onChange: (d: any) => void; onSwap: (d: any) => void }) {
+  const d = useGet<any>(`/api/documents/${id}`), x = d.data
+  useEffect(() => { void api('POST', `/api/documents/${id}/open`, {}).then(fresh).catch(() => undefined) }, [id])
+  return <Dialog full title={x?.name ?? 'Document'} text={x && [x.kind, x.pages && many(x.pages, 'page'), size(x.size), `added ${day(x.created_at)}${x.by ? ` by ${x.by}` : ''}`].filter(Boolean).join(', ')} onClose={onClose} foot={<><Button onClick={onClose}>Close</Button>{edit && x && <><Button icon={Pencil} onClick={() => onChange(x)}>Change</Button><Button icon={FileUp} onClick={() => onSwap(x)}>Replace PDF</Button></>}{x?.here && <Button kind="main" icon={Download} onClick={() => get(id)}>Download</Button>}</>}>
+    <Load of={d}>{() => <div className="stack doc-read">
+      {!x.here ? <Alert tone="bad">This PDF is missing from storage. Attach it again with Replace PDF.</Alert> : x.pages ? <div className="cv-pages">{Array.from({ length: x.pages }, (_, i) => <img key={x.file + i} src={profileUrl(`/api/documents/${id}/page/${i + 1}?v=${x.file}`)} alt={`Page ${i + 1} of ${x.pages}`} loading={i ? 'lazy' : 'eager'} />)}</div> : <Alert>This PDF is locked with a password, so its pages cannot be shown here. Download it to open it.</Alert>}
+      {x.earlier.length > 0 && <Card title="Earlier versions"><ul className="list">{x.earlier.map((v: any) => <li key={v.id}><span className="grow cut">{v.name}<small>{day(v.created_at)}{v.by_name ? `, ${v.by_name}` : ''}, {size(v.size)}</small></span><Icon small icon={Download} label={`Download the version of ${day(v.created_at)}`} onClick={() => get(id, v.id)} /></li>)}</ul></Card>}
+      <Card title="History"><ul className="list">{x.log.map((g: any, i: number) => <li key={i}><span className="grow">{g.name ?? 'Somebody'} {DID[g.what] ?? g.what}<small>{ago(g.at)}</small></span></li>)}</ul></Card>
+    </div>}</Load></Dialog>
+}
+
+export function Documents({ id }: { id?: string }) {
+  usePage('Documents'); const [q, put] = useParams(), per = q.period ?? '30', d = useGet<any>(`/api/documents?${new URLSearchParams({ period: per, from: q.from ?? '', to: q.to ?? '' })}`), [find, setFind] = useState(''), [kind, setKind] = useState('all'), [add, setAdd] = useState(false), [edit, setEdit] = useState<any>(null), [swap, setSwap] = useState<any>(null), [kill, setKill] = useState<any>(null), [gone, setGone] = useState(false), [busy, act] = useAct(), may = !!d.data?.edit
+  const back = (x: any) => api('POST', `/api/documents/${x.id}/restore`).then(() => { fresh(); toast(`${x.name} is back`) }, oops)
+  return <div className="page wide"><Head title="Documents" text="Agreements, templates, proposals and other company papers, in one place.">{may && <Button kind="main" icon={Paperclip} onClick={() => setAdd(true)}>Attach document</Button>}</Head>
+    <Load of={d}>{(x) => {
+      const n = x.numbers, words = find.toLowerCase().split(/\s+/).filter(Boolean), L = x.rows.filter((r: any) => (kind === 'all' || r.kind === kind) && words.every((w) => `${r.name} ${r.kind} ${r.file_name}`.toLowerCase().includes(w)))
+      return <div className="stack">
+        <Card flush>{x.rows.length ? <>
+          <div className="doc-bar">{x.rows.length > 5 && <SearchBox label="Find a document" value={find} onChange={setFind} />}<Seg label="Type" value={kind} options={[['all', `All ${num(n.total)}`], ...n.kinds.filter((k: any) => k.n).map((k: any) => [k.k, `${MANY[k.k as DocKind]} ${num(k.n)}`] as [string, string])]} onChange={setKind} /></div>
+          <ul className="list sl-rows">{L.map((r: any) => <li key={r.id} className="doc-line"><button type="button" className="doc-open" onClick={() => go(`${HERE}/${r.id}`, { keep: true })}><span className="doc-ico" aria-hidden><FileText size={22} /></span><span className="grow"><b>{r.name}</b><small>{[r.kind, r.pages ? many(r.pages, 'page') : 'Locked with a password', size(r.size), `${r.updated_at === r.created_at ? 'added' : 'changed'} ${ago(r.updated_at)}`].join(', ')}</small></span></button>
+            <Icon icon={Download} label={`Download ${r.name}`} onClick={() => { get(r.id); setTimeout(fresh, 1500) }} />{may && <Menu icon={EllipsisVertical} label={`More for ${r.name}`} items={[{ text: 'Change name or type', icon: Pencil, on: () => setEdit(r) }, { text: 'Replace the PDF', icon: FileUp, on: () => setSwap(r) }, { text: 'Remove', icon: Trash2, risk: true, on: () => setKill(r) }]} />}</li>)}{!L.length && <li className="hb-none soft">No document matches that.</li>}</ul></>
+          : <Empty icon={FileText} title="No documents yet" text={may ? 'Press Attach document, give it a name and attach the PDF.' : 'They show here once somebody attaches one.'}>{may && <Button kind="main" icon={Paperclip} onClick={() => setAdd(true)}>Attach document</Button>}</Empty>}</Card>
+        {x.removed.length > 0 && <Card title={`Removed (${num(x.removed.length)})`} acts={<Button size="small" icon={ChevronDown} aria-expanded={gone} onClick={() => setGone(!gone)}>{gone ? 'Hide' : 'Show'}</Button>}>{gone && <ul className="list">{x.removed.map((r: any) => <li key={r.id}><span className="grow cut">{r.name}<small>Removed {ago(r.at)}</small></span><Button size="small" icon={RotateCcw} busy={busy} onClick={() => void act(() => back(r))}>Bring back</Button></li>)}</ul>}</Card>}
+        {(x.rows.length > 0 || x.removed.length > 0) && <><div className="row wrap doc-stats"><h2 className="grow">Statistics</h2><Period q={{ ...q, period: per }} put={put} /></div>
+          <Figures items={[{ label: 'Documents', value: num(n.total), note: `${many(n.pages, 'page')}, ${size(n.size)}` }, { label: 'Added', value: num(n.added), note: n.label }, { label: 'Opened', value: num(n.opened), note: n.label }, { label: 'Downloaded', value: num(n.downloaded), note: n.label }]} />
+          <div className="cols"><ChartCard className="s12" title="Opened and downloaded" head={['Day', 'Opened', 'Downloaded']} rows={n.days.map((y: any) => [day(y.day), y.opened, y.downloaded])}><Stacked keys={n.days.map((y: any) => day(y.day))} series={[{ name: 'Opened', values: n.days.map((y: any) => y.opened) }, { name: 'Downloaded', values: n.days.map((y: any) => y.downloaded) }]} /></ChartCard>
+            <Card className="s6" title="By type"><Bars rows={n.kinds.map((k: any) => ({ k: MANY[k.k as DocKind], n: k.n }))} pct={false} /></Card><Card className="s6" title="Used the most">{n.used.length ? <Bars rows={n.used} pct={false} /> : <p className="soft">Nothing opened in this time.</p>}</Card></div></>}
+      </div> }}</Load>
+    {add && <Attach onClose={() => setAdd(false)} />}{edit && <Attach old={edit} onClose={() => setEdit(null)} />}{swap && <Attach old={swap} swap onClose={() => setSwap(null)} />}
+    {id && <Reader key={id} id={id} edit={may} onClose={() => go(HERE, { keep: true })} onChange={setEdit} onSwap={setSwap} />}
+    {kill && <Confirm title={`Remove "${kill.name}"?`} text="You can bring it back from Removed on this page." yes="Remove" onClose={() => setKill(null)} onYes={async () => { try { await api('DELETE', `/api/documents/${kill.id}`); fresh(); toast('Document removed', { undo: () => void back(kill) }) } catch (e) { oops(e) } }} />}
+  </div>
+}

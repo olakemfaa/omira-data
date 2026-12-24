@@ -34,7 +34,7 @@ export async function cvPages(f: any): Promise<number> {
   if (isPic(f)) return 1; const had = counted.get(f.sha); if (had !== undefined) return had
   try { const { getDocumentProxy } = await import('unpdf'), d: any = await getDocumentProxy(new Uint8Array(await readFile(await local(f.sha)))), n = Math.min(MAX, d.numPages); await d.destroy?.(); counted.set(f.sha, n); return n } catch { counted.set(f.sha, 0); return 0 }
 }
-async function cvPage(f: any, n: number): Promise<Buffer> {
+export async function cvPage(f: any, n: number): Promise<Buffer> {
   const k = `${f.sha}:${n}`, had = drawn.get(k); if (had) return had
   return inLine(async () => { const again = drawn.get(k); if (again) return again; const { renderPageAsImage } = await import('unpdf'), img = Buffer.from((await renderPageAsImage(new Uint8Array(await readFile(await local(f.sha))), n, { canvasImport: () => import('@napi-rs/canvas') as any, scale: 1.8 })) as any); drawn.set(k, img); if (drawn.size > 48) drawn.delete(drawn.keys().next().value!); return img })
 }

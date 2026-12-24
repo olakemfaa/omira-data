@@ -16,7 +16,7 @@ export const MODULES = {
   dialer: 'Auto dialer', outbox: 'Emails and texts', hiring_now: 'Hiring now', leads: 'All leads', pipeline: 'Sales pipeline', appointments: 'Calling numbers', meetings: 'Sales calendar', followups: 'Follow-ups', calls: 'Calls and reviews', proposals: 'Proposals', scoreboard: 'Setter hub: rankings and statistics', setterreports: 'Setter reports', commissions: 'Commissions', winning: 'Winning lists', guide: 'First-day guide', campaigns: 'Campaigns', playbook: 'Scripts and rules', coaching: 'Coaching',
   client_payments: 'Client payments', staff_payments: 'Payment tracker', expenses: 'Expenses',
   staff: 'Team members', misconduct: 'Misconduct tracker', checkins: 'Monthly check-ins', reports: 'Daily reports', hiring: 'Open positions', forms: 'Forms',
-  tasks: 'Tasks', chat: 'Chat', map: 'Omira Map', brain: 'Omira Brain', team: 'Team accounts and permissions', watch: 'Omira Watch', settings: 'Settings and backups',
+  tasks: 'Tasks', chat: 'Chat', map: 'Omira Map', brain: 'Omira Brain', team: 'Team accounts and permissions', watch: 'Omira Watch', settings: 'Settings and backups', documents: 'Documents',
 } as const
 export type ModuleKey = keyof typeof MODULES
 export type Level = 0 | 1 | 2 | 3 | 4
@@ -35,7 +35,7 @@ export const ROLES = { owner: 'Main admin', admin: 'Admin', executive: 'Executiv
 /** From the least to the most, as an admin picks them, with what each one starts with. */
 export const LADDER: [Role, string][] = [['member', 'Usual set: their own tasks and reports, and chat.'], ['va', 'Usual set: their own hours, reports and tasks, and chat.'], ['setter', 'Usual set: calling leads, booking meetings and their own calls.'], ['hr', 'Usual set: staff, hiring, check-ins and forms. Told about every clock-in.'], ['finance', 'Usual set: payments and expenses.'], ['sales_manager', 'Usual set: everything in sales, for the whole team.'], ['ops', 'Usual set: clients, assistants, hours and complaints.'], ['executive', 'Usual set: sees almost everything and can change clients, sales and staff.'], ['admin', 'Everything, including accepting people. Cannot open Omira Watch.']]
 /** Sections that open only when somebody may see all of them. */
-export const WHOLE: string[] = ['dialer', 'leads', 'sheets', 'finder', 'playbook', 'client_payments', 'payarchive', 'ops_stats', 'settings', 'connections', 'winning', 'client_reports', 'shortlists', 'hiring_now']
+export const WHOLE: string[] = ['dialer', 'leads', 'sheets', 'finder', 'playbook', 'client_payments', 'payarchive', 'ops_stats', 'settings', 'connections', 'winning', 'client_reports', 'shortlists', 'hiring_now', 'documents']
 /** Records a manager writes about somebody. With "their own only" the person reads them and never changes them. */
 export const KEPT: string[] = ['staff', 'checkins', 'misconduct', 'staff_payments', 'placements', 'quality']
 /** What the four levels mean where the usual words would not say enough. */
@@ -72,7 +72,7 @@ export const COMPANY = 'Company work'
 const COSTS = ['Software', 'Phone and internet', 'Advertising', 'Payment processing', 'Legal and accounting', 'Training', 'Office', 'Other']
 /** The one sheet for companies that want somebody remote. Its address never changes, so the menu can point at it. */
 export const REMOTE_SHEET = 'hiring-remotely', REMOTE_NAME = 'Companies Hiring Remotely'
-export const AREAS: [string, string[]][] = [['Nigerian team', ['teamclock', 'staff']], ['Everyday', ['brain', 'tasks', 'chat', 'stats', 'map']], ['Sales', ['guide', 'setterhub', 'scoreboard', 'setterreports', 'winning', 'commissions', 'daylog', 'dialer', 'campaigns', 'leads', 'pipeline', 'meetings', 'followups', 'outbox', 'hiring_now', 'calls', 'appointments', 'coaching', 'proposals', 'playbook']], ['Data', ['sheets', 'finder']], ['Operations', ['clients', 'client_reports', 'handbook', 'assistants', 'worklog', 'schedule', 'complaints', 'quality', 'ops_calls']], ['Hiring and reports', ['candidates', 'interviews', 'approved_vas', 'shortlists', 'hiring', 'forms', 'reports', 'checkins', 'misconduct']], ['Money', ['client_payments', 'staff_payments', 'payarchive', 'expenses', 'ops_stats']], ['Admin', ['connections', 'settings']]]
+export const AREAS: [string, string[]][] = [['Nigerian team', ['teamclock', 'staff']], ['Everyday', ['brain', 'tasks', 'chat', 'stats', 'map']], ['Sales', ['guide', 'setterhub', 'scoreboard', 'setterreports', 'winning', 'commissions', 'daylog', 'dialer', 'campaigns', 'leads', 'pipeline', 'meetings', 'followups', 'outbox', 'hiring_now', 'calls', 'appointments', 'coaching', 'proposals', 'playbook']], ['Data', ['sheets', 'finder']], ['Operations', ['clients', 'client_reports', 'handbook', 'assistants', 'worklog', 'schedule', 'complaints', 'quality', 'ops_calls']], ['Hiring and reports', ['candidates', 'interviews', 'approved_vas', 'shortlists', 'hiring', 'forms', 'reports', 'checkins', 'misconduct']], ['Money', ['client_payments', 'staff_payments', 'payarchive', 'expenses', 'ops_stats']], ['Admin', ['documents', 'connections', 'settings']]]
 export type Role = keyof typeof ROLES
 const allow = (o: Partial<Record<ModuleKey, Level>>): Record<ModuleKey, Level> => Object.fromEntries(Object.keys(MODULES).map((k) => [k, (o as any)[k] ?? 0])) as any
 const everything = Object.fromEntries(Object.keys(MODULES).map((k) => [k, 4])) as Record<ModuleKey, Level>

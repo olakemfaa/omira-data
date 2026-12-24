@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'documents', on: '2026-12-24', page: '/admin/documents', needs: ['documents', 2], title: 'A place for company documents', text: 'Agreements, templates and proposals live here now. Press Attach document, name it and attach the PDF.' },
   { id: 'remote-sheet', on: '2026-12-23', page: '/data/hiring-remotely', needs: ['sheets', 2], title: 'Companies with a remote job open', text: 'Each one was checked by a person first. Press Call to ring them, or Email to open a ready message about the job they posted. The app also looks for each email and decision maker, and says when it finds none so you can add it.' },
   { id: 'remote-sort', on: '2026-12-23', page: '/sales/hiring', needs: ['hiring_now', 2], title: 'Two choices for each company', text: 'Send to data sheet puts it on Companies Hiring Remotely. Not real remote work takes it off the list for good.' },
   { id: 'who-chases', on: '2026-12-23', page: '/r/followups', needs: ['followups', 3], title: 'Choose who follows up on proposals', text: 'The person who makes a proposal is no longer the one who gets the reminders. They go to the owner, until you choose somebody else here under Change who, when and the messages.' },
