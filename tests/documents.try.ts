@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { start } from './kit.ts'
 
-const { user, page, shot, fits, stop, state, errors, url, desk, phone, one, count } = await start('documents')
+const { user, page, shot, fits, stop, state, errors, url, desk, phone, one, count, run } = await start('documents')
 const pdf = (pages: string[]) => { const o = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']; for (const [i, t] of pages.entries()) { const c = `BT /F1 24 Tf 60 700 Td (${t}) Tj ET`; o.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`, `<< /Length ${c.length} >>\nstream\n${c}\nendstream`) } let s = '%PDF-1.4\n'; const at: number[] = []; o.forEach((x, i) => { at.push(s.length); s += `${i + 1} 0 obj\n${x}\nendobj\n` }); const x = s.length; return Buffer.from(s + `xref\n0 ${o.length + 1}\n0000000000 65535 f \n${at.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${o.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`) }
 const file = (name: string, pages: string[]) => ({ name, mimeType: 'application/pdf', buffer: pdf(pages) })
 try {
   const boss = user('Olive Owner', 'owner'), rae = user('Rae Reader', 'member', { documents: 2 }), sam = user('Sam Setter', 'setter', { leads: 2 })
+  run("UPDATE staff SET emergency_name='Kin Person', emergency_phone='2015550199', emergency_relation='Parent', address='1 Demo Road', city='Enugu', state='Enugu', lat=6.45, lon=7.5, pinned=1, birthday='2000-05-01', telegram='@demo', phone='2015550188'")
   for (const [kind, o, look] of [['desk', desk, 'dark'], ['phone', phone, 'light']] as const) {
     const p = await page(boss.id, o, look), n = kind === 'desk' ? '' : ' two'
     if (kind === 'desk') { await p.goto(url + '/'); const nav = p.getByRole('navigation', { name: 'Main' }); await nav.getByRole('button', { name: /^Admin/ }).click(); await nav.getByRole('link', { name: /^Documents/ }).click() } else await p.goto(url + '/admin/documents')
