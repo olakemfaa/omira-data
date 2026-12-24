@@ -10,7 +10,7 @@ try {
   const boss = user('Olive Owner', 'owner'), rae = user('Rae Reader', 'member', { documents: 2 }), sam = user('Sam Setter', 'setter', { leads: 2 })
   for (const [kind, o, look] of [['desk', desk, 'dark'], ['phone', phone, 'light']] as const) {
     const p = await page(boss.id, o, look), n = kind === 'desk' ? '' : ' two'
-    if (kind === 'desk') { await p.goto(url + '/'); await p.getByRole('link', { name: 'Documents', exact: true }).first().click() } else await p.goto(url + '/admin/documents')
+    if (kind === 'desk') { await p.goto(url + '/'); const nav = p.getByRole('navigation', { name: 'Main' }); await nav.getByRole('button', { name: /^Admin/ }).click(); await nav.getByRole('link', { name: /^Documents/ }).click() } else await p.goto(url + '/admin/documents')
     await p.getByRole('heading', { name: 'Documents', exact: true }).waitFor(); if (kind === 'desk') { await p.getByText('No documents yet').waitFor(); await shot(p, 'desk-empty') }
     // Attach document, name it, attach the PDF.
     await p.getByRole('button', { name: 'Attach document' }).first().click(); const box = p.getByRole('dialog', { name: 'Attach document' }), go = box.getByRole('button', { name: 'Attach', exact: true }); await box.waitFor(); assert.ok(await go.isDisabled(), 'not without a name and a PDF')
