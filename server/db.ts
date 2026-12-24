@@ -134,7 +134,7 @@ export function database() {
       for (const f of r.fields) if (!have.has(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); for (const x of EXTRA[r.key] ?? []) if (!have.has(x.split(' ')[0]!)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${x}`)
       for (const f of r.fields) if (f.t === 'ref' || f.t === 'user') d.exec(`CREATE INDEX IF NOT EXISTS ix_${r.key}_${f.k} ON ${r.key}(${f.k})`)
     }
-    d.exec('CREATE INDEX IF NOT EXISTS hiring_by_sheet ON hiring_checks(sheet_id, v, state); CREATE INDEX IF NOT EXISTS open_promises ON followups(lead_id, owner_id, due_at) WHERE status=\'Open\' AND deleted_at IS NULL; CREATE INDEX IF NOT EXISTS leads_added ON leads(created_at); CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_email ON leads(lower(email)) WHERE email IS NOT NULL; CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
+    d.exec('CREATE INDEX IF NOT EXISTS hiring_by_sheet ON hiring_checks(sheet_id, v, state); CREATE INDEX IF NOT EXISTS open_promises ON followups(lead_id, owner_id, due_at) WHERE status=\'Open\' AND deleted_at IS NULL; CREATE INDEX IF NOT EXISTS followups_due ON followups(due_at) WHERE status=\'Open\' AND deleted_at IS NULL; CREATE INDEX IF NOT EXISTS leads_added ON leads(created_at); CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_email ON leads(lower(email)) WHERE email IS NOT NULL; CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
     leadQuality(d)
     // Commissions on meetings that were held: one row per person per meeting, with the amount fixed when it was earned.
     d.exec(`CREATE TABLE IF NOT EXISTS commissions (id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, held_on TEXT, title TEXT, status TEXT NOT NULL DEFAULT 'Unpaid', paid_at TEXT, paid_by TEXT, marked_by TEXT, note TEXT, created_at TEXT, deleted_at TEXT);
@@ -213,12 +213,12 @@ function payGrants(d: DatabaseSync) {
   for (const u of d.prepare("SELECT id, grants FROM users WHERE grants LIKE '%payroll%'").all() as any[]) { let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { continue } delete g.payroll; delete g['view:payroll']; d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id) }
   d.exec("INSERT INTO settings (key, value) VALUES ('grants_pay_v1','true')")
 }
-/** Once, when the first-day guide arrived (December 22, 2026): whoever works in the setter hub can read it from the start. */
-function guideGrants(d: DatabaseSync) {
-  if (d.prepare("SELECT 1 x FROM settings WHERE key='grants_guide_v1'").get()) return
-  for (const u of d.prepare("SELECT id, grants FROM users WHERE role NOT IN ('owner','admin')").all() as any[]) { let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { continue } if (g.guide !== undefined || !((g.setterhub ?? 0) >= 1 || (g.dialer ?? 0) >= 2)) continue; g.guide = 1; d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id) }
-  d.exec("INSERT INTO settings (key, value) VALUES ('grants_guide_v1','true')")
-}
+/** Once, when the first-day guide arrived (December 22, 2026): whoever works in the setter hub can read it from the start. */
+function guideGrants(d: DatabaseSync) {
+  if (d.prepare("SELECT 1 x FROM settings WHERE key='grants_guide_v1'").get()) return
+  for (const u of d.prepare("SELECT id, grants FROM users WHERE role NOT IN ('owner','admin')").all() as any[]) { let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { continue } if (g.guide !== undefined || !((g.setterhub ?? 0) >= 1 || (g.dialer ?? 0) >= 2)) continue; g.guide = 1; d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id) }
+  d.exec("INSERT INTO settings (key, value) VALUES ('grants_guide_v1','true')")
+}
 /** Adds a column for every field that has none yet. Nothing is ever removed. */
 export function addColumns() { const d = db ?? (database(), db!); let added = 0; for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) { d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); added++ } } if (added) { prepareWorkspace(d); icl?.close(); icl = null; cache.clear(); cachedFor = null } }
 export function closeDb() { forgetFound(); icl?.close(); icl = null; db?.close(); db = null; cache.clear(); cachedFor = null }
