@@ -9,6 +9,8 @@ import { sha, type Actor } from './auth.ts'
 import { inR2, pausedError, pullFile, pushSoon, r2On, storagePaused } from './r2.ts'
 const BAD = /\.(exe|dll|bat|cmd|ps1|vbs|js|mjs|jar|msi|scr|com|lnk|hta|reg|sh|apk|iso)$/i
 const TYPES: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', aac: 'audio/aac', webm: 'audio/webm', mp4: 'video/mp4', mov: 'video/quicktime', flac: 'audio/flac', amr: 'audio/amr', mkv: 'video/x-matroska', '3gp': 'video/3gpp', txt: 'text/plain', md: 'text/plain', csv: 'text/csv', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }
+/** What happens when somebody attaches a file to a record. recordings.ts fills this in. */
+export const onAttach = { file: (_resource: string, _f: { id: string; type: string }): void => undefined }
 export const pathOf = (h: string) => join(config.filesDir, h.slice(0, 2), h)
 export function store(f: { name: string; data: Buffer }, o: { resource?: string; recordId?: string; by?: string | null }) {
   if (storagePaused()) throw pausedError()

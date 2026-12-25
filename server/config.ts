@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 const env = process.env, root = join(import.meta.dirname, '..')
-if (env.NODE_TEST_CONTEXT && !env.OMIRA_DATA) throw new Error('A test tried to open the real OMIRA DATA. Set OMIRA_DATA to a temporary folder first.')
+if ((env.NODE_TEST_CONTEXT || /[\\/]tests[\\/]/.test(process.argv[1] ?? '')) && !env.OMIRA_DATA) throw new Error('A test tried to open the real OMIRA DATA. Set OMIRA_DATA to a temporary folder first.')
 const home = env.OMIRA_DATA || join(homedir(), 'OMIRA DATA Files')
 if (existsSync(join(home, '.env'))) for (const l of readFileSync(join(home, '.env'), 'utf8').split(/\r?\n/)) { const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(l); if (m && env[m[1]!] === undefined) env[m[1]!] = m[2]!.replace(/^"|"$/g, '') }
 const storage = join(home, 'storage'), num = (k: string, d: number) => (env[k] && Number.isFinite(Number(env[k])) ? Number(env[k]) : d), scribe = join(homedir(), 'icL Scribe Data'), models = join(home, 'models')

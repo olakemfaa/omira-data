@@ -41,14 +41,17 @@ const MAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[a-z]{2,}$/i
 export const oneEmail = (v: unknown) => String(v ?? '').toLowerCase().split(/[\s,;|]+/).map((x) => x.replace(/^mailto:/, '')).find((x) => x.length < 255 && MAIL.test(x)) ?? ''
 const line = (s: unknown, n = 200) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, n)
 // ---------- putting a message together ----------
-const first = (n?: string | null) => String(n ?? '').trim().split(/\s+/)[0] || ''
+export const first = (n?: string | null) => String(n ?? '').trim().split(/\s+/)[0] || ''
 /** Fills the words in. A line whose only word is empty goes away, so no message has a hole in it. */
 export const fillOut = (t: string, o: Record<string, string>) => t.replace(/\{(\w+)\}/g, (m, k) => o[k] ?? m).replace(/Hi ,/g, 'Hi there,').replace(/Thank you, \./, 'Thank you.').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/ {2,}/g, ' ').trim()
-const dayWord = (d: DateTime, n: DateTime) => (d.hasSame(n, 'day') ? 'today' : d.hasSame(n.plus({ days: 1 }), 'day') ? 'tomorrow' : `on ${d.toFormat('cccc, MMMM d')}`)
-const where = (m: any) => (/phone|call/i.test(m.mode ?? '') ? `By phone: we'll call you${m.phone ? ` at ${m.phone}` : ''}` : m.link ? `Join here: ${m.link}` : m.mode === 'In person' ? 'In person' : `On ${m.mode || 'Zoom'}: we'll send you the link before we start`)
+export const dayWord = (d: DateTime, n: DateTime) => (d.hasSame(n, 'day') ? 'today' : d.hasSame(n.plus({ days: 1 }), 'day') ? 'tomorrow' : `on ${d.toFormat('cccc, MMMM d')}`)
+/** The link for meetings that have none of their own, such as a personal Zoom room. Only for meetings on Zoom. */
+export const usualLink = () => String(setting(own('meeting_link'), '') ?? '')
+const linkOf = (m: any) => m.link || (/zoom/i.test(m.mode || 'Zoom') ? usualLink() : '')
+export const where = (m: any, again = false) => { const link = linkOf(m); return /phone|call/i.test(m.mode ?? '') ? `By phone: we'll call you${m.phone ? ` at ${m.phone}` : ''}` : link ? `Join here: ${link}` : m.mode === 'In person' ? 'In person' : again ? `We meet on ${m.mode || 'Zoom'}. If you do not have the link yet, just reply and we'll send it.` : `On ${m.mode || 'Zoom'}: we'll send you the link before we start` }
 function booked(a: { name: string }, m: any) {
   const r = outRules(), tz = m.timezone || E, d = DateTime.fromISO(m.starts_at).setZone(tz), n = DateTime.now().setZone(tz)
-  const o = { first: first(m.contact_name), business: m.title, me: first(a.name), company: company(), day: dayWord(d, n), date: d.toFormat('cccc, MMMM d'), time: `${timeIn(m.starts_at, tz)} ${zoneName(tz)}`, where: where(m), link: m.link ? `Join here: ${m.link}` : '' }
+  const o = { first: first(m.contact_name), business: m.title, me: first(a.name), company: company(), day: dayWord(d, n), date: d.toFormat('cccc, MMMM d'), time: `${timeIn(m.starts_at, tz)} ${zoneName(tz)}`, where: where(m), link: linkOf(m) ? `Join here: ${linkOf(m)}` : '' }
   return { subject: fillOut(r.booked_subject, o), text: fillOut(r.booked_text, o), sms: fillOut(r.booked_sms, o), topics: r.topics }
 }
 /** "We called on Tuesday at 10:15 AM and Thursday at 2:40 PM, and nobody was able to pick up." Only calls that really happened. */
@@ -80,7 +83,7 @@ const foot = (id: string) => { const at = mailAddress(); return `\n\n${at ? `${c
 // ---------- when a message is offered ----------
 /** What this person chose in the dialer: emails that go by themselves. */
 export const mailAuto = (userId?: string | null): { missed: boolean; booked: boolean } => { const p = json<any>(one('SELECT prefs FROM users WHERE id=?', userId ?? '-')?.prefs, {})?.mailAuto; return { missed: p?.missed === true || outRules().missed_auto, booked: p?.booked === true } }
-const offer = (o: Record<string, any>) => { const id = uuid(), t = now(); insert('outbox', { id, workspace: biz(), channel: 'email', state: 'draft', auto: 0, created_at: t, updated_at: t, ...o }); return id }
+export const offer = (o: Record<string, any>) => { const id = uuid(), t = now(); insert('outbox', { id, workspace: biz(), channel: 'email', state: 'draft', auto: 0, created_at: t, updated_at: t, ...o }); return id }
 /** After every meeting that is put on the calendar: thank them and send the details. */
 export function offerBooked(a: Actor, m: any) {
   if (!['Scheduled', 'Confirmed'].includes(m.status || 'Scheduled') || Date.parse(m.starts_at) < Date.now()) return
@@ -123,9 +126,10 @@ export const mailOf = (callId: string) => one("SELECT id, state, to_addr, send_a
 const sentToday = (who: string) => Number(one("SELECT COUNT(*) n FROM outbox WHERE kind='missed' AND workspace=? AND user_id=? AND auto=1 AND state IN ('waiting','sending','sent') AND created_at>=?", biz(), who, local().startOf('day').toUTC().toISO()!)!.n)
 
 // ---------- what the box on the screen shows ----------
-const leadOf = (id?: string | null) => (id ? one('SELECT * FROM leads WHERE id=?', id) : null)
+export const leadOf = (id?: string | null) => (id ? one('SELECT * FROM leads WHERE id=?', id) : null)
 async function texts(): Promise<boolean> { if (inIcl()) return false; try { const m = await import('./ringcentral.ts'); return !!(await m.textFrom()) } catch { return false } }
 async function show(a: Actor, d: any) {
+  if (d.kind === 'reminder') return null // goes by itself, and is only looked at afterwards
   const may = { email: canEmail(a.userId), text: d.kind === 'booked' && (await texts()), auto: level(a, 'outbox') >= 3 }, base = { id: d.id, kind: d.kind, state: d.state, error: d.error, at: d.created_at, send_at: d.send_at, may, from: accountOf(a.userId)?.from ?? null }
   if (d.kind === 'booked') {
     const m = one('SELECT * FROM meetings WHERE id=? AND deleted_at IS NULL', d.meeting_id); if (!m || !['Scheduled', 'Confirmed'].includes(m.status) || Date.parse(m.starts_at) < Date.now()) { if (d.state === 'draft') update('outbox', d.id, { state: 'skipped', error: 'The meeting changed', updated_at: now() }); return null }
@@ -151,8 +155,12 @@ export async function deliver(a: Actor | null, id: string, m: { to: string; subj
 export const another = (d: any, o: Record<string, any>) => offer({ kind: d.kind, meeting_id: d.meeting_id ?? null, lead_id: d.lead_id ?? null, call_id: d.call_id ?? null, shortlist_id: d.shortlist_id ?? null, user_id: d.user_id, to_name: d.to_name, ...o })
 export const smsReady = () => texts()
 export async function textOut(a: Actor, d: any, to: string, body: string) {
-  const id = another(d, { channel: 'text', state: 'sending', to_addr: to, body: body.slice(0, 1000), sent_by: a.userId })
-  try { const { sendText } = await import('./ringcentral.ts'); const ref = await sendText(to, body.slice(0, 1000)); update('outbox', id, { state: 'sent', sent_at: now(), ref }); return { ok: true } }
+  return smsNow(another(d, { channel: 'text', state: 'draft', to_addr: to, sent_by: a.userId }), to, body)
+}
+/** Sends one text that is already in the outbox. Whoever takes it first sends it. */
+export async function smsNow(id: string, to: string, body: string): Promise<{ ok: boolean; error?: string }> {
+  if (!take(id, "'draft','waiting','failed'")) return { ok: false, error: 'This message was already sent.' }; update('outbox', id, { to_addr: to, body: body.slice(0, 1000) })
+  try { const { sendText } = await import('./ringcentral.ts'); const ref = await sendText(to, body.slice(0, 1000)); update('outbox', id, { state: 'sent', sent_at: now(), updated_at: now(), ref, error: null }); return { ok: true } }
   catch (e: any) { const say = e instanceof AppError ? e.message : 'The text could not be sent.'; update('outbox', id, { state: 'failed', error: say, updated_at: now() }); return { ok: false, error: say } }
 }
 /** Once a minute: missed-call emails whose five minutes are over, if everything about them is still true. */
@@ -185,13 +193,13 @@ function numbers(a: Actor, q: Record<string, string>) {
   const s = period(q.period || '30', q.from, q.to), only = level(a, 'outbox') >= 2 ? '' : a.userId, W = `workspace=? AND created_at>=? AND created_at<? ${only ? 'AND user_id=?' : ''}`, P = [biz(), s.from, s.to, ...(only ? [only] : [])]
   const rows = all(`SELECT o.id, o.kind, o.channel, o.state, o.lead_id, o.to_addr, o.from_addr, o.user_id, o.auto, o.created_at, o.sent_at, u.name person FROM outbox o LEFT JOIN users u ON u.id=o.user_id WHERE ${W.replace(/\b(workspace|created_at|user_id)\b/g, 'o.$1')}`, ...P)
   const out = rows.filter((r) => r.state === 'sent' || r.state === 'opened'), n = (f: (r: any) => boolean) => rows.filter(f).length, days = new Map<string, Record<string, number>>()
-  for (let d = DateTime.fromISO(s.fromDay), i = 0; d.toISODate()! <= s.toDay && i < 400; d = d.plus({ days: 1 }), i++) days.set(d.toISODate()!, { booked: 0, missed: 0, talk: 0, job: 0, intro: 0, shortlist: 0 })
+  for (let d = DateTime.fromISO(s.fromDay), i = 0; d.toISODate()! <= s.toDay && i < 400; d = d.plus({ days: 1 }), i++) days.set(d.toISODate()!, { booked: 0, reminder: 0, missed: 0, talk: 0, job: 0, intro: 0, shortlist: 0 })
   for (const r of out) { const d = days.get(dayOf(r.sent_at ?? r.created_at)); if (d && r.kind in d) d[r.kind]!++ }
   const group = (k: (r: any) => string, L = out) => { const m = new Map<string, number>(); for (const r of L) m.set(k(r), (m.get(k(r)) ?? 0) + 1); return [...m].map(([k, n]) => ({ k, n })).sort((x, y) => y.n - x.n) }
   const wrote = new Map(out.filter((r) => r.to_addr && r.channel === 'email').map((r) => [r.to_addr as string, r.sent_at ?? r.created_at])), replied = [...wrote].filter(([e, at]) => one('SELECT 1 x FROM mail_replies WHERE email=? AND at>?', e, at)).length
-  return { label: s.label, sent: out.length, emails: out.filter((r) => r.channel === 'email').length, texts: out.filter((r) => r.channel === 'text').length, booked: out.filter((r) => r.kind === 'booked').length, missed: out.filter((r) => r.kind === 'missed').length, talk: out.filter((r) => r.kind === 'talk').length, sheet: out.filter((r) => byHand(r.kind)).length, auto: out.filter((r) => r.auto).length, skipped: n((r) => r.state === 'skipped'), failed: n((r) => r.state === 'failed'), waiting: n((r) => (r.state === 'draft' && !byHand(r.kind)) || r.state === 'waiting'), replied, people: wrote.size, days: [...days].map(([day, x]) => ({ day, ...x })), byPerson: group((r) => r.person ?? 'Somebody'), byFrom: group((r) => r.from_addr as string, out.filter((r) => r.from_addr)), byKind: group((r) => KINDS[r.kind] ?? r.kind) }
+  return { label: s.label, sent: out.length, emails: out.filter((r) => r.channel === 'email').length, texts: out.filter((r) => r.channel === 'text').length, booked: out.filter((r) => r.kind === 'booked').length, reminders: out.filter((r) => r.kind === 'reminder').length, missed: out.filter((r) => r.kind === 'missed').length, talk: out.filter((r) => r.kind === 'talk').length, sheet: out.filter((r) => byHand(r.kind)).length, auto: out.filter((r) => r.auto && r.kind === 'missed').length, skipped: n((r) => r.state === 'skipped'), failed: n((r) => r.state === 'failed'), waiting: n((r) => (r.state === 'draft' && !byHand(r.kind)) || r.state === 'waiting'), replied, people: wrote.size, days: [...days].map(([day, x]) => ({ day, ...x })), byPerson: group((r) => r.person ?? 'Somebody'), byFrom: group((r) => r.from_addr as string, out.filter((r) => r.from_addr)), byKind: group((r) => KINDS[r.kind] ?? r.kind) }
 }
-const KINDS: Record<string, string> = { booked: 'Meeting details', missed: 'Missed call', talk: 'After a talk', job: 'About a remote job', intro: 'From a data sheet', shortlist: 'VA shortlist' }
+const KINDS: Record<string, string> = { booked: 'Meeting details', reminder: 'Meeting reminder', missed: 'Missed call', talk: 'After a talk', job: 'About a remote job', intro: 'From a data sheet', shortlist: 'VA shortlist' }
 
 export function outboxRoutes(route: Route) {
   mailboxRoutes(route, texts)
@@ -234,7 +242,7 @@ export function outboxRoutes(route: Route) {
     q.note({ target: `${sent} sent` }); if (!sent && bad.length) throw new AppError(502, 'not_sent', bad[0]!); return { sent, failed: bad.length }
   })
   route('GET', '/api/outbox', { needs: ['outbox', 1] }, async (a, q) => {
-    const all2 = level(a, 'outbox') >= 2, f = q.query.show ?? '', W = ['o.workspace=?'], P: any[] = [biz()]; if (!all2) { W.push('o.user_id=?'); P.push(a.userId) } if (['booked', 'missed', 'talk', 'job', 'intro', 'shortlist'].includes(f)) { W.push('o.kind=?'); P.push(f) } if (f === 'ready') W.push("o.state IN ('draft','waiting') AND o.kind NOT IN ('job','intro') AND o.created_at>'" + new Date(Date.now() - 7 * 864e5).toISOString() + "'"); else if (f === 'failed') W.push("o.state='failed'"); else W.push("o.state NOT IN ('draft','waiting')"); const page = Math.max(1, Number(q.query.page) || 1)
+    const all2 = level(a, 'outbox') >= 2, f = q.query.show ?? '', W = ['o.workspace=?'], P: any[] = [biz()]; if (!all2) { W.push('o.user_id=?'); P.push(a.userId) } if (['booked', 'reminder', 'missed', 'talk', 'job', 'intro', 'shortlist'].includes(f)) { W.push('o.kind=?'); P.push(f) } if (f === 'ready') W.push("o.state IN ('draft','waiting') AND o.kind NOT IN ('job','intro') AND o.created_at>'" + new Date(Date.now() - 7 * 864e5).toISOString() + "'"); else if (f === 'failed') W.push("o.state='failed'"); else W.push("o.state NOT IN ('draft','waiting')"); const page = Math.max(1, Number(q.query.page) || 1)
     const from = `FROM outbox o LEFT JOIN users u ON u.id=o.user_id WHERE ${W.join(' AND ')}`, rows = all(`SELECT o.*, u.name person ${from} ORDER BY COALESCE(o.sent_at,o.created_at) DESC LIMIT 40 OFFSET ${(page - 1) * 40}`, ...P).map((r) => ({ ...r, title: leadOf(r.lead_id)?.business_name ?? one('SELECT title FROM meetings WHERE id=?', r.meeting_id ?? '-')?.title ?? r.to_name ?? r.to_addr }))
     return { numbers: numbers(a, q.query), rows, total: Number(one(`SELECT COUNT(*) n ${from}`, ...P)!.n), page, texts: await texts(), auto: outRules().missed_auto, edit: level(a, 'outbox') >= 3 }
   })

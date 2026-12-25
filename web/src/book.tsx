@@ -6,6 +6,7 @@ import { Button, Figures, Tabs } from './ui.tsx'
 import { Bars, ChartCard, Columns, Ring } from './charts.tsx'
 import { Records } from './records.tsx'
 import { ProposalNext } from './nextstep.tsx'
+import { ProposalRecordings } from './talks.tsx'
 import { ClientTeam } from './clientteam.tsx'
 
 const year = (s?: string | null) => (s ? String(s).slice(0, 4) : null)
@@ -78,7 +79,7 @@ function ProposalPdf({ row, pdfs, done, big }: { row: any; pdfs?: Pdfs; done: ()
 export function Proposals({ id }: { id?: string }) {
   const [q] = useParams(), pdfs = useGet<Pdfs>(can('proposals', 1) ? '/api/book/proposal-pdfs' : null, 60)
   const column = { label: 'Proposal PDF', cell: (row: any) => <ProposalPdf row={row} pdfs={pdfs.data} done={() => void pdfs.reload()} /> }
-  const extra = (row: any, reload: () => void) => <><ProposalNext row={row} reload={reload} /><section className="card row wrap" style={{ gap: 12, alignItems: 'center' }}><b className="grow">Proposal PDF</b><ProposalPdf big row={row} pdfs={pdfs.data} done={() => { void pdfs.reload(); reload() }} /></section></>
+  const extra = (row: any, reload: () => void) => <><ProposalNext row={row} reload={reload} /><section className="card row wrap" style={{ gap: 12, alignItems: 'center' }}><b className="grow">Proposal PDF</b><ProposalPdf big row={row} pdfs={pdfs.data} done={() => { void pdfs.reload(); reload() }} /></section><ProposalRecordings row={row} reload={reload} /></>
   if (!isIcl()) return <Records key="proposals" resource="proposals" id={id} column={column} extra={extra} head={<ProposalNumbers service="" />} />
   const s = bare(q) ? 'wait' : q.all ? '' : q['f.status'] === 'Waiting on decision' && !q['f.service'] ? 'wait' : q['f.service'] ?? '', tab = PROPOSAL_TABS.find(([k]) => k === s) ?? PROPOSAL_TABS[4]!
   return <Records key={`proposals-${s}`} resource="proposals" id={id} column={column} extra={extra} title={tab[0] && tab[0] !== 'wait' ? `${tab[1]} proposals` : tab[1]} text={tab[2]} defaults={{ 'f.status': 'Waiting on decision' }} head={<><Tabs tabs={PROPOSAL_TABS.map(([k, t]) => [to('/r/proposals', k), t])} at={to('/r/proposals', tab[0])} /><ProposalNumbers service={s === 'wait' ? '' : s} /></>} />

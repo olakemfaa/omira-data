@@ -11,6 +11,7 @@ import { Receipt, usePasted } from './receipt.tsx'
 import { callNow } from './phone.tsx'
 import { SendHost } from './outbox.tsx'
 import { ConnectHost } from './senders.tsx'
+import { MeetingReminders } from './reminders.tsx'
 import { AskHost, askNext, ConfirmMeeting, MeetingConfirm, MeetingNext, NextStepForm } from './nextstep.tsx'
 import { pushAsk, turnOnPush } from './push.ts'
 
@@ -32,7 +33,7 @@ export function MeetingResult({ row, reload }: { row: any; reload: () => void })
   if (row.status === 'Held') return <><MeetingNext row={row} reload={reload} /><section className="card row wrap" style={{ gap: 12, alignItems: 'center' }}><CalendarCheck size={20} style={{ color: 'var(--good)' }} /><b className="grow">This meeting was held. The commissions are added.</b><Button size="small" busy={busy} onClick={() => say(false)}>Change to not held</Button></section></>
   if (row.status === 'Not held') return <section className="card row wrap" style={{ gap: 12, alignItems: 'center' }}><X size={20} style={{ color: 'var(--bad)' }} /><b className="grow">This meeting was not held.</b><Button size="small" busy={busy} onClick={() => say(true)}>Change to held</Button></section>
   if (['Canceled', 'Rescheduled'].includes(row.status)) return null
-  return <>{!started && <MeetingConfirm row={row} reload={reload} />}<section className={`card row wrap ${started ? 'ask-held' : ''}`} style={{ gap: 12, alignItems: 'center' }}>{started ? <><CalendarClock size={20} /><b className="grow">Was this meeting held?<small className="soft" style={{ display: 'block', fontWeight: 400 }}>Held adds ₦ commission for the setter who booked it and the setter leader.</small></b><Button kind="main" icon={Tick} busy={busy} onClick={() => say(true)}>Held</Button><Button icon={X} busy={busy} onClick={() => say(false)}>Not held</Button></> : <><CalendarClock size={20} className="soft" /><span className="grow soft">Starts {soon(row.starts_at)}. When it has happened, say here whether it was held.</span></>}</section></>
+  return <>{!started && <><MeetingConfirm row={row} reload={reload} /><MeetingReminders row={row} /></>}<section className={`card row wrap ${started ? 'ask-held' : ''}`} style={{ gap: 12, alignItems: 'center' }}>{started ? <><CalendarClock size={20} /><b className="grow">Was this meeting held?<small className="soft" style={{ display: 'block', fontWeight: 400 }}>Held adds ₦ commission for the setter who booked it and the setter leader.</small></b><Button kind="main" icon={Tick} busy={busy} onClick={() => say(true)}>Held</Button><Button icon={X} busy={busy} onClick={() => say(false)}>Not held</Button></> : <><CalendarClock size={20} className="soft" /><span className="grow soft">Starts {soon(row.starts_at)}. When it has happened, say here whether it was held.</span></>}</section></>
 }
 
 /** The X on a message in the bar. */

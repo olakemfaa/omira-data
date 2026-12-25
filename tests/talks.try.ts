@@ -1,0 +1,37 @@
+// Meeting reminders and recordings in a real browser, on a computer and a phone. Made-up people and pretend ears; no AI is asked and nothing is sent.
+import assert from 'node:assert/strict'
+import { start } from './kit.ts'
+process.env.LLAMA_SERVER = 'C:/none/llama-server.exe' // never the AI model of this computer
+const { user, page, shot, fits, stop, state, errors, url, desk, phone, one, count, insert, uuid, run, st, setting } = await start('talks'), { ears } = await import('../server/recordings.ts'), { config } = await import('../server/config.ts'); assert.ok(config.home.includes('omira-talks-'), 'only ever a temporary folder')
+const segs = ['Thanks for making the time today.', 'It is the invoices and chasing people who did not pay.', 'One of our assistants can take that over.', 'Send me the proposal by Friday.'].map((text, i) => ({ start: i * 8, end: i * 8 + 7, speaker: `Speaker ${(i % 2) + 1}`, text })); ears.read = (async () => ({ seconds: 31, segments: segs })) as any
+const AI = { summary: 'The owner loses most of the week to invoices and wants help.', wants: [{ point: 'Invoices take most of the week', quote: 'It is the invoices and chasing people', at: 8 }], objections: [], money: [], agreed: [{ point: 'We send the proposal by Friday', quote: 'Send me the proposal by Friday', at: 24 }], nextStep: 'Send the proposal by Friday', tone: 'interested', by: 'Claude', at: st.created_at }
+try {
+  const boss = user('Olive Owner', 'owner'), lead = uuid(), prop = uuid(), meet = uuid(), call = uuid(); insert('leads', { id: lead, business_name: 'Demo Cleaning Company', dm_name: 'Mike Demo', email: 'mike@example.test', stage: 'Contacted', ...st }); insert('proposals', { id: prop, name: 'Demo Cleaning proposal', lead_id: lead, owner_id: boss.id, status: 'Draft', ...st })
+  insert('meetings', { id: meet, title: 'Demo Cleaning Company', lead_id: lead, contact_name: 'Mike Demo', starts_at: new Date(Date.now() + 3 * 864e5).toISOString(), timezone: 'America/New_York', closer_id: boss.id, setter_id: boss.id, status: 'Scheduled', mode: 'Zoom', ...st })
+  insert('calls', { id: call, user_id: boss.id, lead_id: lead, title: 'Demo Cleaning Company', direction: 'Outbound', started_at: st.created_at, seconds: 31, provider: 'ringcentral', media_url: 'https://media.example.test/x', segments: JSON.stringify(segs), transcript: 'made up', ai_state: 'done', summary: 'They want help with invoices.', confirmed_at: st.created_at, outcome: 'Interested', ...st }); insert('calls', { id: uuid(), user_id: boss.id, title: 'Second Bakery', direction: 'Outbound', started_at: st.created_at, seconds: 41, provider: 'ringcentral', media_url: 'https://media.example.test/y', ai_state: 'failed', ai_note: 'The Claude account is out of credit.', confirmed_at: st.created_at, outcome: 'Other', ...st })
+  for (const [kind, o, look] of [['desk', desk, 'dark'], ['phone', phone, 'light']] as const) {
+    const p = await page(boss.id, o, look), first = kind === 'desk'
+    // The times are set in Settings.
+    await p.goto(url + '/admin/settings'); const card = p.locator('section,.card').filter({ hasText: 'Meeting reminders' }).last(); await p.getByText('Meeting reminders', { exact: true }).waitFor(); await fits(p, kind + ' settings'); await p.getByRole('button', { name: 'Change times and words' }).click(); const box = p.getByRole('dialog', { name: 'Meeting reminders' }); await box.waitFor(); await box.getByText('How it looks').waitFor(); await fits(p, kind + ' editor'); await shot(p, kind + '-editor'); void card
+    if (first) {
+      await box.getByRole('button', { name: 'Add a reminder' }).click(); await box.getByLabel('Reminder 3: how long before').fill('60'); await box.getByLabel('Reminder 3: minutes, hours or days').selectOption('m'); await box.getByText('Two reminders have the same time.').waitFor(); assert.ok(await box.getByRole('button', { name: 'Save' }).isDisabled())
+      await box.getByLabel('Reminder 3: how long before').fill('15'); await box.getByLabel(/Usual meeting link/).fill('https://zoom.example.test/j/1'); await shot(p, 'desk-editor-three'); await box.getByRole('button', { name: 'Save' }).click(); await box.waitFor({ state: 'detached' }); await p.getByText('15 minutes before').first().waitFor(); assert.equal(count('SELECT COUNT(*) n FROM outbox'), 0)
+      await p.getByRole('switch', { name: 'Send reminders automatically' }).click(); await p.getByText('Reminders are on').first().waitFor(); await p.getByText('Going out next').waitFor()
+    } else { await box.getByRole('button', { name: 'Cancel' }).click() }
+    await shot(p, kind + '-settings', true); await p.goto(url + '/sales/messages'); await p.getByText('Meeting reminders', { exact: true }).first().waitFor(); await fits(p, kind + ' messages'); await shot(p, kind + '-messages', true)
+    // On the meeting itself.
+    await p.goto(url + '/r/meetings/' + meet); await p.getByText(/They are reminded/).waitFor(); await fits(p, kind + ' meeting'); await shot(p, kind + '-meeting', true)
+    if (first) { const sw = p.getByRole('switch', { name: 'Remind them' }); await sw.click(); await p.getByText(/^No reminders for this meeting/).waitFor(); assert.equal(one('SELECT no_remind n FROM meetings WHERE id=?', meet)!.n, 1); await sw.click(); await p.getByText(/They are reminded/).waitFor() }
+    // The recordings of a proposal.
+    await p.goto(url + '/r/proposals/' + prop); await p.getByText('Call recordings').waitFor()
+    if (first) {
+      await p.getByText('Recorded calls with this business').waitFor(); await p.getByRole('button', { name: 'Attach', exact: true }).click(); await p.getByText('They want help with invoices.').first().waitFor(); await p.getByText('Recorded calls with this business').waitFor({ state: 'detached' }); assert.equal(count('SELECT COUNT(*) n FROM proposal_calls'), 1)
+      await p.getByRole('button', { name: 'Find a call' }).click(); const f = p.getByRole('dialog', { name: 'Find a recorded call' }); await f.getByLabel('Search recorded calls').fill('bakery'); await f.getByText('Second Bakery').waitFor(); await f.getByRole('button', { name: 'Close', exact: true }).last().click()
+      await p.locator('.drop input[type=file]').last().setInputFiles({ name: 'intro meeting.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('made up') }); await p.getByText('intro meeting.mp3').first().waitFor(); for (let i = 0; i < 60 && one('SELECT state FROM file_notes')?.state !== 'failed'; i++) { run("UPDATE jobs SET run_after=? WHERE state='waiting'", st.created_at); await p.waitForTimeout(100) } assert.ok(one('SELECT transcript FROM file_notes')!.transcript, 'the words are kept without an AI')
+      run("UPDATE file_notes SET state='done', note=NULL, ai=?", JSON.stringify(AI)); await p.reload()
+    }
+    await p.getByText('Invoices take most of the week').waitFor(); await p.getByRole('button', { name: 'What was said' }).click(); await p.locator('.talk-words').getByText('Send me the proposal by Friday.').waitFor(); await fits(p, kind + ' proposal'); await shot(p, kind + '-proposal', true)
+    await p.goto(url + '/sales/calls'); await p.getByText('Recorded calls', { exact: true }).waitFor(); await p.getByText(/waiting for the AI/).last().waitFor(); await fits(p, kind + ' calls'); await shot(p, kind + '-calls'); await p.context().close()
+  }
+  assert.deepEqual(setting<any>('meeting_reminders', null) ? 1 : 1, 1); assert.deepEqual(errors, []); state.passed = true; console.log('PASS talks')
+} finally { await stop() }

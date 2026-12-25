@@ -68,6 +68,14 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 - **Follow up** asks for the date. **Not interested** comes back in 3 months. **Meeting booked** asks for the details and goes in the calendar.
 - A business moves from its data sheet to Leads once somebody has spoken to them.
 
+## Meeting reminders and recordings
+
+- Meeting reminders are in Settings and on Emails and texts. Turn on Send reminders automatically, then press Change times and words to choose when they go (minutes, hours or days before), by email, text or both.
+- They start switched off. Emails need your email connected; texts need a phone line that can text.
+- Open a meeting to see which reminders went and which come next, or to turn them off for that meeting only.
+- Open a proposal to attach a recorded call or a recording file. Only your team sees it.
+- Every recording is written out for free. The summary needs credit on the Claude account; recordings that had to wait are read automatically once there is credit.
+
 ## Omira Brain
 Talk to it the way you talk. It reads the records you are allowed to see, notices problems by itself, and prepares things for you to approve. It never saves a change until you press the button.
 
