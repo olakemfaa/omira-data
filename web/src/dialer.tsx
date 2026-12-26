@@ -11,7 +11,7 @@ import { NowThere, ZonesLine } from './zones.tsx'
 import { useTick } from './clockcard.tsx'
 import { ZoomControls } from './zoomcontrols.tsx'
 import { DialerHelper } from './dialerhelper.tsx'
-import { cancelZoom, showZoom, waitForZoom, zoomReadyToDial } from './zoomphone.ts'
+import { cancelZoom, showZoom, useZoomLine, waitForZoom, zoomReadyToDial } from './zoomphone.ts'
 import { clockFirst, ring, type PhoneEvent } from './phone.tsx'
 import { CampaignControls, activeCampaign, endCampaign, phoneError, readyClient } from './ringcentral.tsx'
 import { CallResult, DialSettings, FixLast } from './results.tsx'
@@ -48,6 +48,16 @@ export default function Dialer() {
     })
   }
   const stopped = useRef(false)
+  const line = useZoomLine()
+  useLayoutEffect(()=>{
+    if (line.blocked || (line.retry && !line.saving)) {
+      stopped.current=true
+      setHeld(true)
+      setCount(null)
+      setArmed(false)
+      setLeave(null)
+    }
+  },[line.blocked,line.retry,line.saving])
   useEffect(()=>{stopped.current=false; return ()=>{stopped.current=true}},[])
   const toggleAuto = (v:boolean, keep = false) => {
     stopped.current = !v; broke.current = false

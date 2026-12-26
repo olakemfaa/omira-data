@@ -8,7 +8,7 @@ const zoom = 'https://applications.zoom.us'
 const omira = 'https://omiradata.com'
 const source = (file: string) => readFileSync(new URL('../phone-controls/' + file, import.meta.url), 'utf8')
 
-test('Zoom focus requests need a matching Omira dial and expire after two seconds', () => {
+test('The extension never pulls focus back, including when a legacy client requests it', () => {
   const messages: string[] = []
   let time = 0, receive!: (event: object) => void
   const parent = {}
@@ -33,48 +33,14 @@ test('Zoom focus requests need a matching Omira dial and expire after two second
   assert.equal(messages.length, 0)
   control('refocus', 'two')
   control('refocus', 'two')
-  assert.deepEqual(messages, ['outbound-ringing'])
-  send(dial)
-  control('bind', 'three')
-  time = 2000
-  control('refocus', 'three')
-  assert.equal(messages.length, 1)
+  assert.equal(messages.length,0)
+  assert.equal(JSON.parse(source('manifest.json')).background,undefined)
+  assert.doesNotMatch(source('controls.js'),/chrome\.windows|\.focus\(|sendMessage\(/)
 })
 
-test('Zoom focus recovery only requests the original active window and respects deliberate browser switches', async () => {
-  let handle!: (msg: string, sender: object) => void
-  const updates: number[] = []
-  const win = { id: 14, focused: false, state: 'normal' }
-  const tab = { id: 9, windowId: win.id, active: true }
-  const sender = { id: 'test', origin: zoom, frameId: 1, tab: { ...tab } }
-  let last = win.id
-  runInNewContext(source('focus.js'), { chrome: {
-    runtime: { id: 'test', onMessage: { addListener: (listener: typeof handle) => { handle = listener } } },
-    windows: {
-      get: async () => win, getLastFocused: async () => ({ id: last, focused: false }),
-      update: async (id: number, o: { focused: boolean }) => { if (o.focused) updates.push(id) },
-    },
-    tabs: { get: async () => tab },
-  } })
-  const request = async (from = sender) => {
-    handle('outbound-ringing', from)
-    await new Promise<void>(resolve => setImmediate(resolve))
-  }
-  await request({ ...sender, origin: 'https://other.invalid' })
-  await request({ ...sender, frameId: 0 })
-  win.focused = true
-  await request()
-  win.focused = false
-  win.state = 'minimized'
-  await request()
-  win.state = 'normal'
-  tab.active = false
-  await request()
-  tab.active = true
-  last = 20
-  await request()
-  assert.deepEqual(updates, [])
-  last = win.id
-  await request()
-  assert.deepEqual(updates, [win.id])
+test('No topmost pin or typed input is used by the launch helper',()=>{
+  const helper=readFileSync(new URL('../scripts/dialer-helper/Focus.cs',import.meta.url),'utf8')
+  assert.doesNotMatch(helper,/SetWindowPos|TOPMOST|GetLastInputInfo|SendInput|SetWindowsHookEx/)
+  assert.deepEqual([...helper.matchAll(/GetAsyncKeyState\((0x\w+)\)/g)].map(x=>x[1]),['0x12','0x5B','0x5C'])
+  assert.match(helper,/page=1, usage=2,/) // mouse only
 })

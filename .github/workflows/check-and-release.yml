@@ -16,7 +16,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-helper:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and check Windows dialer helper without calling
+        shell: pwsh
+        run: |
+          $fx = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319"
+          $target = "$env:RUNNER_TEMP\DialerHelperTests.exe"
+          & "$fx\csc.exe" /nologo /target:exe /main:DialerHelperTests /reference:"$fx\WPF\UIAutomationClient.dll" /reference:"$fx\WPF\UIAutomationTypes.dll" /reference:"$fx\WPF\WindowsBase.dll" /out:$target scripts/dialer-helper/Focus.cs scripts/dialer-helper/Tray.cs tests/DialerHelperTests.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $target
+          exit $LASTEXITCODE
   check:
+    needs: windows-helper
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -37,6 +52,10 @@ jobs:
         run: npm test
       - name: Build
         run: npm run -s build
+      - name: Test manual and automatic Zoom dialing offline
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          node tests/zoom.try.ts --fixture-only
       - name: Release to live
         # Only a version that is still the newest on the branch is released, so an older run never overwrites a newer one.
         # GitHub's own network sometimes times out, so each step is tried up to four times.

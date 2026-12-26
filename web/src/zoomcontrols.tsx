@@ -2,13 +2,13 @@ import { useEffect, useId, useRef } from 'react'
 import { Ellipsis, Grip, PhoneOff, X } from 'lucide-react'
 import { oops } from './lib.ts'
 import { Button, Icon } from './ui.tsx'
-import { showZoom, useZoomLine, waitForZoom, zoomTone } from './zoomphone.ts'
+import { confirmZoomEnded, resetKeypad, showZoom, useZoomLine, waitForZoom, zoomTone } from './zoomphone.ts'
 
 const labels = ['','','ABC','DEF','GHI','JKL','MNO','PQRS','TUV','WXYZ']
 export function ZoomControls({ id, full = false, hang }: { id:string; full?:boolean; hang?:()=>void }) {
   const line = useZoomLine(), pad = useRef<HTMLDivElement>(null), name = useId()
   const bound = line.id === id && line.bound && line.ready
-  const enabled = bound && line.connected && !line.ending
+  const enabled = bound && line.connected && !line.ending && !line.keypadFailed
   const end = () => hang ? hang() : void waitForZoom(id, false).catch(oops)
   const press = (key:string) => void zoomTone(id,key).catch(oops)
   useEffect(() => {
@@ -29,8 +29,21 @@ export function ZoomControls({ id, full = false, hang }: { id:string; full?:bool
   </div>
   const more = <Icon icon={Ellipsis} label="Open Zoom controls if the phone does not respond" onClick={showZoom} />
   const button = <Button icon={PhoneOff} className="omira-hang" busy={line.ending} disabled={!bound} onClick={end}>Hang up</Button>
-  if (!line.ready || line.id !== id) return <div className="row wrap">
-    <Button onClick={showZoom}>Zoom Phone controls</Button><small className="soft">Omira call controls unavailable in this tab.</small>
+  if (line.id===id && line.retry) return <div className="row wrap">
+    <Button busy={line.saving} onClick={()=>void waitForZoom(id,false).catch(oops)}>
+      {line.saving ? 'Saving call end…' : 'Retry saving call end'}
+    </Button>
+    {!line.saving && <small>Call ended. Save it before dialing again.</small>}
+  </div>
+  if (!line.ready || line.id !== id || !line.bound) return <div className="row wrap">
+    <Button icon={PhoneOff} className="omira-hang" onClick={showZoom}
+      title="Open the phone inside Omira, then press the red phone to hang up">End call &amp; keypad</Button>
+    {full && <small className="soft">Use the red phone in the panel to hang up here.</small>}
+    {!line.id && !line.blocked && <Button onClick={()=>void confirmZoomEnded(id,!!hang).catch(oops)}>I confirmed the call ended</Button>}
+  </div>
+  if (line.keypadFailed) return <div className="row wrap">
+    <small>Keypad paused. Check which digits went through before continuing.</small>
+    <Button onClick={()=>resetKeypad(id)}>Reset keypad</Button>{button}{more}
   </div>
   if (full) return <div className="stack"><b role="status">{line.ending ? 'Hanging up…' : enabled ? 'On a call' : 'Calling…'}</b>
     {keypad}<div className="row">{button}{more}</div></div>

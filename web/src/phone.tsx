@@ -9,7 +9,7 @@ import { dialRingCentral, phoneError, readyClient, RingCentralWindow } from './r
 import { WrapUp } from './wrapup.tsx'
 
 import { ZoomControls } from './zoomcontrols.tsx'
-import { cancelZoom, clearZoom, startZoom, zoomLoaded, zoomMessage, zoomOrigin as ZOOM } from './zoomphone.ts'
+import { cancelZoom, checkZoomIdle, clearZoom, confirmZoomIdle, startZoom, useZoomLine, zoomLoaded, zoomMessage, zoomOrigin as ZOOM } from './zoomphone.ts'
 const FRESH = ['/api/call', '/api/dashboard', '/api/setting', '/api/calls', '/api/sheets', '/api/r/leads', '/api/r/followups', '/api/r/meetings', '/api/hub', '/api/alerts']
 export type PhoneEvent = { event: 'ringing' | 'connected' | 'ended' | 'missed'; id?: string }
 /** Always use the provider and call record returned by the server for this dial. */
@@ -19,7 +19,7 @@ export function ring(number: string, state: any, campaign = false) {
 /** An appointment setter who is not clocked in is asked to, and what they wanted to do goes on afterwards. */
 export const clockFirst = (e: unknown, again: () => unknown) => { if (!(e instanceof ApiError) || e.code !== 'clock_in') return false; dispatchEvent(new CustomEvent('clock-first', { detail: again })); return true }
 function ClockFirst() { useEffect(() => { const f = (e: Event) => { toast('Clock in first, so this call counts for today.'); askClock('in', (e as CustomEvent).detail) }; addEventListener('clock-first', f); return () => removeEventListener('clock-first', f) }, []); return null }
-export async function callNow(o: { leadId?: string; number?: string; title?: string }): Promise<void> { try { const r = await api('POST', '/api/call/start', { ...o, rcClient: readyClient() }); stale('/api/call', '/api/alerts'); if (r.provider !== 'ringcentral' && r.provider !== 'zoom') dispatchEvent(new Event('call-open')); ring(r.dial, r) } catch (e) { phoneError(e); if (!clockFirst(e, () => callNow(o))) oops(e) } }
+export async function callNow(o: { leadId?: string; number?: string; title?: string }): Promise<void> { try { checkZoomIdle(); const r = await api('POST', '/api/call/start', { ...o, rcClient: readyClient() }); stale('/api/call', '/api/alerts'); if (r.provider !== 'ringcentral' && r.provider !== 'zoom') dispatchEvent(new Event('call-open')); ring(r.dial, r) } catch (e) { phoneError(e); if (!clockFirst(e, () => callNow(o))) oops(e) } }
 /** A phone number with a Call button. People without the dialer get a plain link. */
 export function CallButton({ leadId, number, title, small = true }: { leadId?: string; number?: string; title?: string; small?: boolean }) { const [busy, act] = useAct(); if (!number || !can('dialer', 3)) return null; return <Button size={small ? 'small' : undefined} kind={small ? undefined : 'main'} className={small ? 'call-btn' : ''} icon={Phone} busy={busy} aria-label={`Call ${title ?? number}`} onClick={(e) => { e.stopPropagation(); void act(() => callNow({ leadId, number, title })) }}>Call</Button> }
 
@@ -30,12 +30,17 @@ const told = (c: any) => c.proposal ? c.proposal.outcome === 'Meeting booked' &&
 /** Zoom's own phone window. One copy stays open for the whole visit, so a call is never cut off by changing pages. */
 function ZoomWindow({ shown }: { shown: boolean }) {
   const r = useRef<HTMLIFrameElement>(null)
+  const line = useZoomLine()
   useEffect(() => {
     addEventListener('message', zoomMessage)
     return () => { removeEventListener('message', zoomMessage); clearZoom() }
   }, [])
   return <div className={shown ? 'zoom-box' : 'zoom-box away'} aria-hidden={!shown} inert={!shown}>
-    <div className="row"><strong>Zoom Phone</strong><Icon icon={ChevronDown} label="Minimize Zoom Phone" onClick={()=>window.dispatchEvent(new Event('zoom-collapse'))} /></div>
+    <div className="row"><strong>{line.id ? 'End call & keypad' : 'Zoom Phone'}</strong><Icon icon={ChevronDown} label="Minimize Zoom Phone" onClick={()=>window.dispatchEvent(new Event('zoom-collapse'))} /></div>
+    {line.id && <small className="zoom-end-hint" role="status">{line.ending ? 'Check the number, then press the red phone below to finish. Omira waits for the call to end.' : 'Check the number before using the keypad or the red phone below.'}</small>}
+    {line.blocked && <div className="zoom-end-hint" role="status">Dialing paused. Check that all lines have ended.
+      {line.confirmIdle && <Button size="small" onClick={confirmZoomIdle}>I confirmed the phone is idle</Button>}
+    </div>}
     <iframe ref={r} tabIndex={shown ? 0 : -1} id="zoom-embeddable-phone-iframe" title="Zoom Phone" src={ZOOM + '/integration/phone/embeddablephone/home'}
       allow={`clipboard-read; clipboard-write ${ZOOM}; microphone ${ZOOM}`}
       onLoad={() => { if (r.current?.contentWindow) zoomLoaded(r.current.contentWindow) }} />
@@ -72,7 +77,7 @@ export function PhoneDock() {
       {zoom && <ZoomWindow shown={shown && pad} />}
       {rc && <RingCentralWindow key={client} clientId={client} shown={showPhone} details={!!live || !!waiting.length}
         onActive={setPinned} minimize={() => setOpen(false)} showDetails={() => setPad(false)} />}
-      {showPhone ? null : shown ? <section className="card" aria-label="Phone"><header><h2>{live ? live.connected_at ? 'On a call' : 'Calling' : waiting.length ? 'Calls to finish' : 'Phone'}</h2>{rc && <Button size="small" onClick={() => setPad(true)}>RingCentral</Button>}<Icon icon={ChevronDown} label="Make the phone small" onClick={() => { setOpen(false); setPad(false) }} /></header>
+      {showPhone || (zoom && shown && pad) ? null : shown ? <section className="card" aria-label="Phone"><header><h2>{live ? live.connected_at ? 'On a call' : 'Calling' : waiting.length ? 'Calls to finish' : 'Phone'}</h2>{rc && <Button size="small" onClick={() => setPad(true)}>RingCentral</Button>}<Icon icon={ChevronDown} label="Make the phone small" onClick={() => { setOpen(false); setPad(false) }} /></header>
       {live && <div className="stack tight"><div><A to={live.lead ? live.lead.lead_at || !live.lead.sheet_id ? `/r/leads/${live.lead.id}` : `/data/${live.lead.sheet_id}?lead=${live.lead.id}` : '/sales/calls'} style={{ fontWeight: 700, fontSize: 17, textDecoration: 'none' }}>{live.title}</A><p className="soft">{[live.number, live.lead?.dm_name].filter(Boolean).join(', ')}</p></div><b className="dock-time" role="timer">{clock(secs)}</b>{live.lead?.state && <NowThere tz={live.lead.tz} />}
         <div className="row wrap">{zoom ? <ZoomControls id={live.id} /> : !live.connected_at ? <><Button kind="main" icon={PhoneCall} busy={busy} onClick={() => step('connected')}>They answered</Button><Button icon={PhoneMissed} busy={busy} onClick={() => step('missed')}>Nobody answered</Button></> : <Button kind="main" icon={PhoneOff} busy={busy} onClick={() => step('ended')}>Call ended</Button>}</div>{live.lead?.notes && <p className="pre soft dock-notes">{live.lead.notes}</p>}{!live.connected_at && <button className="link" style={{ justifySelf: 'start' }} onClick={() => step('cancel')}>I did not place this call</button>}</div>}
       {waiting.length > 0 && <ul className="list dock-list">{waiting.map((c) => { const t = told(c); return <li key={c.id}><span className="grow"><b>{c.title}</b><small>{when(c.started_at)}{c.seconds ? `, ${clock(c.seconds)}` : ''}</small><small className="row">{!t && x.ai && !need.includes(c) ? <><LoaderCircle size={13} className="spin" />Waiting for the recording</> : t || 'Choose what happened'}</small></span>{!c.ended_at && !c.connected_at ? <Button size="small" busy={busy} onClick={() => step('missed', c.id)}>No answer</Button> : null}<Button size="small" kind={need.includes(c) ? 'main' : undefined} onClick={() => setEdit(c)}>{c.proposal ? 'Finish' : 'Result'}</Button></li> })}</ul>}

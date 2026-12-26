@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Forms;
 using System.Threading;
 using System.Windows.Automation;
 
@@ -18,18 +19,11 @@ namespace Omira {
         [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
         [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int mode);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
-        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
-        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after,
-            int x, int y, int width, int height, uint flags);
-        [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint size, time; }
-        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
-
-        internal static uint InputTime() {
-            LastInput input = new LastInput { size = 8 };
-            return GetLastInputInfo(ref input) ? input.time : 0;
-        }
-        internal static bool Uninterrupted(uint last, uint now, uint input, long elapsed) {
-            return last != 0 && last == input && unchecked(now - last) >= 65 && elapsed <= 1800;
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] internal static extern IntPtr WindowFromPoint(System.Drawing.Point point);
+        [DllImport("user32.dll")] internal static extern IntPtr GetAncestor(IntPtr window, uint flags);
+        internal static bool Modifier() {
+            return GetAsyncKeyState(0x12)<0 || GetAsyncKeyState(0x5B)<0 || GetAsyncKeyState(0x5C)<0;
         }
         internal static string Title(IntPtr handle) {
             var text = new StringBuilder(512);
@@ -57,60 +51,92 @@ namespace Omira {
         internal static bool LaunchTitle(string title) {
             return title.Contains("Dialing with Zoom | OMIRA DATA");
         }
-        internal static bool Pinned(IntPtr window) {
-            return (GetWindowLong(window, -20) & 8) != 0; // GWL_EXSTYLE, WS_EX_TOPMOST
-        }
-        internal static bool Pin(IntPtr window, bool enable) {
-            // Don't move, resize or activate the window. Only remove a pin we added.
-            return SetWindowPos(window, new IntPtr(enable ? -1 : -2), 0, 0, 0, 0, 0x13);
-        }
-        internal static bool KeepPin(long elapsed, bool sameWindow, bool stillDialing) {
-            return elapsed >= 0 && elapsed < 4500 && sameWindow && stillDialing;
-        }
-        static Condition Property(AutomationProperty key, object value) {
-            return new PropertyCondition(key, value);
-        }
-        static bool NamedButton(AutomationElement doc, params string[] names) {
-            var labels = Array.ConvertAll<string,Condition>(names, name => Property(AutomationElement.NameProperty, name));
-            return doc.FindFirst(TreeScope.Descendants, new AndCondition(
-                Property(AutomationElement.ControlTypeProperty, ControlType.Button),
-                labels.Length == 1 ? labels[0] : new OrCondition(labels))) != null;
-        }
-        // Look only at the top browser document and known state labels, never input fields.
-        // Older Omira releases have the dock timer and campaign controls but no launch title.
-        internal static bool Eligible(string address, string title, Func<string[],bool> buttons, Func<bool> ringing) {
-            if (!IsOmira(address)) return false;
-            if (LaunchTitle(title)) return true;
-            string path = new Uri(address).AbsolutePath;
-            if (path == "/sales/manual" && title.Contains("Manual dial | OMIRA DATA"))
-                return buttons(new[] { "Open Zoom Phone", "Controls connected" }) &&
-                    buttons(new[] { "Calling, 0:00", "Calling, 0:01", "Calling, 0:02", "Calling, 0:03" });
-            return path == "/sales/dialer" && title.Contains("Dialer | OMIRA DATA") &&
-                buttons(new[] { "I did not place this call" }) && buttons(new[] { "Zoom Phone controls" }) && ringing();
-        }
         internal static bool ConfirmDial(IntPtr browser) {
             var root = AutomationElement.FromHandle(browser);
             var doc = root.FindFirst(TreeScope.Descendants,
-                Property(AutomationElement.ControlTypeProperty, ControlType.Document));
-            if (doc == null) return false;
-            string address = doc.GetCurrentPropertyValue(ValuePattern.ValueProperty) as string;
-            return Eligible(address, Title(browser), names => NamedButton(doc, names), () =>
-                doc.FindFirst(TreeScope.Descendants, new OrCondition(Property(AutomationElement.NameProperty, "Ringing"),
-                    Property(AutomationElement.NameProperty, "Auto-dial off · Ringing"))) != null);
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+            return doc != null && IsOmira(doc.GetCurrentPropertyValue(ValuePattern.ValueProperty) as string);
         }
         internal static bool Visible(IntPtr handle) {
             return IsWindowVisible(handle) && IsWindowEnabled(handle) && !IsIconic(handle);
         }
-        // Never close a window or end a phone call. If Windows refuses activation,
-        // minimizing normally returns focus to the previous window in the Z order.
-        internal static bool ReturnToDialer(IntPtr browser, IntPtr zoom) {
-            if (!Visible(browser) || GetForegroundWindow() != zoom) return false;
-            // Request keyboard focus first. Minimizing a window behind a pin
-            // can otherwise hand input to an unrelated third window.
-            SetForegroundWindow(browser);
-            IntPtr active = GetForegroundWindow();
-            if (active != zoom && active != browser) return false;
-            return ShowWindowAsync(zoom, active == browser ? 7 : 6); // SW_SHOWMINNOACTIVE or SW_MINIMIZE
+        internal static bool ReturnToDialer(IntPtr browser, IntPtr zoom, Func<bool> authorized) {
+            if (!Visible(browser) || GetForegroundWindow() != zoom || !authorized()) return false;
+            if (!SetForegroundWindow(browser) || GetForegroundWindow() != browser || !authorized()) return false;
+            return ShowWindowAsync(zoom, 7); // SW_SHOWMINNOACTIVE
+        }
+        internal static bool Confirmed(bool requested, bool minimized, bool inFront) {
+            return requested && minimized && inFront;
+        }
+    }
+
+    // A message-only window, registered only for the short launch interval.
+    // Mouse only. Retain a single cancellation bit, never coordinates or text.
+    internal sealed class MouseGuard : NativeWindow, IDisposable {
+        [StructLayout(LayoutKind.Sequential)] struct Device {
+            public ushort page, usage; public uint flags; public IntPtr target;
+        }
+        [StructLayout(LayoutKind.Sequential)] struct Header {
+            public uint type, size; public IntPtr device, parameter;
+        }
+        [StructLayout(LayoutKind.Sequential)] struct Packet {
+            public Header header; public uint flags, buttons, raw; public int x,y; public uint extra;
+        }
+        [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(ref Device device, uint count, uint size);
+        [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr handle, uint command, out Packet packet, ref uint bytes, uint header);
+        [DllImport("user32.dll")] static extern uint GetMessagePos();
+        readonly IntPtr browser;
+        readonly Launch attempt;
+        readonly bool registered;
+        public MouseGuard(IntPtr browser, Launch attempt) {
+            this.browser = browser;
+            this.attempt = attempt;
+            CreateHandle(new CreateParams { Parent=new IntPtr(-3) }); // HWND_MESSAGE
+            registered = Register(0x100, Handle); // RIDEV_INPUTSINK
+            if (!registered) attempt.Cancel();
+        }
+        static bool Register(uint flags, IntPtr target) {
+            var d = new Device { page=1, usage=2, flags=flags, target=target };
+            return RegisterRawInputDevices(ref d, 1, (uint)Marshal.SizeOf(typeof(Device)));
+        }
+        protected override void WndProc(ref Message message) {
+            if (message.Msg == 0xff) { // WM_INPUT
+                Packet packet;
+                uint size = (uint)Marshal.SizeOf(typeof(Packet));
+                if (GetRawInputData(message.LParam,0x10000003,out packet,ref size,
+                    (uint)Marshal.SizeOf(typeof(Header))) != (uint)Marshal.SizeOf(typeof(Packet)) || packet.header.type!=0)
+                    attempt.Cancel();
+                else if (Launch.Press(packet.buttons)) {
+                    uint position = GetMessagePos();
+                    var point = new System.Drawing.Point(unchecked((short)position),unchecked((short)(position >> 16)));
+                    attempt.Pointer(packet.buttons,Focus.GetAncestor(Focus.WindowFromPoint(point),2)==browser);
+                }
+            }
+            base.WndProc(ref message);
+        }
+        public void Dispose() {
+            if (registered) Register(1, IntPtr.Zero); // RIDEV_REMOVE
+            DestroyHandle();
+        }
+    }
+
+    internal sealed class Launch {
+        bool cancelled, spent;
+        long observed = -1;
+        internal static bool Press(uint buttons) { return (buttons & 0x155) != 0; }
+        internal void Pointer(uint buttons,bool inside) { if (Press(buttons) && !inside) Cancel(); }
+        internal void Cancel() { cancelled=true; }
+        internal bool Valid(long ms,bool signal,bool modifier,bool otherApp) {
+            if (ms<0 || ms>=1800 || !signal || modifier || otherApp) Cancel();
+            return !cancelled;
+        }
+        internal bool Take(long ms,bool signal,bool modifier,bool otherApp,bool mainZoom) {
+            if (!Valid(ms,signal,modifier,otherApp) || spent) return false;
+            if (!mainZoom) { if (observed>=0) Cancel(); return false; }
+            if (observed<0) observed=ms;
+            if (ms-observed<40) return false;
+            spent=true;
+            return true;
         }
     }
 
@@ -124,97 +150,52 @@ namespace Omira {
             Interlocked.Increment(ref generation);
             Status = paused ? "Paused" : "Ready for an Omira call";
         }
-        // Prepare before the desktop phone comes forward. Never wait on browser
-        // accessibility while pinned. A deliberate app switch always releases it.
-        bool ProtectLaunch(IntPtr from, int session) {
-            if (!Focus.ConfirmDial(from) || !Focus.LaunchTitle(Focus.Title(from)) ||
-                !Focus.Visible(from) || Focus.GetForegroundWindow() != from) return false;
+        void WatchLaunch(IntPtr browser) {
             var elapsed = Stopwatch.StartNew();
-            bool pinnedHere = false;
-            try {
-                if (!Focus.Pinned(from)) pinnedHere = Focus.Pin(from, true);
-                while (!Paused && !Stopped && session == Volatile.Read(ref generation)) {
-                    IntPtr current = Focus.GetForegroundWindow();
-                    if (!Focus.KeepPin(elapsed.ElapsedMilliseconds, Focus.Visible(from),
-                        Focus.LaunchTitle(Focus.Title(from)))) break;
-                    if (current == from || current == IntPtr.Zero) { Thread.Sleep(16); continue; }
-                    uint input = Focus.InputTime(), now = unchecked((uint)Environment.TickCount);
-                    if (!Focus.MainZoom(current) || !Focus.Uninterrupted(input, now, Focus.InputTime(), 0))
-                        break;
-                    if (!Focus.ReturnToDialer(from, current)) break;
-                    // Keep covering the main window while Windows processes SW_MINIMIZE.
-                    for (int i=0; i<24 && !Focus.IsIconic(current) && !Paused && !Stopped; i++) {
-                        IntPtr front = Focus.GetForegroundWindow();
-                        if (front != current && front != from && front != IntPtr.Zero) break;
+            var launch = new Launch();
+            int session = Volatile.Read(ref generation);
+            if (Focus.Modifier() || Focus.GetForegroundWindow()!=browser) return;
+            using (var mouse = new MouseGuard(browser,launch)) {
+                if (!Focus.ConfirmDial(browser)) return;
+                Func<bool> valid = () => {
+                    Application.DoEvents(); // pump the mouse-only queue on this worker
+                    return !Paused && !Stopped && session == Volatile.Read(ref generation)
+                        && launch.Valid(elapsed.ElapsedMilliseconds,Focus.Visible(browser)
+                            && Focus.LaunchTitle(Focus.Title(browser)),Focus.Modifier(),false);
+                };
+                while (valid()) {
+                    var front = Focus.GetForegroundWindow();
+                    bool other = front!=IntPtr.Zero && front!=browser;
+                    bool zoom = other && Focus.MainZoom(front);
+                    if (other && !zoom) return;
+                    if (!launch.Take(elapsed.ElapsedMilliseconds,true,false,false,zoom)) { Thread.Sleep(8); continue; }
+                    bool requested = Focus.ReturnToDialer(browser,front,()=>valid() && Focus.MainZoom(front));
+                    for (int i=0; requested && i<25 && !Stopped && !Paused; i++) {
+                        if (Focus.IsIconic(front) && Focus.GetForegroundWindow() == browser) break;
                         Thread.Sleep(12);
                     }
-                    Status = Focus.IsIconic(current) ? "Zoom minimized at " + DateTime.Now.ToShortTimeString()
-                        : "Zoom did not confirm minimization";
-                    return true;
+                    if (!Stopped && !Paused && session == Volatile.Read(ref generation))
+                        Status = Focus.Confirmed(requested,Focus.IsIconic(front),Focus.GetForegroundWindow()==browser)
+                            ? "Omira in front, Zoom minimized at " + DateTime.Now.ToShortTimeString()
+                            : "Could not confirm focus and minimization";
+                    return;
                 }
-            } finally {
-                if (pinnedHere) Focus.Pin(from, false);
             }
-            return false;
         }
         public void Run() {
-            IntPtr prior = IntPtr.Zero;
-            bool browser = false;
-            long nextEligible = 0;
-            long lastSeen = 0;
-            var uptime = Stopwatch.StartNew();
-            int lastGeneration = 0;
-            IntPtr seenSignal = IntPtr.Zero;
+            IntPtr consumed = IntPtr.Zero;
             while (!Stopped) {
-                Thread.Sleep(40);
+                Thread.Sleep(20);
                 try {
-                    IntPtr current = Focus.GetForegroundWindow();
-                    int session = Volatile.Read(ref generation);
-                    if (Paused || session != lastGeneration) {
-                        prior = IntPtr.Zero; browser = false; lastGeneration = session; continue;
-                    }
-                    // Windows can report no foreground window briefly during activation.
-                    if (current == IntPtr.Zero) continue;
-                    if (uptime.ElapsedMilliseconds - lastSeen > 250) { browser = false; prior = IntPtr.Zero; }
-                    lastSeen = uptime.ElapsedMilliseconds;
-                    if (prior == current) {
-                        if (!browser) continue;
-                        if (!Focus.LaunchTitle(Focus.Title(current))) { seenSignal = IntPtr.Zero; continue; }
-                        if (seenSignal == current) continue;
-                        seenSignal = current;
-                        if (ProtectLaunch(current, session)) {
-                            nextEligible = uptime.ElapsedMilliseconds + 2200;
-                            prior = IntPtr.Zero; browser = false;
-                        }
-                        lastSeen = uptime.ElapsedMilliseconds;
-                        continue;
-                    }
-                    IntPtr from = prior;
-                    bool fromBrowser = browser;
-                    prior = current;
-                    browser = Focus.IsBrowser(Focus.App(current));
-                    if (!fromBrowser || browser || uptime.ElapsedMilliseconds < nextEligible ||
-                        !Focus.MainZoom(current) || !Focus.Visible(from) ||
-                        !Focus.Title(from).Contains("| OMIRA DATA")) continue;
-                    uint input = Focus.InputTime(), now = unchecked((uint)Environment.TickCount);
-                    var elapsed = Stopwatch.StartNew();
-                    // Zoom sometimes comes forward before the live phone dock repaints.
-                    while (!Stopped && !Paused && session == Volatile.Read(ref generation) &&
-                           Focus.Uninterrupted(input, now, Focus.InputTime(), elapsed.ElapsedMilliseconds) &&
-                           Focus.GetForegroundWindow() == current && Focus.Visible(from)) {
-                        if (!Focus.ConfirmDial(from)) { Thread.Sleep(90); continue; }
-                        if (!Stopped && !Paused && session == Volatile.Read(ref generation) &&
-                            Focus.MainZoom(current) && Focus.IsBrowser(Focus.App(from)) &&
-                            Focus.Uninterrupted(input, now, Focus.InputTime(), elapsed.ElapsedMilliseconds) &&
-                            Focus.ReturnToDialer(from, current)) {
-                            nextEligible = uptime.ElapsedMilliseconds + 2200;
-                            Status = "Last switch handled at " + DateTime.Now.ToShortTimeString();
-                        }
-                        break;
-                    }
+                    if (consumed != IntPtr.Zero && !Focus.LaunchTitle(Focus.Title(consumed))) consumed = IntPtr.Zero;
+                    var window = Focus.GetForegroundWindow();
+                    if (window == IntPtr.Zero || window == consumed || !Focus.LaunchTitle(Focus.Title(window))
+                        || !Focus.IsBrowser(Focus.App(window))) continue;
+                    consumed = window;
+                    if (!Paused && !Stopped) WatchLaunch(window);
                 } catch (Exception) {
-                    // A closed, inaccessible or changing window is never a reason to force focus.
-                    prior = IntPtr.Zero; browser = false;
+                    // Never retry a switch when the browser or window changed.
+                    Status = "Could not verify the dialer window";
                 }
             }
         }

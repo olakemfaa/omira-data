@@ -43,7 +43,9 @@
     const items = found.filter(el => !found.some(other => other !== el && el.contains(other)))
     return items.length === 1 ? items[0] : null
   }
-  async function press(call, digit) {
+  async function press(call, digit, expires) {
+    const valid = () => attempt === call && !call.ending && call.connected && performance.now() < expires
+    if (!valid()) return false
     let active = panel(call)
     if (!active || call.ending || !call.connected) return false
     if (!key(active.buttons, '1')) {
@@ -52,14 +54,14 @@
       show.click()
       for (let n = 0; n < 12; n++) {
         await new Promise(resolve => setTimeout(resolve, 40))
-        if (attempt !== call || call.ending) return false
+        if (!valid()) return false
         active = panel(call)
         if (active && key(active.buttons, '1')) break
       }
     }
     if (!active || !['1','5','9','0'].every(n => key(active.buttons, n))) return false
     const target = key(active.buttons, digit)
-    if (!target) return false
+    if (!target || !valid()) return false
     target.click()
     return true
   }
@@ -71,14 +73,8 @@
       call.id = data.id
     }
     if (data.id !== call.id || !call.id) return
-    if (data.action === 'refocus') {
-      if (!call.restored && performance.now() - call.at < 2000) {
-        call.restored = true
-        chrome.runtime.sendMessage('outbound-ringing').catch(() => {})
-      }
-      return
-    }
     if (data.action === 'clear') { attempt = null; return }
+    if (data.action === 'reset-keypad') { call.failed = false; return }
     if (data.action === 'connected') { call.connected = true; return }
     if (!Number.isSafeInteger(data.seq) || data.seq <= call.seq) return
     call.seq = data.seq
@@ -92,7 +88,17 @@
       return
     }
     if (data.action !== 'tone' || typeof data.digit !== 'string' || !/^[0-9*#]$/.test(data.digit)) return reply(false)
-    call.queue = call.queue.then(() => press(call, data.digit)).then(reply, () => reply(false))
+    // Port messages arrive in separate tasks. Even after the queue drains,
+    // discard the suffix until the caller explicitly resets the keypad.
+    const expires = performance.now() + 1500
+    const queued = (call.queue || Promise.resolve(true))
+      .then(ok => ok && !call.failed && press(call, data.digit, expires)).catch(() => false)
+    call.queue = queued
+    queued.then(ok => {
+      if (!ok) call.failed=true
+      if (call.queue === queued) call.queue = null
+      reply(ok)
+    })
   }
   window.addEventListener('message', event => {
     if (event.origin !== origin || event.source !== parent) return
@@ -103,7 +109,7 @@
       port.postMessage({ ready: true })
     } else if (channel && event.data?.type === 'zp-make-call' && event.data.data?.autoDial === true) {
       const number = normalize(event.data.data.number)
-      attempt = /^\d{7,15}$/.test(number) ? { number, at:performance.now(), seq: 0, queue: Promise.resolve() } : null
+      attempt = /^\d{7,15}$/.test(number) ? { number, seq: 0 } : null
     }
   })
 })()

@@ -5,11 +5,12 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Omira Dialer Helper")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 
 namespace Omira {
     internal sealed class Tray : ApplicationContext {
         readonly Watcher watcher = new Watcher();
+        readonly Thread thread;
         readonly NotifyIcon icon;
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly ToolStripMenuItem status = new ToolStripMenuItem();
@@ -46,12 +47,13 @@ namespace Omira {
             menu.Items.Add("Exit", null, delegate { ExitThread(); });
             icon = new NotifyIcon { Icon = SystemIcons.Application, Text = "Omira Dialer Helper",
                 Visible = true, ContextMenuStrip = menu };
-            var thread = new Thread(watcher.Run) { IsBackground = true };
+            thread = new Thread(watcher.Run) { IsBackground = true };
             thread.SetApartmentState(ApartmentState.MTA);
             thread.Start();
         }
         protected override void ExitThreadCore() {
             watcher.Stopped = true;
+            thread.Join(500);
             icon.Visible = false;
             icon.Dispose();
             menu.Dispose();
@@ -95,25 +97,20 @@ namespace Omira {
                 phone.Controls.Add(new Label { Text = "Simulating a window switch…", Dock = DockStyle.Fill,
                     TextAlign = ContentAlignment.MiddleCenter });
                 int step = 0;
-                bool covered = false;
                 timer.Tick += delegate {
                     if (step == 0 && Focus.GetForegroundWindow() == desk.Handle) {
-                        Focus.Pin(desk.Handle, true);
                         phone.Show(); phone.Activate(); step++; return;
                     }
-                    if (step == 1) covered = Focus.Pinned(desk.Handle);
-                    if (step == 1 && !phone.IsDisposed && Focus.ReturnToDialer(desk.Handle, phone.Handle)) {
+                    if (step == 1 && !phone.IsDisposed && Focus.ReturnToDialer(desk.Handle, phone.Handle, () => true)) {
                         step++; return;
                     }
                     timer.Stop();
                     bool minimized = !phone.IsDisposed && Focus.IsIconic(phone.Handle);
                     bool active = Focus.GetForegroundWindow() == desk.Handle;
-                    bool ok = step == 2 && minimized && active && covered;
-                    Focus.Pin(desk.Handle, false);
-                    ok = ok && !Focus.Pinned(desk.Handle);
+                    bool ok = Focus.Confirmed(step == 2, minimized, active);
                     if (!phone.IsDisposed) phone.Close();
-                    result.Text = ok ? "Passed. The dialer stayed on top, the sample phone minimized and the temporary pin was released.\n\nNo call was placed. Live Zoom recognition still needs a separate test."
-                        : String.Format("Check incomplete at step {0}. On top {1}, minimized {2}, focused {3}, released {4}.\n\nKeep this check in front and retry. No call was placed.",step,covered,minimized,active,!Focus.Pinned(desk.Handle));
+                    result.Text = ok ? "Sample phone minimized and sample dialer focused. This checks two sample windows only. No live Zoom call or switch detection was tested."
+                        : String.Format("Check incomplete at step {0}. Minimized {1}, focused {2}. No call was placed.",step,minimized,active);
                 };
                 desk.Shown += delegate { timer.Start(); };
                 desk.ShowDialog();
