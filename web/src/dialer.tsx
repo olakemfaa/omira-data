@@ -29,6 +29,7 @@ export default function Dialer() {
   // The next call starts by itself unless this person turned that off in the settings. Stop auto-dial only holds it for now.
   const [autoSet, setAutoSet] = useState(() => localStorage.getItem(autoKey) !== '0'), [held, setHeld] = useState(false), auto = autoSet && !held
   const setAuto = (v: boolean) => setHeld(!v)
+  const [testNumber,setTestNumber] = useState('')
   const [phase,setPhase] = useState('')
   const [saving, savePreference] = useAct()
   const delay = [0, 1, 2, 3].includes(user.prefs?.dialDelay) ? Number(user.prefs.dialDelay) : x?.provider === 'ringcentral' ? 0 : 3
@@ -61,7 +62,7 @@ export default function Dialer() {
     const ok = await act(async () => {
       try {
         if (x?.provider === 'zoom') {
-          if (a === 'dial') zoomReadyToDial()
+          if (a === 'dial' || a === 'test') zoomReadyToDial()
           if (a === 'cancel') cancelZoom(body.callId)
           if (['dialing','talking'].includes(s?.state)) {
             if (a === 'ended' || a === 'missed') { showZoom(); return }
@@ -83,8 +84,8 @@ export default function Dialer() {
         if(a==='dial' && body.automatic && stopped.current) return
         setPhase(a === 'wrap' ? 'Saving result' : a === 'dial' ? 'Starting call' : 'Updating dialer')
         const next = await api('POST', `/api/dialer/${a}`, body)
-        first.current = a === 'start'; if (a === 'dial') { passed.current = 0; /* A call that works again after an error brings the automatic dialing back. */ if (broke.current) { broke.current = false; stopped.current = false; setHeld(false) } }
-        setArmed(!['pause', 'stop', 'cancel'].includes(a))
+        first.current = a === 'start' || a === 'test'; if (a === 'dial') { passed.current = 0; /* A call that works again after an error brings the automatic dialing back. */ if (broke.current) { broke.current = false; stopped.current = false; setHeld(false) } }
+        setArmed(!!next.session && !['pause', 'stop', 'cancel'].includes(a))
         setWaiting(false)
         if (a === 'dial' && body.automatic && stopped.current && ['ringcentral','zoom'].includes(next.call?.provider)) {
           d.put(await api('POST','/api/dialer/cancel',{callId:next.call.id}))
@@ -94,7 +95,7 @@ export default function Dialer() {
         if (a === 'dial') ring(String(next.lead.phone), next, true)
       } catch (e) {
         // Somebody else has this business, or it asked us to stop: take the next one instead of stopping the calls.
-        if (a === 'dial' && body.automatic && e instanceof ApiError && ['dnc', 'assigned', 'stale'].includes(e.code) && passed.current++ < 5) { d.put(await api('POST', '/api/dialer/next', {})); return }
+        if (a === 'dial' && body.automatic && !s?.test_number && e instanceof ApiError && ['dnc', 'assigned', 'stale'].includes(e.code) && passed.current++ < 5) { d.put(await api('POST', '/api/dialer/next', {})); return }
         if (clockFirst(e, () => (a === 'dial' ? dial() : to(a, body)))) { blocked = true; setArmed(false); return }
         if (a === 'dial') { phoneError(e); stopped.current=true; broke.current = true; setAuto(false) }
         throw e
@@ -113,7 +114,7 @@ export default function Dialer() {
   const [edited, setEdited] = useState<string>()
   const [leave, setLeave] = useState<number | null>(null)
   const keepResult = () => { setEdited(s?.call_id); setLeave(null) }
-  const canDefer = s?.state === 'wrapping' && auto && armed && x?.ai && s.call_id !== edited
+  const canDefer = !s?.test_number && s?.state === 'wrapping' && auto && armed && x?.ai && s.call_id !== edited
   useEffect(() => { setLeave(canDefer ? 30 : null) }, [canDefer, s?.call_id])
   useEffect(() => {
     if (leave === null || !canDefer || busy) return
@@ -180,7 +181,7 @@ export default function Dialer() {
       <div className="con-bar"><div className="con-now"><i className={`con-dot ${s.state}`} aria-hidden /><b role="status">{!auto ? 'Auto-dial off · ' + status : status}</b>{onCall && <b className="con-time" role="timer">{clock(secs)}</b>}<span className="soft cut">{camp?.name}</span></div>
         <dl className="con-strip" aria-label="Your numbers today">{strip.map(([k, v, n]) => <div key={k}><dt>{k}</dt><dd>{v}{n && <small>{n}</small>}</dd></div>)}</dl>
         <div className="con-acts"><Button size="small" icon={auto ? Square : Play} onClick={() => toggleAuto(!auto)}>{auto ? 'Stop auto-dial' : 'Resume auto-dial'}</Button><Icon icon={Settings2} label="Calling settings" onClick={() => setSettings(true)} /><Icon icon={Pause} label="Pause" disabled={s.state !== 'ready' || busy} onClick={() => void to('pause')} /><Icon icon={X} label="Stop for today" disabled={s.state !== 'ready' || busy} onClick={() => void to('stop')} /></div></div>
-        {l && <section className="card con-lead" aria-label="The business"><div className="con-who"><div className="grow"><h2><A to={`/r/leads/${l.id}`}>{l.business_name}</A></h2><p className="soft cut">{[l.dm_name && `${l.dm_name}${l.dm_title ? `, ${l.dm_title}` : ''}`, l.industry].filter(Boolean).join('. ') || 'No decision maker name yet'}</p><NowThere tz={l.timezone} place={[l.town, l.state].filter(Boolean).join(', ') || undefined} />{x.why && <Tag tone="info">{x.why}</Tag>}</div></div>
+        {l && <section className="card con-lead" aria-label="The business"><div className="con-who"><div className="grow">{s.test_number ? <><h2>Zoom Phone test</h2><p>One call only. The dialer stops here.</p></> : <><h2><A to={`/r/leads/${l.id}`}>{l.business_name}</A></h2><p className="soft cut">{[l.dm_name && `${l.dm_name}${l.dm_title ? `, ${l.dm_title}` : ''}`, l.industry].filter(Boolean).join('. ') || 'No decision maker name yet'}</p><NowThere tz={l.timezone} place={[l.town, l.state].filter(Boolean).join(', ') || undefined} />{x.why && <Tag tone="info">{x.why}</Tag>}</>}</div></div>
           <div className="con-dial"><span className="con-num"><b>{l.phone}</b><Icon small icon={Copy} label="Copy the number" onClick={() => copy(l.phone)} /></span>
             {s.state === 'ready' && <><Button kind="main" size="big" icon={Phone} busy={busy} onClick={() => dial()}>{count !== null ? count ? `Calling in ${count}` : 'Waiting for phone…' : 'Call now'}</Button>{count !== null ? <Button size="big" onClick={() => { setWaiting(true); setCount(null) }}>Wait</Button> : <Button size="big" icon={SkipForward} busy={busy} onClick={() => to('skip', { reason: 'Skipped by the caller' })}>Skip</Button>}</>}
             {s.state === 'dialing' && !rc && x.provider !== 'zoom' && <Button size="big" icon={PhoneCall} busy={busy} onClick={() => to('connected')}>They answered</Button>}
@@ -192,12 +193,14 @@ export default function Dialer() {
           {l.promise && <p className="con-promise"><Clock3 size={16} /><span><b>You promised to call.</b> {[when(l.promise.due_at), l.promise.reason, l.promise.tries ? `Tried ${num(l.promise.tries)} ${l.promise.tries === 1 ? 'time' : 'times'}` : ''].filter(Boolean).join('. ')}</span></p>}
         </section>}
       <div className="con-left">
-        <CallResult key={x.call?.id ?? 'none'} call={x.call} lead={l} closers={x.closers} mail={mail} busy={busy} on={!!x.call && s.state !== 'ready'} live={onCall && rc} wrapping={s.state === 'wrapping' || (onCall && !rc)} auto={auto} onEdit={keepResult} onHang={() => { if (onCall) void to('ended') }} onSave={(w) => to('wrap', { callId: x.call.id, wrap: w })}>
+        {s.test_number ? <section className="card stack"><h2>Test call</h2><p>Speak on both devices, then hang up in Zoom Phone. Check Calls for the recording and score.</p>
+          {s.state==='wrapping' && <Button kind="main" busy={busy} onClick={()=>to('wrap',{callId:x.call.id,wrap:{outcome:'Other'}})}>File test and stop</Button>}
+        </section> : <CallResult key={x.call?.id ?? 'none'} call={x.call} lead={l} closers={x.closers} mail={mail} busy={busy} on={!!x.call && s.state !== 'ready'} live={onCall && rc} wrapping={s.state === 'wrapping' || (onCall && !rc)} auto={auto} onEdit={keepResult} onHang={() => { if (onCall) void to('ended') }} onSave={(w) => to('wrap', { callId: x.call.id, wrap: w })}>
           {s.state === 'wrapping' && x.ai && <div className="con-ai"><span className="soft" role="status">{leave !== null ? `The AI sets the result in ${leave} seconds.` : 'Or let the AI listen and set the result.'}</span>{leave !== null && <button type="button" className="link" onClick={keepResult}>I will do it</button>}<Button size="small" busy={busy} onClick={() => to('later')}>Let the AI do it, next call</Button></div>}
-        </CallResult></div>
+        </CallResult>}</div>
       <div className="con-right"><div className="missed-spot" ref={missedSpot} />{lastLine}
         <section className="card con-help"><header><Seg label="Help beside the call" value={tab} onChange={setTab} options={[['script', 'Script'], ['no', 'Objections'], ['about', about ? `About them (${about})` : 'About them']]} /></header><div className="con-read" key={`${l?.id}${tab}`} tabIndex={0} aria-label="Script and notes">
-          {tab === 'script' ? <>{l&&<Snapshot lead={l} past={x.past}/>}{l && <HiringNote key={l.id} id={l.id} />}{l?.also?.length > 0 && <AlsoOn rows={l.also} />}{x.script ? <><h3>{x.script.name}</h3><p className="pre">{fill(x.script.body)}</p></> : <p className="soft">No approved script yet. A manager can add one in <A to="/sales/playbook" className="link">Scripts and rules</A>.</p>}</>
+          {tab === 'script' ? <>{l&&!s.test_number&&<Snapshot lead={l} past={x.past}/>}{l && !s.test_number && <HiringNote key={l.id} id={l.id} />}{l?.also?.length > 0 && <AlsoOn rows={l.also} />}{x.script ? <><h3>{x.script.name}</h3><p className="pre">{fill(x.script.body)}</p></> : <p className="soft">No approved script yet. A manager can add one in <A to="/sales/playbook" className="link">Scripts and rules</A>.</p>}</>
             : tab === 'no' ? x.objections.length ? <Objections call={x.call?.id} items={x.objections} fill={fill}/> : <p className="soft">No approved answers to objections yet.</p>
             : <>{l?.notes && <><h3>Lead notes</h3><p className="pre">{l.notes}</p></>}{(x.past.length > 0 || x.comments.length > 0) && <><h3>What happened before</h3><ul className="list">{x.past.map((p: any) => <li key={p.id}><span className="grow">{p.summary || p.notes || 'No notes'}<small>{when(p.started_at)} by {p.user}</small></span><Tag v={p.outcome} /></li>)}{x.comments.map((c: any, i: number) => <li key={i}><span className="grow">{c.body}<small>{c.who}, {ago(c.at)}</small></span></li>)}</ul></>}{!about && <p className="soft">Nothing yet. This is the first contact with them.</p>}</>}</div></section></div>
     </div> : <div className="stack">
@@ -207,7 +210,14 @@ export default function Dialer() {
       {s?.state === 'paused' && <Card><Empty icon={Pause} title="You are on a pause" text={`Paused for ${clock(secs)}. Your calls are waiting.`}><Button kind="main" size="big" icon={Play} busy={busy} onClick={() => to('next')}>Keep calling</Button></Empty></Card>}
       {s?.state === 'empty' && <Card><Empty icon={Clock3} title="Nobody to call right now" text={x.why}><Button icon={Play} busy={busy} onClick={() => to('next')}>Check again</Button></Empty></Card>}
       {s && lastLine}
-      <Card title="Calling settings">{set2}</Card>
+      <Card title="Calling settings">{set2}
+        {!s && user.role==='owner' && x.provider==='zoom' && <details><summary>Test auto dialer</summary>
+          <div className="stack"><p>One real Zoom call to your test number. No campaign leads or callbacks will be dialed.</p>
+            <label>Test number<input className="in" type="tel" placeholder="10 digits" value={testNumber} onChange={e=>setTestNumber(e.target.value)} /></label>
+            <Button disabled={!auto || !/^(?:\+?1)?[2-9]\d{9}$/.test(testNumber.trim())} busy={busy} onClick={()=>void to('test',{number:testNumber.trim()}).then(ok=>{if(ok)setTestNumber('')})}>Start one test call</Button>
+            {!auto && <small>Turn on automatic dialing first.</small>}
+          </div></details>}
+      </Card>
       {x.provider === 'zoom' && <div className="row wrap"><Button onClick={showZoom}>Open Zoom Phone</Button><small className="soft">{x.records ? 'Zoom recording sync connected' : 'Recording sync is off. Connect Zoom in Admin to score calls.'}</small></div>}
       {!embedded && <p className="faint">Calls open in the phone app on this device. If your browser asks to open it, choose Open first, then come back here. Ask an admin about browser calling in Connections.</p>}</div>}</Load>
     {settings && <Dialog title="Calling settings" text="The calls wait while this is open." onClose={() => setSettings(false)} foot={<Button kind="main" onClick={() => setSettings(false)}>Done</Button>}>{set2}</Dialog>}

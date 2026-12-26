@@ -63,11 +63,22 @@ const session = (a: Actor) => one('SELECT * FROM dial_sessions WHERE user_id=? A
 function move(s: any, state: string, set: any = {}) { const sec = Math.min(3600, Math.round((Date.now() - Date.parse(s.state_at)) / 1000)), col = ({ talking: 'talk', wrapping: 'wrap', paused: 'paused', ready: 'ready', dialing: 'ready' } as any)[s.state]; update('dial_sessions', s.id, { state, state_at: now(), ...(col ? { [col]: s[col] + sec } : {}), ...set }) }
 /** The call that was just finished, so a wrong press can be put right without leaving the dialer. */
 function lastOf(sessionId: string) { const c = one('SELECT id, title, outcome, lead_id FROM calls WHERE session_id=? AND confirmed_at IS NOT NULL AND deleted_at IS NULL ORDER BY confirmed_at DESC LIMIT 1', sessionId); return c ? { ...c, mail: mailOf(c.id) } : null }
+// A phone check must never select a real prospect, even with overdue callbacks.
+function testTarget(s:any) {
+  return {id:s.id, business_name:'Zoom Phone test', phone:s.test_number, phone_norm:phoneNorm(s.test_number), timezone:'America/New_York'}
+}
+function checkTest(a:Actor,number:string) {
+  if(a.role!=='owner' || phoneFor(a).provider!=='zoom') throw denied()
+  if(one('SELECT 1 FROM leads WHERE phone_norm=? AND do_not_call=1', phoneNorm(number))) throw new AppError(409,'dnc','This number is on the do-not-call list.')
+  if(one("SELECT 1 FROM calls WHERE user_id=? AND direction='Outbound' AND ended_at IS NULL AND deleted_at IS NULL AND confirmed_at IS NULL AND started_at>?", a.userId,new Date(Date.now()-3*36e5).toISOString())) throw new AppError(409,'busy','Finish the current call first.')
+}
 function view(a: Actor) {
   const s = session(a); if (!s) return { session: null }; const c = s.campaign_id ? one('SELECT * FROM campaigns WHERE id=?', s.campaign_id) : null, l = s.lead_id ? one('SELECT * FROM leads WHERE id=?', s.lead_id) : null, call = s.call_id ? one('SELECT * FROM calls WHERE id=?', s.call_id) : null, n = numbers(period('today'), a.userId)
-  return { session: s, campaign: c, why: s.state === 'empty' ? one('SELECT value FROM settings WHERE key=?', `dial_why:${a.userId}`)?.value?.replace(/^"|"$/g, '') : undefined, lead: l ? { ...l, closer:c?.closer_id, hiring:one("SELECT title,posted_on,found_at,url FROM job_ads WHERE lead_id=? AND state='New' AND way IS NOT NULL ORDER BY found_at DESC LIMIT 1",l.id), tags: one('SELECT tags FROM sales_flags WHERE workspace=? AND lead_id=?',biz(),l.id)?.tags, timezone: rowZone(l), localTime: DateTime.now().setZone(rowZone(l)).toFormat('h:mm a'), also: alsoOn(l), promise: one("SELECT id, kind, reason, due_at, tries, notes FROM followups WHERE lead_id=? AND status='Open' AND deleted_at IS NULL ORDER BY due_at LIMIT 1", l.id) ?? null } : null, call: call ? shapeCall(a, call) : null, past: l ? all('SELECT c.id, c.started_at, c.outcome, c.notes, c.summary, c.seconds, u.name user FROM calls c LEFT JOIN users u ON u.id=c.user_id WHERE c.lead_id=? AND c.deleted_at IS NULL AND c.confirmed_at IS NOT NULL ORDER BY c.started_at DESC LIMIT 8', l.id) : [], comments: l ? all('SELECT c.body, c.at, u.name who FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE resource=\'leads\' AND record_id=? ORDER BY c.at DESC LIMIT 5', l.id) : [], script: c?.script_id ? one("SELECT name, body FROM playbook WHERE id=? AND deleted_at IS NULL", c.script_id) : one("SELECT p.name, p.body FROM playbook p WHERE p.kind='Script' AND p.status='Approved' AND p.deleted_at IS NULL ORDER BY (LOWER(TRIM(COALESCE(p.campaign_note,'')))=LOWER(?)) DESC, (LOWER(COALESCE(p.campaign_note,'')) LIKE 'any%') DESC, p.updated_at DESC LIMIT 1", (l && (one('SELECT industry FROM sheets WHERE id=?', l.sheet_id)?.industry || l.industry)) || '-'), objections: all("SELECT id,name, body FROM playbook WHERE kind='Objections' AND status='Approved' AND deleted_at IS NULL"), today: n.total, setter: a.role === 'setter' ? setterGoal(n.total) : null, goal: c?.daily_goal ?? null, bookingGoal: c?.booking_goal ?? null, mail: mailOffer(a, l), last: lastOf(s.id) }
+  return { session: s, campaign: c, why: s.state === 'empty' ? one('SELECT value FROM settings WHERE key=?', `dial_why:${a.userId}`)?.value?.replace(/^"|"$/g, '') : undefined, lead: s.test_number ? testTarget(s) : l ? { ...l, closer:c?.closer_id, hiring:one("SELECT title,posted_on,found_at,url FROM job_ads WHERE lead_id=? AND state='New' AND way IS NOT NULL ORDER BY found_at DESC LIMIT 1",l.id), tags: one('SELECT tags FROM sales_flags WHERE workspace=? AND lead_id=?',biz(),l.id)?.tags, timezone: rowZone(l), localTime: DateTime.now().setZone(rowZone(l)).toFormat('h:mm a'), also: alsoOn(l), promise: one("SELECT id, kind, reason, due_at, tries, notes FROM followups WHERE lead_id=? AND status='Open' AND deleted_at IS NULL ORDER BY due_at LIMIT 1", l.id) ?? null } : null, call: call ? shapeCall(a, call) : null, past: l ? all('SELECT c.id, c.started_at, c.outcome, c.notes, c.summary, c.seconds, u.name user FROM calls c LEFT JOIN users u ON u.id=c.user_id WHERE c.lead_id=? AND c.deleted_at IS NULL AND c.confirmed_at IS NOT NULL ORDER BY c.started_at DESC LIMIT 8', l.id) : [], comments: l ? all('SELECT c.body, c.at, u.name who FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE resource=\'leads\' AND record_id=? ORDER BY c.at DESC LIMIT 5', l.id) : [], script: c?.script_id ? one("SELECT name, body FROM playbook WHERE id=? AND deleted_at IS NULL", c.script_id) : one("SELECT p.name, p.body FROM playbook p WHERE p.kind='Script' AND p.status='Approved' AND p.deleted_at IS NULL ORDER BY (LOWER(TRIM(COALESCE(p.campaign_note,'')))=LOWER(?)) DESC, (LOWER(COALESCE(p.campaign_note,'')) LIKE 'any%') DESC, p.updated_at DESC LIMIT 1", (l && (one('SELECT industry FROM sheets WHERE id=?', l.sheet_id)?.industry || l.industry)) || '-'), objections: all("SELECT id,name, body FROM playbook WHERE kind='Objections' AND status='Approved' AND deleted_at IS NULL"), today: n.total, setter: a.role === 'setter' ? setterGoal(n.total) : null, goal: c?.daily_goal ?? null, bookingGoal: c?.booking_goal ?? null, mail: mailOffer(a, l), last: lastOf(s.id) }
 }
-function load(a: Actor, s: any) { const c = one("SELECT * FROM campaigns WHERE id=? AND deleted_at IS NULL", s.campaign_id); if (!c || c.status !== 'Running') throw new AppError(409, 'campaign', 'This campaign is not running.'); const r = nextLead(a, c); saveSetting(`dial_why:${a.userId}`, r.why); move(s, r.lead ? 'ready' : 'empty', { lead_id: r.lead?.id ?? null, call_id: null }) }
+function load(a: Actor, s: any) {
+  if(s.test_number) return move(s,'ended',{ended_at:now(),test_number:null})
+  const c = one("SELECT * FROM campaigns WHERE id=? AND deleted_at IS NULL", s.campaign_id); if (!c || c.status !== 'Running') throw new AppError(409, 'campaign', 'This campaign is not running.'); const r = nextLead(a, c); saveSetting(`dial_why:${a.userId}`, r.why); move(s, r.lead ? 'ready' : 'empty', { lead_id: r.lead?.id ?? null, call_id: null }) }
 
 // ---------- finishing a call ----------
 const Wrap = z.object({ outcome: z.enum(OUTCOMES), notes: z.string().max(20_000).optional(), callbackAt: z.string().datetime({ offset: true }).nullish(), callbackReason: z.string().max(500).optional(), meeting: z.object({ starts_at: z.string().datetime({ offset: true }), contact_name: z.string().max(200).optional(), email: z.string().max(200).optional(), closer_id: z.string().nullish(), mode: z.string().max(40).optional(), reason: z.string().max(5000).optional(), minutes: z.number().int().min(5).max(480).optional() }).nullish(), dmReached: z.boolean().optional(), dmName: z.string().max(120).optional(), dmTitle: z.string().max(120).optional(), email: z.string().max(200).optional(), seconds: z.number().int().min(0).max(36_000).optional(), got: z.array(z.enum(DELIVERABLES)).max(4).optional(), recontact: z.enum(['3months', 'never', 'none']).optional(), /** Whether the short email goes too. Nothing said: the way that person set it. */ mail: z.boolean().optional() })
@@ -169,22 +180,42 @@ export function salesRoutes(route: Route) {
   // Every answer carries everything the page needs, so a step never loses the phone or the list of campaigns.
   const full = (a: Actor) => ({ ...view(a), campaigns: all("SELECT c.id, c.name, c.setters, c.daily_goal, c.sheet_id, c.sheets, c.area, c.area_name, s.name sheet FROM campaigns c LEFT JOIN sheets s ON s.id=c.sheet_id WHERE c.status='Running' AND c.deleted_at IS NULL ORDER BY c.name").filter((c) => { const l = json<string[]>(c.setters, []); return !l.length || l.includes(a.userId) || level(a, 'campaigns') >= 3 }).map((c) => { const S = sheetsOf(c), zones = all<{ tz: string }>(`SELECT DISTINCT tz_of(l.state,l.zip_code,l.town) tz FROM leads l WHERE l.sheet_id IN (${marks(S)}) AND l.deleted_at IS NULL${areaSql(c)}`, ...S).map((x) => x.tz); return { ...c, area: undefined, sheet: c.area_name ? c.area_name : S.length > 1 ? `${c.sheet ?? 'A data sheet'} and ${S.length - 1} more` : c.sheet, zones } }), due: count("SELECT COUNT(*) n FROM followups WHERE owner_id=? AND status='Open' AND deleted_at IS NULL AND due_at<=?", a.userId, now()), closers: all("SELECT id, name FROM users WHERE status='active' AND role IN ('owner','admin','sales_manager') ORDER BY role='owner' DESC,name"), ...phoneFor(a), zone: zone() })
   route('GET', '/api/dialer', { needs: ['dialer', 2] }, (a) => full(a))
+  route('POST', '/api/dialer/test', {needs:['dialer',3],kind:'sales',about:'Started a single Zoom test',body:z.object({number:z.string().trim().regex(/^(?:\+?1)?[2-9]\d{9}$/)})},(a,q)=>{
+    const number = '+1'+phoneNorm(q.body.number)
+    checkTest(a,number)
+    if(session(a)) throw new AppError(409,'busy','Stop the current campaign first.')
+    insert('dial_sessions',{id:uuid(),user_id:a.userId,started_at:now(),state_at:now(),state:'ready',test_number:number})
+    return full(a)
+  })
   route('POST', '/api/dialer/start', { needs: ['dialer', 3], about: 'Started calling', body: z.object({ campaignId: z.string() }) }, (a, q) => { onTheClock(a); const c = one("SELECT * FROM campaigns WHERE id=? AND deleted_at IS NULL", q.body.campaignId); if (!c) throw notFound('That campaign'); const who = json<string[]>(c.setters, []); if (who.length && !who.includes(a.userId) && level(a, 'campaigns') < 3) throw denied('This campaign is for other callers.'); const old = session(a); if (old?.state === 'wrapping' || old?.state === 'dialing' || old?.state === 'talking') throw new AppError(409, 'busy', 'Finish the call you are on first.'); if (old) update('dial_sessions', old.id, { ended_at: now() }); insert('dial_sessions', { id: uuid(), user_id: a.userId, campaign_id: c.id, started_at: now(), state: 'ready', state_at: now() }); load(a, session(a)); q.note({ target: c.name }); return full(a) })
   route('POST', '/api/dialer/:action', { needs: ['dialer', 3], kind: 'sales', body: z.object({ expectedLead:z.string().optional(),expectedAt:z.string().optional(), rcClient: z.string().max(200).optional(), callId: z.string().optional(), wrap: Wrap.optional(), reason: z.string().max(200).optional(), providerId: z.string().max(200).optional() }) }, (a, q) => {
     const s = session(a), x = q.params.action!; if (!s) throw new AppError(409, 'no_session', 'Choose a campaign to start calling.'); const busy = ['dialing', 'talking', 'wrapping'].includes(s.state)
     if (x === 'dial' || x === 'next') onTheClock(a)
     if (q.body.callId && q.body.callId !== s.call_id && ['connected', 'ended', 'missed'].includes(x)) return full(a)
+    if(s.test_number) {
+      if(['pause','skip','next','stop'].includes(x) && !busy) {load(a,s);return full(a)}
+      if(x==='wrap' && s.state!=='wrapping') throw new AppError(409,'state','End the test call in Zoom first.')
+      if(x==='wrap') q.body.wrap = {outcome:'Other',notes:'Zoom Phone test',mail:false}
+      if(x==='later') throw new AppError(409,'state','Finish this test before continuing.')
+    }
     const current = s.call_id && one('SELECT provider,provider_id FROM calls WHERE id=?',s.call_id)
     if (q.body.providerId && current?.provider_id && current.provider_id !== q.body.providerId) return full(a)
     const zoomId = q.body.providerId && current?.provider !== 'ringcentral' &&
       !one('SELECT id FROM calls WHERE provider_id=? AND id<>?',q.body.providerId,s.call_id)
       ? { provider_id: q.body.providerId, provider: 'zoom' } : {}
     if (x === 'dial') {
-      if((q.body.expectedLead && q.body.expectedLead!==s.lead_id) || (q.body.expectedAt && q.body.expectedAt!==s.state_at))
+      if((q.body.expectedLead && q.body.expectedLead!==(s.test_number?s.id:s.lead_id)) || (q.body.expectedAt && q.body.expectedAt!==s.state_at))
         throw new AppError(409,'stale','The queue changed. Check the current lead before continuing.')
       if (one(`SELECT 1 FROM calls WHERE user_id=? AND deleted_at IS NULL AND confirmed_at IS NULL AND ended_at IS NULL
         AND direction='Outbound' AND provider<>'upload' AND session_id IS NULL AND started_at>? LIMIT 1`,
         a.userId, new Date(Date.now() - 3 * 36e5).toISOString())) throw new AppError(409, 'busy', 'Finish the call in the phone dock first.')
+      if (s.test_number) {
+        if(s.state!=='ready' || s.call_id || q.body.expectedLead!==s.id) throw new AppError(409,'state','Check the current test before dialing.')
+        checkTest(a,s.test_number)
+        const c=newCall({...dialProvider(a,q.body.rcClient),title:'Zoom Phone test',number:s.test_number,user_id:a.userId,session_id:s.id})
+        move(s,'dialing',{call_id:c.id})
+        return full(a)
+      }
       if (s.state !== 'ready' || !s.lead_id) throw new AppError(409, 'state', busy ? 'Finish the call you are on before dialing again.' : 'Get a lead first.'); const l = one('SELECT * FROM leads WHERE id=?', s.lead_id); if (!l || l.deleted_at || one(`SELECT 1 FROM leads l WHERE id=? AND ${blocked}`,s.lead_id) || l.do_not_call) throw new AppError(409, 'dnc', 'This number is on the do-not-call list.'); if(s.campaign_id && q.body.expectedLead){
         const campaign=one("SELECT * FROM campaigns WHERE id=? AND deleted_at IS NULL AND status='Running'",s.campaign_id)
         if(!campaign) throw new AppError(409,'stopped','This campaign was stopped. Choose another one.')
@@ -198,7 +229,8 @@ export function salesRoutes(route: Route) {
       if (s.state !== 'dialing' || !call || call.id !== q.body.callId || call.provider_id || call.connected_at || call.media_url || call.file_id)
         throw new AppError(409, 'state', 'Only an unplaced call can be canceled.')
       update('calls', call.id, { deleted_at: now() })
-      move(s, 'ready', { call_id: null })
+      if(s.test_number) load(a,s)
+      else move(s, 'ready', { call_id: null })
     }
     else if (x === 'connected') { if (s.state === 'dialing') { update('calls', s.call_id, { connected_at: now(), ...zoomId }); move(s, 'talking') } }
     else if (x === 'ended') { if (s.state === 'dialing' || s.state === 'talking') { const c = one('SELECT * FROM calls WHERE id=?', s.call_id); update('calls', s.call_id, { ended_at: now(), seconds: c.connected_at ? Math.round((Date.now() - Date.parse(c.connected_at)) / 1000) : 0, ...zoomId }); if (c.provider === 'zoom' && zoomReady()) lookSoon(); move(s, 'wrapping') } }
