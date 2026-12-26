@@ -8,7 +8,17 @@ When auto-dial is on, a result ends the call, logs it and starts the next lead a
 
 The extension runs only on the embedded Zoom Phone page directly inside Omira. It uses visible English controls and the outbound number. A missing control, different number or second line can prevent hang-up or tones. Use the three-dot menu to check the actual phone. A button click alone cannot release the next call. The app waits for Zoom's end event and the saved result.
 
-Zoom provides the audio. Where Zoom raises its desktop window at dial time, the extension can request focus back once for the original Chrome window. Windows may restrict this. The extension has no network requests or credential storage. Disable or remove it in Chrome and refresh Omira when idle to revert to the built-in Zoom controls.
+Zoom provides the audio. Only the separate Windows helper (1.2.1) attempts to return focus at launch. Windows may refuse or select another window. The extension (1.0.2) never requests focus. Older versions fall back to the embedded panel. If a keypad digit fails, check what reached the recipient before resetting. An already sent prefix cannot be recalled. The extension has no network requests or credential storage. Disable or remove it in Chrome and refresh Omira when idle to revert to the built-in Zoom controls.
+
+## Recovering a missing end
+
+Check the actual line in the embedded phone. If its status is unclear, check Zoom Workplace. A timeout never confirms a hang-up. Use **Already ended in Zoom?** only when you have verified the line ended. This pauses auto-dial and preserves the call for a result. A later matching Zoom end can correct timing. Use Resume deliberately. Check other connected lines individually.
+
+Canceling after dispatch keeps the attempt. After verifying idle you can dial other numbers. The same number stays blocked until a matching end is recorded. If Zoom never received the attempt, an administrator must reconcile its history before retrying. Ambiguous recording matches remain at Zoom for review and retry. Do not resolve by guessing the closest time.
+
+## Pending live verification
+
+Use only the authorized test destination in the isolated owner test, with no lead queue. Compare the dialed and reported numbers for both dialers, including country prefix, separators and extensions. Stop on a mismatch and verify the Zoom call ID against recording metadata before relying on automatic filing.
 
 ## Automated checks
 

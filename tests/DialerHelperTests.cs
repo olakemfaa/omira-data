@@ -46,6 +46,12 @@ class DialerHelperTests {
         var refused=new Launch();
         Zoom(refused,1);
         Expect(Zoom(refused,45) && !Focus.Confirmed(false,false,false) && !Zoom(refused,100),"Windows denied focus");
+        Expect(Focus.MinimizeMode(true,true,false,false,true)==7,"direct focus");
+        Expect(Focus.MinimizeMode(false,false,true,true,true)==6,"denied, Omira next");
+        Expect(Focus.MinimizeMode(false,false,true,false,true)==0,"denied, different window next");
+        Expect(Focus.MinimizeMode(false,false,false,true,true)==0,"user switched");
+        Expect(Focus.MinimizeMode(false,false,true,true,false)==0,"gesture or signal ended");
+        Expect(Focus.MinimizeMode(true,false,true,true,true)==0,"pending focus");
         Console.WriteLine(page+" launch policy passed");
     }
     static void Main() {

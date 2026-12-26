@@ -89,17 +89,20 @@ try {
   await page.locator('#zoom-embeddable-phone-iframe').waitFor({state:'visible'})
   await page.getByRole('button',{name:'Minimize Zoom Phone'}).click()
   await page.locator('.dock-pill').waitFor({state:'visible'})
+  let dialFormat='',eventFormat=''
   const dialed=async(n:number)=>{
     await frame.waitForFunction(n=>(window as any).logs.filter((x:any)=>x.type==='zp-make-call').length===n,n,{polling:80,timeout:12000}).catch(async e=>{console.log(errors, (await page.locator("body").innerText()).slice(-600),await frame.evaluate(()=>(window as any).logs));throw e})
     const cmd=await frame.evaluate(()=> (window as any).logs.filter((x:any)=>x.type==='zp-make-call').at(-1))
     assert.equal(cmd.data.autoDial,true)
+    dialFormat=cmd.data.number
     return cmd.data.number.replace(/^\+?1(?=\d{10}$)/,'')
   }
   const event=(kind:string,id:string,number:string,direction='outbound')=>frame.evaluate(m=>parent.postMessage(m,'*'),{
-    type:'zp-call-'+kind+'-event',data:{callId:id,direction,callee:{phoneNumber:'+1'+number},result:kind==='ended'?(['auto2','auto4','own-missed'].includes(id)?'missed':'ended'):undefined}
+    type:'zp-call-'+kind+'-event',data:{callId:id,direction,callee:{phoneNumber:(eventFormat='+1'+number)},result:kind==='ended'?(['auto2','auto4','own-missed'].includes(id)?'missed':'ended'):undefined}
   })
   const until=async(fn:()=>boolean)=>{
     for(let i=0;i<120;i++){if(fn()) return; await page.waitForTimeout(40)}
+    console.error({dialFormat,eventFormat,lines:await page.locator('.zoom-box .zoom-end-hint').allTextContents()})
     throw Error('Timeout '+fn.toString()+' '+(await page.locator('body').innerText()).slice(-550))
   }
   await page.getByRole('textbox',{name:'Phone number'}).fill('(201) 555-0112')
@@ -278,8 +281,15 @@ try {
     await page.locator('.manual-dial button[type="submit"]').click()
     await panel.getByText(/Dialing paused/).waitFor()
     assert.equal(await dials(),1)
+    await btn('I confirmed the phone is idle').click()
+    await panel.waitFor({state:'hidden'})
+    await page.locator('.manual-dial button[type="submit"]').click()
+    await page.getByText(/unresolved Zoom attempt/).first().waitFor()
+    assert.equal(await dials(),1)
     await event('ringing','cancelled',firstNumber)
+    await event('connected','cancelled',firstNumber)
     await event('ended','cancelled',firstNumber)
+    await until(()=>!!one("SELECT id FROM calls WHERE provider_id='cancelled' AND ended_at IS NOT NULL"))
     await page.locator('.zoom-box[aria-hidden=true]').waitFor({state:'attached'})
     await page.locator('.manual-dial button[type="submit"]').click()
     await dialed(2)
@@ -293,11 +303,11 @@ try {
     await page.locator('.manual-dial button[type="submit"]').click()
     await panel.getByText(/Dialing paused/).waitFor()
     assert.equal(await dials(),2)
-    assert.equal(count("SELECT COUNT(*) FROM calls WHERE provider_id='cancelled'"),0)
+    assert.equal(count("SELECT COUNT(*) FROM calls WHERE provider_id='cancelled' AND zoom_recovery='resolved' AND deleted_at IS NULL"),1)
     await event('ended','inbound-up',firstNumber,'inbound')
     await collapse()
     console.log('Manual cancel and redial, late events and inbound line still connected passed.')
-    for(const mode of ['failed','lost','refresh','ring-reload','hang-reload']){
+    for(const mode of ['missing','failed','lost','refresh','ring-reload','hang-reload']){
       await repeatManual()
       await event('ringing',mode,firstNumber)
       if(mode==='ring-reload') await reloadPanel()
@@ -305,8 +315,23 @@ try {
       await until(()=>!!one('SELECT id FROM calls WHERE provider_id=?',mode))
       const id=one('SELECT id FROM calls WHERE provider_id=?',mode).id
       const path='/api/call/'+id+'/ended'
-      const attempts=['failed','lost'].includes(mode)?await failOnce(path,mode==='lost'):null
-      if(mode==='refresh') {
+      const attempts=['failed','lost','missing'].includes(mode)?await failOnce(path,mode==='lost'):null
+      if(mode==='missing') {
+        await reloadPanel()
+        await event('connected','lost-secondary',firstNumber,'inbound')
+        await btn('End call & keypad').first().click()
+        await btn('I checked this other line ended').click()
+        assert.equal(one('SELECT ended_at FROM calls WHERE id=?',id).ended_at,null)
+        await panel.locator('summary').click()
+        await btn('I checked Zoom, this line ended').click()
+        await collapse()
+        await btn('Retry saving call end').click()
+        await until(()=>one('SELECT end_source FROM calls WHERE id=?',id).end_source==='person')
+        await event('connected',mode,firstNumber)
+        await until(()=>one('SELECT zoom_recovery FROM calls WHERE id=?',id).zoom_recovery==='recheck')
+        await event('ended',mode,firstNumber)
+        await until(()=>one('SELECT end_source FROM calls WHERE id=?',id).end_source==='zoom')
+      } else if(mode==='refresh') {
         frame=await open('/sales/manual')
         await page.locator('.dock-pill.live').click()
         await btn('I confirmed the call ended').click()
@@ -347,8 +372,11 @@ try {
   const sheet = uuid(), campaignId = uuid()
   insert('sheets', { id: sheet, name: 'Test list' })
   insert('campaigns', { id: campaignId, name: 'Test campaign', sheet_id: sheet, status: 'Running' })
-  for (let i = 0; i < 20; i++) {
-    const number = '201555013' + i
+  const samples=Array.from({length:20},(_,i)=>'20155501'+(30+i))
+  assert.equal(new Set(samples).size,samples.length)
+  for(const number of samples) assert.match(number,/^\d{10}$/)
+  console.log('Validated 20 unique ten-digit sample numbers.')
+  for (const [i,number] of samples.entries()) {
     insert('leads', { id: uuid(), sheet_id: sheet, business_name: 'Sample lead ' + i, state: 'NJ', phone: number, phone_norm: number, stage: 'New', attempts: 0, row_no: i })
   }
   insert('dial_sessions', { id: uuid(), campaign_id: campaignId, user_id: owner, lead_id: lead, state: 'ready', started_at: now(), state_at: now() })
@@ -455,8 +483,14 @@ try {
     await btn('Call now').click()
     await panel.getByText(/Dialing paused/).waitFor()
     assert.equal(await dials(),1)
+    await btn('I confirmed the phone is idle').click()
+    await panel.waitFor({state:'hidden'})
+    await btn('Call now').click()
+    await page.getByText(/unresolved Zoom attempt/).first().waitFor()
+    assert.equal(await dials(),1)
     await event('ringing','stale',cancelled)
     await event('ended','stale',cancelled)
+    await until(()=>!!one("SELECT id FROM calls WHERE provider_id='stale' AND ended_at IS NOT NULL"))
     await page.locator('.zoom-box[aria-hidden=true]').waitFor({state:'attached'})
     await btn('Call now').click()
     assert.equal(await dialed(2),cancelled)
@@ -472,17 +506,29 @@ try {
     assert.equal(await dials(),2)
     await event('ended','incoming',firstNumber,'inbound')
     await collapse()
-    assert.equal(count("SELECT COUNT(*) FROM calls WHERE provider_id='stale'"),0)
+    assert.equal(count("SELECT COUNT(*) FROM calls WHERE provider_id='stale' AND zoom_recovery='resolved' AND deleted_at IS NULL"),1)
     console.log('Campaign cancellation, stale same-number events and second line held past our end passed.')
-    for(const mode of ['auto-failed','auto-lost','auto-refresh','auto-panel','auto-ring','auto-hang']) {
+    for(const mode of ['auto-missing','auto-failed','auto-lost','auto-refresh','auto-panel','auto-ring','auto-hang']) {
       const n=await startAuto()
       await event('ringing',mode,n)
       if(mode==='auto-ring') await reloadPanel()
       await event('connected',mode,n)
       await until(()=>current().state==='talking')
       if(mode==='auto-panel') await reloadPanel()
-      const attempts=mode==='auto-failed'||mode==='auto-lost'?await failOnce('/api/dialer/ended',mode==='auto-lost'):null
-      if(mode==='auto-refresh') {
+      const attempts=['auto-missing','auto-failed','auto-lost'].includes(mode)?await failOnce('/api/dialer/ended',mode!=='auto-failed'):null
+      if(mode==='auto-missing') {
+        await page.getByRole('button',{name:/^Voicemail/}).first().click()
+        await frame.waitForFunction(()=>(window as any).hangs===1)
+        await reloadPanel()
+        await btn('End call & keypad').first().click()
+        await panel.locator('summary').click()
+        await btn('I checked Zoom, this line ended').click()
+        await btn('Resume auto-dial').waitFor()
+        await until(()=>current().state==='wrapping')
+        assert.equal(one('SELECT end_source FROM calls WHERE provider_id=?',mode).end_source,'person')
+        assert.equal(one('SELECT outcome FROM calls WHERE provider_id=?',mode).outcome,null)
+        assert.equal(await dials(),0)
+      } else if(mode==='auto-refresh') {
         frame=await open('/sales/dialer')
         await btn('I confirmed the call ended').click()
       } else {
@@ -512,7 +558,25 @@ try {
       const record=one('SELECT ended_at,outcome FROM calls WHERE provider_id=?',mode)
       assert.equal(record.ended_at,stamp)
       assert.equal(record.outcome,'Voicemail')
-      assert.equal(await dials(),mode==='auto-refresh'||mode==='auto-panel'||mode==='auto-ring'||mode==='auto-hang'?0:1)
+      assert.equal(await dials(),mode==='auto-missing'||mode==='auto-refresh'||mode==='auto-panel'||mode==='auto-ring'||mode==='auto-hang'?0:1)
+      if(mode==='auto-missing') {
+        const next={...current()}
+        const unchanged=async()=>{
+          await btn('Resume auto-dial').waitFor()
+          assert.equal(current().lead_id,next.lead_id)
+          assert.equal(current().call_id,next.call_id)
+          assert.equal(current().state,'ready')
+          assert.equal(one('SELECT outcome FROM calls WHERE provider_id=?',mode).outcome,'Voicemail')
+          assert.equal(await dials(),0)
+        }
+        await event('connected',mode,n)
+        await until(()=>one('SELECT zoom_recovery FROM calls WHERE provider_id=?',mode).zoom_recovery==='recheck')
+        await unchanged()
+        await event('ended',mode,n)
+        await until(()=>one('SELECT end_source FROM calls WHERE provider_id=?',mode).end_source==='zoom')
+        await unchanged()
+        console.log('Late connected and ended replay left auto-dial paused, outcome and next lead unchanged.')
+      }
       console.log('Campaign recovery passed:',mode)
     }
     await context.request.patch(url+'/api/me',{headers:{'x-csrf':(await setup.json()).csrf},data:{prefs:{dialDelay:2}}})

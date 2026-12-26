@@ -1,3 +1,4 @@
+import { cancelAttempt, guardZoom, personEnd, zoomIdentity } from './zoom-recovery.ts'
 import { biz } from './senders.ts'
 import { atWork, callWork, occupied, reserved, duplicate, eligible, blocked, alsoOn, areaSql, known, marks, sheetsOf } from './call-work.ts'
 // Calling: the dialer, the wrap-up after every call, call records, reviews, and the appointment setting numbers.
@@ -70,7 +71,7 @@ function testTarget(s:any) {
 function checkTest(a:Actor,number:string) {
   if(a.role!=='owner' || phoneFor(a).provider!=='zoom') throw denied()
   if(one('SELECT 1 FROM leads WHERE phone_norm=? AND do_not_call=1', phoneNorm(number))) throw new AppError(409,'dnc','This number is on the do-not-call list.')
-  if(one("SELECT 1 FROM calls WHERE user_id=? AND direction='Outbound' AND ended_at IS NULL AND deleted_at IS NULL AND confirmed_at IS NULL AND started_at>?", a.userId,new Date(Date.now()-3*36e5).toISOString())) throw new AppError(409,'busy','Finish the current call first.')
+  if(one("SELECT 1 FROM calls WHERE user_id=? AND direction='Outbound' AND ended_at IS NULL AND deleted_at IS NULL AND confirmed_at IS NULL AND zoom_recovery IS NULL AND (provider='zoom' OR started_at>?)", a.userId,new Date(Date.now()-3*36e5).toISOString())) throw new AppError(409,'busy','Finish the current call first.')
 }
 function view(a: Actor) {
   const s = session(a); if (!s) return { session: null }; const c = s.campaign_id ? one('SELECT * FROM campaigns WHERE id=?', s.campaign_id) : null, l = s.lead_id ? one('SELECT * FROM leads WHERE id=?', s.lead_id) : null, call = s.call_id ? one('SELECT * FROM calls WHERE id=?', s.call_id) : null, n = numbers(period('today'), a.userId)
@@ -86,10 +87,12 @@ const Wrap = z.object({ outcome: z.enum(OUTCOMES), notes: z.string().max(20_000)
 export function finishCall(a: Actor, callId: string, b: z.infer<typeof Wrap>) {
   return tx(() => {
     const c = one('SELECT * FROM calls WHERE id=? AND deleted_at IS NULL', callId); if (!c) throw notFound('That call'); if (!own(a, c)) need(a, 'calls', 3); const first = !c.confirmed_at, l = c.lead_id ? one('SELECT * FROM leads WHERE id=?', c.lead_id) : null, t = now(), talked = TALKED(b.outcome), who = c.user_id ?? a.userId
+    if (c.provider==='zoom' && !c.ended_at && c.zoom_recovery)
+      throw new AppError(409,'line','Verify the unresolved phone line before filing a result.')
     if (b.outcome === 'Meeting booked' && !b.meeting?.starts_at && !one('SELECT 1 x FROM meetings WHERE id=?', c.meeting_id ?? '-')) throw new AppError(422, 'meeting', 'Choose the date and time of the meeting.'); const promise = first ? null : one("SELECT id FROM followups WHERE call_id=? AND status='Open' AND deleted_at IS NULL", c.id); if (b.outcome === 'Callback requested' && !b.callbackAt && !promise && (first || c.outcome !== b.outcome)) throw new AppError(422, 'callback', 'Choose when to call back.')
     const email = (b.email ?? '').trim().toLowerCase(); if (email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) throw new AppError(422, 'email', 'That email address is not complete.'); const dm = (b.dmName ?? '').trim()
     let dur = b.seconds ?? c.seconds; const sec = dur ?? (c.connected_at && c.ended_at ? Math.round((Date.parse(c.ended_at) - Date.parse(c.connected_at)) / 1000) : null)
-    const set: any = { outcome: b.outcome, notes: b.notes ?? c.notes, seconds: sec, human: talked, dm_reached: b.dmReached ?? ['Meeting booked', 'Interested'].includes(b.outcome), dm_name_got: !!dm && dm !== (l?.dm_name ?? ''), email_got: (!!email && email !== (l?.email ?? '')) || (b.outcome === 'Email requested' && !!(email || l?.email)), ended_at: c.ended_at ?? t, updated_at: t }
+    const set: any = { outcome: b.outcome, notes: b.notes ?? c.notes, seconds: c.end_source==='person' ? null : sec, human: talked, dm_reached: b.dmReached ?? ['Meeting booked', 'Interested'].includes(b.outcome), dm_name_got: !!dm && dm !== (l?.dm_name ?? ''), email_got: (!!email && email !== (l?.email ?? '')) || (b.outcome === 'Email requested' && !!(email || l?.email)), ended_at: c.ended_at ?? t, updated_at: t }
     // Deliverables: what the setter got on the call. Ticked by hand at the end of the call; worked out from what was typed when the form had no ticks (the AI, older screens).
     if (b.outcome === 'Callback requested' && b.got && !b.got.includes('callback')) b.got = [...b.got, 'callback']; if (b.got?.includes('callback') && !b.callbackAt && b.outcome !== 'Callback requested' && first) throw new AppError(422, 'callback', 'Choose when to call back, so the callback is not forgotten.')
     const got = b.got ?? DELIVERABLES.filter((k) => (k === 'booking' ? b.outcome === 'Meeting booked' : k === 'callback' ? b.outcome === 'Callback requested' : k === 'dm_name' ? set.dm_name_got : set.email_got)); set.deliverables = JSON.stringify(got); set.got_booking = b.outcome === 'Meeting booked' ? 1 : 0; set.got_callback = got.includes('callback') || b.outcome === 'Callback requested' ? 1 : 0; if (b.got) { set.dm_name_got = b.got.includes('dm_name'); set.email_got = b.got.includes('email') }
@@ -141,7 +144,9 @@ function unbook(a: Actor, c: any, l: any, set: any, to: string) {
   if (d && keen) { update('deals', d.id, { stage: 'Interested', probability: 20, updated_at: t }); keepHistory(a, 'deals', d.id, 'changed', { stage: [d.stage, 'Interested'] }) } else if (d) { update('deals', d.id, { deleted_at: t, updated_at: t }); keepHistory(a, 'deals', d.id, 'deleted', {}) }
   if (l.stage === 'Meeting booked') { l.stage = before.some((x) => x.outcome === 'Interested') ? 'Interested' : before.some((x) => x.dm_reached) ? 'Decision maker reached' : 'Contacted'; update('leads', l.id, { stage: l.stage, updated_at: t }); keepHistory(a, 'leads', l.id, 'changed', { stage: ['Meeting booked', l.stage] }) }
 }
-export function newCall(o: any) { const t = now(), id = uuid(), l = o.lead_id ? one('SELECT business_name, phone FROM leads WHERE id=?', o.lead_id) : null; insert('calls', { id, title: l?.business_name ?? o.title ?? o.number ?? 'Call', started_at: t, created_at: t, updated_at: t, provider: 'manual', direction: 'Outbound', number: l?.phone, ...o }); return one('SELECT * FROM calls WHERE id=?', id) }
+export function newCall(o: any) { const t = now(), id = uuid(), l = o.lead_id ? one('SELECT business_name, phone FROM leads WHERE id=?', o.lead_id) : null
+  if (o.provider==='zoom' && !o.provider_id && o.user_id && !o.started_at) guardZoom(o.user_id,o.number ?? l?.phone)
+  insert('calls', { id, title: l?.business_name ?? o.title ?? o.number ?? 'Call', started_at: t, created_at: t, updated_at: t, provider: 'manual', direction: 'Outbound', number: l?.phone, ...o }); return one('SELECT * FROM calls WHERE id=?', id) }
 
 // ---------- the numbers ----------
 const KEYS = ['dials', 'spoken', 'dms', 'dm_names', 'emails', 'callbacks', 'bookings', 'talk'] as const
@@ -188,7 +193,7 @@ export function salesRoutes(route: Route) {
     return full(a)
   })
   route('POST', '/api/dialer/start', { needs: ['dialer', 3], about: 'Started calling', body: z.object({ campaignId: z.string() }) }, (a, q) => { onTheClock(a); const c = one("SELECT * FROM campaigns WHERE id=? AND deleted_at IS NULL", q.body.campaignId); if (!c) throw notFound('That campaign'); const who = json<string[]>(c.setters, []); if (who.length && !who.includes(a.userId) && level(a, 'campaigns') < 3) throw denied('This campaign is for other callers.'); const old = session(a); if (old?.state === 'wrapping' || old?.state === 'dialing' || old?.state === 'talking') throw new AppError(409, 'busy', 'Finish the call you are on first.'); if (old) update('dial_sessions', old.id, { ended_at: now() }); insert('dial_sessions', { id: uuid(), user_id: a.userId, campaign_id: c.id, started_at: now(), state: 'ready', state_at: now() }); load(a, session(a)); q.note({ target: c.name }); return full(a) })
-  route('POST', '/api/dialer/:action', { needs: ['dialer', 3], kind: 'sales', body: z.object({ expectedLead:z.string().optional(),expectedAt:z.string().optional(), rcClient: z.string().max(200).optional(), callId: z.string().optional(), wrap: Wrap.optional(), reason: z.string().max(200).optional(), providerId: z.string().max(200).optional() }) }, (a, q) => {
+  route('POST', '/api/dialer/:action', { needs: ['dialer', 3], kind: 'sales', body: z.object({ person:z.boolean().optional(), unsent:z.boolean().optional(), expectedLead:z.string().optional(),expectedAt:z.string().optional(), rcClient: z.string().max(200).optional(), callId: z.string().optional(), wrap: Wrap.optional(), reason: z.string().max(200).optional(), providerId: z.string().max(200).optional() }) }, (a, q) => {
     const s = session(a), x = q.params.action!; if (!s) throw new AppError(409, 'no_session', 'Choose a campaign to start calling.'); const busy = ['dialing', 'talking', 'wrapping'].includes(s.state)
     if (x === 'dial' || x === 'next') onTheClock(a)
     if (q.body.callId && q.body.callId !== s.call_id && ['connected', 'ended', 'missed'].includes(x)) return full(a)
@@ -198,16 +203,13 @@ export function salesRoutes(route: Route) {
       if(x==='wrap') q.body.wrap = {outcome:'Other',notes:'Zoom Phone test',mail:false}
       if(x==='later') throw new AppError(409,'state','Finish this test before continuing.')
     }
-    const current = s.call_id && one('SELECT provider,provider_id FROM calls WHERE id=?',s.call_id)
-    if (q.body.providerId && current?.provider_id && current.provider_id !== q.body.providerId) return full(a)
-    const zoomId = q.body.providerId && current?.provider !== 'ringcentral' &&
-      !one('SELECT id FROM calls WHERE provider_id=? AND id<>?',q.body.providerId,s.call_id)
-      ? { provider_id: q.body.providerId, provider: 'zoom' } : {}
+    const current = s.call_id && one('SELECT * FROM calls WHERE id=?',s.call_id)
+    const zoomId=zoomIdentity(current,q.body.providerId)
     if (x === 'dial') {
       if((q.body.expectedLead && q.body.expectedLead!==(s.test_number?s.id:s.lead_id)) || (q.body.expectedAt && q.body.expectedAt!==s.state_at))
         throw new AppError(409,'stale','The queue changed. Check the current lead before continuing.')
       if (one(`SELECT 1 FROM calls WHERE user_id=? AND deleted_at IS NULL AND confirmed_at IS NULL AND ended_at IS NULL
-        AND direction='Outbound' AND provider<>'upload' AND session_id IS NULL AND started_at>? LIMIT 1`,
+        AND direction='Outbound' AND provider<>'upload' AND zoom_recovery IS NULL AND session_id IS NULL AND (provider='zoom' OR started_at>?) LIMIT 1`,
         a.userId, new Date(Date.now() - 3 * 36e5).toISOString())) throw new AppError(409, 'busy', 'Finish the call in the phone dock first.')
       if (s.test_number) {
         if(s.state!=='ready' || s.call_id || q.body.expectedLead!==s.id) throw new AppError(409,'state','Check the current test before dialing.')
@@ -228,12 +230,13 @@ export function salesRoutes(route: Route) {
       const call = one("SELECT * FROM calls WHERE id=? AND user_id=? AND provider IN ('ringcentral','zoom')", s.call_id, a.userId)
       if (s.state !== 'dialing' || !call || call.id !== q.body.callId || call.provider_id || call.connected_at || call.media_url || call.file_id)
         throw new AppError(409, 'state', 'Only an unplaced call can be canceled.')
-      update('calls', call.id, { deleted_at: now() })
+      cancelAttempt(call,q.body.unsent)
       if(s.test_number) load(a,s)
       else move(s, 'ready', { call_id: null })
     }
     else if (x === 'connected') { if (s.state === 'dialing') { update('calls', s.call_id, { connected_at: now(), ...zoomId }); move(s, 'talking') } }
-    else if (x === 'ended') { if (s.state === 'dialing' || s.state === 'talking') { const c = one('SELECT * FROM calls WHERE id=?', s.call_id); update('calls', s.call_id, { ended_at: now(), seconds: c.connected_at ? Math.round((Date.now() - Date.parse(c.connected_at)) / 1000) : 0, ...zoomId }); if (c.provider === 'zoom' && zoomReady()) lookSoon(); move(s, 'wrapping') } }
+    else if (x === 'ended') { if (s.state === 'dialing' || s.state === 'talking') { const c = one('SELECT * FROM calls WHERE id=?', s.call_id); if (q.body.person) update('calls',c.id,{...zoomId,...personEnd(c)})
+      else if (!c.ended_at) update('calls', s.call_id, { ended_at: now(), seconds: c.connected_at ? Math.round((Date.now() - Date.parse(c.connected_at)) / 1000) : 0, ...zoomId }); if (c.provider === 'zoom' && zoomReady()) lookSoon(); move(s, 'wrapping') } }
     else if (x === 'missed') { if (s.state === 'dialing' || s.state === 'talking') { update('calls', s.call_id, { ended_at: now(), seconds: 0, connected_at: null, ...zoomId }); const c = finishCall(a, s.call_id, { outcome: 'No answer' }); update('calls', c.id, { ai_note: 'Filed on its own. Nobody answered' }); q.note({ action: 'Finished a call: No answer', target: c.title, link: `/sales/calls/${c.id}` }); load(a, s) } }
     else if (x === 'later') { if (s.state !== 'wrapping' || !s.call_id) throw new AppError(409, 'state', 'End the call first.'); const ph = phoneFor(a); if (!ph.ai) throw new AppError(409, 'recording', ph.records ? 'The AI cannot read calls right now. Choose the result yourself.' : 'The AI needs a recording for this. Choose the result or connect the recording service.'); update('calls', s.call_id, { ai_note: 'Waiting for the recording' }); if (s.lead_id) { run('UPDATE leads SET next_call_at=? WHERE id=?', new Date(Date.now() + 864e5).toISOString(), s.lead_id); run("UPDATE followups SET due_at=?, updated_at=? WHERE lead_id=? AND status='Open' AND deleted_at IS NULL AND due_at<=?", new Date(Date.now() + 2 * 36e5).toISOString(), now(), s.lead_id, new Date(Date.now() + 2 * 36e5).toISOString()); syncNext(s.lead_id); run('DELETE FROM lead_leases WHERE lead_id=?', s.lead_id) } load(a, s) }
     else if (x === 'wrap') { if (!s.call_id || (q.body.callId && q.body.callId !== s.call_id)) { const done = q.body.callId && one('SELECT confirmed_at FROM calls WHERE id=? AND user_id=?', q.body.callId, a.userId); if (done?.confirmed_at) return full(a); throw new AppError(409, 'state', 'There is no call to finish.') } if (!q.body.wrap) throw new AppError(422, 'result', 'Choose what happened on the call.'); if (s.state !== 'wrapping') {

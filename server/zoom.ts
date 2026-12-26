@@ -1,10 +1,11 @@
 // Zoom. Calls and meetings arrive by themselves: Zoom tells us when one ends, and a check every 15 minutes picks up anything missed.
+import { conflict, providerEnd } from './zoom-recovery.ts'
 import { createHmac } from 'node:crypto'
 import { workspace } from './workspace-db.ts'
 import { callProfile } from './workspace-calls.ts'
 import { z } from 'zod'
 import { AppError, config, log, same, seal, unseal } from './config.ts'
-import { insert, json, now, one, run, saveSetting, setting, update } from './db.ts'
+import { all, insert, json, now, one, run, saveSetting, setting, update } from './db.ts'
 import { asActor, sha } from './auth.ts'
 import { phoneNorm, save } from './crud.ts'
 import { byKey } from '../shared/schema.ts'
@@ -26,9 +27,27 @@ async function download(url: string, tok?: string): Promise<Buffer> { const u = 
 const person = (email?: string, zoomId?: string) => (email ? one('SELECT id FROM users WHERE LOWER(zoom_email)=LOWER(?) OR LOWER(email)=LOWER(?)', email, email)?.id : null) ?? (zoomId ? one('SELECT id FROM users WHERE zoom_email=?', zoomId)?.id : null) ?? null
 /** Finds the call this belongs to, or makes one. The same Zoom call never makes two records. */
 export function callFor(o: { callId: string; from?: string; to?: string; direction?: string; seconds?: number; at?: string; email?: string; zoomId?: string; provider?: string; uid?: string | null }) {
-  const have = one('SELECT * FROM calls WHERE provider_id=?', o.callId); if (have) return have; const out = !/^in/i.test(o.direction ?? 'outbound'), theirs = phoneNorm(out ? o.to : o.from), uid = o.uid !== undefined ? o.uid : person(o.email, o.zoomId), at = o.at ?? now(), via = o.provider ?? 'zoom'
-  // A call dialed inside the app a moment ago is the same call.
-  const near = out && theirs ? one("SELECT c.* FROM calls c LEFT JOIN leads l ON l.id=c.lead_id WHERE c.provider_id IS NULL AND c.deleted_at IS NULL AND c.provider IN ('manual',?) AND c.direction='Outbound' AND (? IS NULL OR c.user_id=? OR c.user_id IS NULL) AND COALESCE(l.phone_norm, REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(c.number,'(',''),')',''),'-',''),' ',''),'+',''))=? AND ABS(JULIANDAY(c.started_at)-JULIANDAY(?))*1440<10 ORDER BY ABS(JULIANDAY(c.started_at)-JULIANDAY(?)) LIMIT 1", via, uid, uid, theirs, at, at) : null; if (near) { update('calls', near.id, { provider_id: o.callId, provider: via, ...(uid && !near.user_id ? { user_id: uid } : {}), ...(o.seconds ? { seconds: o.seconds } : {}) }); return one('SELECT * FROM calls WHERE id=?', near.id) }
+  const have = one('SELECT * FROM calls WHERE provider_id=?', o.callId); const out = !/^in/i.test(o.direction ?? 'outbound'), theirs = phoneNorm(out ? o.to : o.from), uid = o.uid !== undefined ? o.uid : person(o.email, o.zoomId), at = o.at ?? now(), via = o.provider ?? 'zoom'
+  if (have) {
+    if (via==='zoom' && (have.provider==='ringcentral' || (uid && have.user_id && uid!==have.user_id) ||
+        (theirs && have.number && phoneNorm(have.number)!==theirs))) conflict('provider metadata mismatch')
+    return have
+  }
+  // Compare the dialed number, even if somebody has since edited the lead.
+  // An unresolved cancellation is a candidate regardless of delivery delay.
+  const matches = out && theirs ? all(`SELECT c.*, l.phone AS lead_phone FROM calls c LEFT JOIN leads l ON l.id=c.lead_id
+    WHERE c.provider_id IS NULL AND c.deleted_at IS NULL AND c.provider IN ('manual',?)
+      AND c.direction='Outbound' AND (? IS NULL OR c.user_id=? OR c.user_id IS NULL)
+      AND (ABS(JULIANDAY(c.started_at)-JULIANDAY(?))*1440<10 OR c.zoom_recovery IS NOT NULL OR c.end_source='person')
+    ORDER BY ABS(JULIANDAY(c.started_at)-JULIANDAY(?))`,via,uid,uid,at,at)
+    .filter(c=>phoneNorm(c.number || c.lead_phone)===theirs) : []
+  if (via==='zoom' && matches.length>1) conflict('multiple possible calls for recording or webhook')
+  const near=matches[0]
+  if (near) {
+    update('calls',near.id,{provider_id:o.callId,provider:via,...(uid && !near.user_id ? {user_id:uid} : {}),
+      ...(o.seconds && near.end_source!=='person' ? {seconds:o.seconds} : {})})
+    return one('SELECT * FROM calls WHERE id=?',near.id)
+  }
   const lead = theirs ? one('SELECT id, business_name, phone, owner_id FROM leads WHERE phone_norm=? AND deleted_at IS NULL ORDER BY last_called_at DESC LIMIT 1', theirs) : null; return newCall({ lead_id: lead?.id ?? null, title: lead?.business_name ?? (out ? o.to : o.from) ?? 'Phone call', number: lead?.phone ?? (out ? o.to : o.from), user_id: uid, direction: out ? 'Outbound' : 'Inbound', started_at: new Date(at).toISOString(), ...(via === 'ringcentral' ? { ended_at: new Date(Date.parse(at) + (o.seconds ?? 0) * 1000).toISOString() } : {}), seconds: o.seconds ?? null, provider: via, provider_id: o.callId })
 }
 const num = (v: any) => String(v?.phone_number ?? v?.number ?? v ?? '')
@@ -37,10 +56,7 @@ async function phoneRecording(r: any, tok?: string) {
   return workspace.run(profile,()=>savePhoneRecording(r,tok))
 }
 function markEnded(c:any, seconds?:number, end?:string) {
-  if(c.ended_at || c.deleted_at) return
-  const duration = Math.max(0, Number(seconds ?? c.seconds) || 0)
-  const ended = (end && Date.parse(end)) || Date.parse(c.started_at) + duration * 1000
-  update('calls',c.id,{ended_at:new Date(ended).toISOString(), seconds:duration})
+  providerEnd(c,seconds,end)
 }
 async function savePhoneRecording(r: any, tok?: string) {
   const callId = r.call_id ?? r.call_log_id ?? r.id
@@ -75,7 +91,7 @@ handle('zoom', async (j) => {
   const e = one('SELECT * FROM zoom_events WHERE key=?', j.ref); if (!e) return; const b = json<any>(e.body, {}), o = b.payload?.object ?? {}, tok = b.download_token
   if (/^phone\.recording_completed/.test(e.event)) for (const r of o.recordings ?? [o]) await phoneRecording(r, tok)
   else if (/^phone\.recording_transcript_completed/.test(e.event)) { for (const r of o.recordings ?? [o]) { const c = one('SELECT * FROM calls WHERE provider_id=?', String(r.call_id)); void c } }
-  else if (/^phone\.(caller|callee)_ended/.test(e.event)) { workspace.run(callProfile(String(o.call_id),e.event.includes('caller') ? num(o.callee) : undefined, o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, person(undefined,o.caller?.user_id)),()=>{ const c = callFor({ callId: String(o.call_id), from: num(o.caller), to: num(o.callee), direction: e.event.includes('caller') ? 'outbound' : 'inbound', at: o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, seconds: o.answer_start_time && o.call_end_time ? Math.round((Date.parse(o.call_end_time) - Date.parse(o.answer_start_time)) / 1000) : 0, zoomId: (e.event.includes('caller') ? o.caller : o.callee)?.user_id }); markEnded(c,c.seconds,o.call_end_time); if (e.event.includes('caller') && !o.answer_start_time) nobodyAnswered(c) }) }
+  else if (/^phone\.(caller|callee)_ended/.test(e.event)) { workspace.run(callProfile(String(o.call_id),e.event.includes('caller') ? num(o.callee) : undefined, o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, person(undefined,o.caller?.user_id)),()=>{ const c = callFor({ callId: String(o.call_id), from: num(o.caller), to: num(o.callee), direction: e.event.includes('caller') ? 'outbound' : 'inbound', at: o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, seconds: o.answer_start_time && o.call_end_time ? Math.round((Date.parse(o.call_end_time) - Date.parse(o.answer_start_time)) / 1000) : 0, zoomId: (e.event.includes('caller') ? o.caller : o.callee)?.user_id }); markEnded(c,o.answer_start_time && o.call_end_time ? Math.max(0,Math.round((Date.parse(o.call_end_time)-Date.parse(o.answer_start_time))/1000)) : 0,o.call_end_time); if (e.event.includes('caller') && !o.answer_start_time) nobodyAnswered(c) }) }
   else if (/^recording\.(completed|transcript_completed)/.test(e.event)) await meeting(o, tok)
   run("UPDATE zoom_events SET state='done' WHERE key=?", j.ref)
 }, (j, m) => { run("UPDATE zoom_events SET state='failed', note=? WHERE key=?", m, j.ref) })

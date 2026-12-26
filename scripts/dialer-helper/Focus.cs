@@ -60,10 +60,31 @@ namespace Omira {
         internal static bool Visible(IntPtr handle) {
             return IsWindowVisible(handle) && IsWindowEnabled(handle) && !IsIconic(handle);
         }
+        // SW_MINIMIZE asks Windows to activate the next window. Only permit
+        // this fallback when that window is the verified dialer itself.
+        internal static int MinimizeMode(bool accepted, bool dialerFront, bool zoomFront, bool next, bool valid) {
+            if (!valid) return 0;
+            if (accepted && dialerFront) return 7;
+            return !accepted && zoomFront && next ? 6 : 0;
+        }
+        static bool NextIsDialer(IntPtr zoom, IntPtr browser) {
+            var window = zoom;
+            for (int i=0; i<64; i++) {
+                window = GetWindow(window,2); // GW_HWNDNEXT
+                if (window == IntPtr.Zero) break;
+                if (IsWindowVisible(window) && !IsIconic(window)) return window == browser;
+            }
+            return false;
+        }
         internal static bool ReturnToDialer(IntPtr browser, IntPtr zoom, Func<bool> authorized) {
             if (!Visible(browser) || GetForegroundWindow() != zoom || !authorized()) return false;
-            if (!SetForegroundWindow(browser) || GetForegroundWindow() != browser || !authorized()) return false;
-            return ShowWindowAsync(zoom, 7); // SW_SHOWMINNOACTIVE
+            bool accepted = SetForegroundWindow(browser);
+            bool next = !accepted && NextIsDialer(zoom,browser);
+            if (!Visible(browser) || !authorized()) return false;
+            var front = GetForegroundWindow();
+            int mode = MinimizeMode(accepted,front==browser,front==zoom,next,true);
+            if (mode==0 || (mode==6 && !NextIsDialer(zoom,browser))) return false;
+            return authorized() && GetForegroundWindow()==front && ShowWindowAsync(zoom,mode);
         }
         internal static bool Confirmed(bool requested, bool minimized, bool inFront) {
             return requested && minimized && inFront;

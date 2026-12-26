@@ -1,5 +1,6 @@
 // Calling from anywhere in the app: the Call button on data sheets, leads and records. Each call belongs to whoever is signed in,
 // and stays on their list until it has a result. Nobody answering is filed at once. The AI files the rest from the recording.
+import { cancelAttempt, evidence, personEnd, recoveries, zoomIdentity } from './zoom-recovery.ts'
 import { z } from 'zod'
 import { AppError, log, notFound } from './config.ts'
 import { all, count, now, one, run, update } from './db.ts'
@@ -23,9 +24,9 @@ export const noResult = () => count("SELECT COUNT(*) n FROM calls WHERE deleted_
 /** Once each morning, to the people who lead the callers. */
 export function resultNews() { if (DateTime.now().setZone('America/New_York').hour !== 9) return; const n = noResult(); if (n) notify(peopleWith('calls', 3), { title: `${n} ${n === 1 ? 'call has' : 'calls have'} no result`, body: 'Whoever made the call can choose the result, or you can. Until then it is missing from the numbers.', link: '/sales/calls?outcome=(none)', kind: 'sales', once: `noresult:${today()}` }) }
 function state(a: Actor) {
-  const since = new Date(Date.now() - KEPT).toISOString(), open = all("SELECT c.* FROM calls c WHERE c.user_id=? AND c.deleted_at IS NULL AND c.confirmed_at IS NULL AND c.started_at>? AND c.direction='Outbound' AND c.provider<>'upload' AND NOT EXISTS (SELECT 1 FROM dial_sessions s WHERE s.call_id=c.id AND s.ended_at IS NULL) ORDER BY c.started_at DESC LIMIT 30", a.userId, since), live = open.find((c) => !c.ended_at && Date.parse(c.started_at) > Date.now() - 3 * 36e5)
+  const since = new Date(Date.now() - KEPT).toISOString(), open = all("SELECT c.* FROM calls c WHERE c.user_id=? AND c.deleted_at IS NULL AND c.confirmed_at IS NULL AND (c.zoom_recovery IS NULL OR (c.zoom_recovery='resolved' AND (c.connected_at IS NOT NULL OR c.file_id IS NOT NULL))) AND (c.started_at>? OR (c.provider='zoom' AND c.ended_at IS NULL)) AND c.direction='Outbound' AND c.provider<>'upload' AND NOT EXISTS (SELECT 1 FROM dial_sessions s WHERE s.call_id=c.id AND s.ended_at IS NULL) ORDER BY c.ended_at IS NULL DESC, c.started_at DESC LIMIT 30", a.userId, since), live = open.find((c) => !c.ended_at && (c.provider==='zoom' || Date.parse(c.started_at) > Date.now() - 3 * 36e5))
   const phone = phoneFor(a)
-  return { ...phone, from: phone.provider === 'ringcentral' ? null : numberOf(a.userId), live: live ? brief(a, live) : null, waiting: open.filter((c) => c.id !== live?.id).map((c) => brief(a, c)), closers: all("SELECT id, name FROM users WHERE status='active' AND role IN ('owner','admin','sales_manager') ORDER BY name") }
+  return { ...phone, recovery:recoveries(a.userId), from: phone.provider === 'ringcentral' ? null : numberOf(a.userId), live: live ? brief(a, live) : null, waiting: open.filter((c) => c.id !== live?.id).map((c) => brief(a, c)), closers: all("SELECT id, name FROM users WHERE status='active' AND role IN ('owner','admin','sales_manager') ORDER BY name") }
 }
 export function callRoutes(route: Route) {
   const W = { needs: ['dialer', 3] as ['dialer', 3], kind: 'sales' as const }
@@ -49,14 +50,21 @@ export function callRoutes(route: Route) {
     const number = international ? dial : phoneNice(norm)
     const c = newCall({ ...dialProvider(a, b.rcClient), user_id: a.userId, lead_id: lead?.id ?? null, number, ...(lead ? {} : { title: b.title || number }) }); q.note({ action: 'Called a business', target: c.title, link: lead ? `/r/leads/${lead.id}` : undefined }); return { ...state(a), dial }
   })
-  route('POST', '/api/call/:id/:step', { ...W, body: z.object({ providerId: z.string().max(200).optional() }) }, (a, q) => {
-    const c = mine(a, q.params.id!), x = q.params.step!, id = c.provider !== 'ringcentral' && q.body.providerId && !one('SELECT 1 x FROM calls WHERE provider_id=? AND id<>?', q.body.providerId, c.id) ? { provider_id: q.body.providerId, provider: 'zoom' } : {}; if (c.confirmed_at || (q.body.providerId && c.provider_id && c.provider_id !== q.body.providerId)) return state(a)
+  route('POST', '/api/call/:id/:step', { ...W, body: z.object({ person:z.boolean().optional(), evidence:z.enum(['ringing','connected','ended','idle']).optional(), providerId: z.string().max(200).optional() }) }, (a, q) => {
+    const c = mine(a, q.params.id!), x = q.params.step!
+    if (x==='evidence' && q.body.evidence) {
+      evidence(c,q.body.evidence,q.body.providerId)
+      return state(a)
+    }
+    const id=zoomIdentity(c,q.body.providerId)
+    if (c.confirmed_at || c.ended_at || c.zoom_recovery) return state(a)
     if (x === 'connected') { if (!c.connected_at) update('calls', c.id, { connected_at: now(), ...id }) }
     else if (x === 'missed') { update('calls', c.id, { ended_at: now(), seconds: 0, connected_at: null, ...id }); finishCall(a, c.id, { outcome: 'No answer' }); update('calls', c.id, { ai_note: 'Filed on its own. Nobody answered' }) }
-    else if (x === 'ended') { const t = now(); if (!c.ended_at) update('calls', c.id, { ended_at: t, seconds: c.connected_at ? Math.max(1, Math.round((Date.parse(t) - Date.parse(c.connected_at)) / 1000)) : null, ...id }); if (c.provider !== 'ringcentral' && zoomReady()) lookSoon() }
-    else if (x === 'cancel') { if (!c.file_id && !c.media_url && !c.connected_at && !c.provider_id) update('calls', c.id, { deleted_at: now() }) } else throw notFound()
+    else if (x === 'ended') { const t = now(); if (q.body.person) update('calls',c.id,{...id,...personEnd(c)})
+      else if (!c.ended_at) update('calls', c.id, { ended_at: t, seconds: c.connected_at ? Math.max(1, Math.round((Date.parse(t) - Date.parse(c.connected_at)) / 1000)) : null, ...id }); if (c.provider !== 'ringcentral' && zoomReady()) lookSoon() }
+    else if (x === 'cancel') { if (!c.file_id && !c.media_url && !c.connected_at && !c.provider_id) cancelAttempt(c) } else throw notFound()
     return state(a)
   })
 }
 /** Zoom said this call ended without anybody picking up, so it needs no person. */
-export function nobodyAnswered(c: any) { try { const u = c.user_id ? one('SELECT * FROM users WHERE id=?', c.user_id) : null; if (!u || c.confirmed_at || c.connected_at || c.direction !== 'Outbound' || one('SELECT 1 x FROM dial_sessions WHERE call_id=? AND ended_at IS NULL', c.id)) return; finishCall(asActor(u), c.id, { outcome: 'No answer' }); run("UPDATE calls SET ai_note='Filed on its own. Nobody answered' WHERE id=?", c.id) } catch (e) { log('warn', 'call result', { error: String(e).slice(0, 200) }) } }
+export function nobodyAnswered(c: any) { try { const u = c.user_id ? one('SELECT * FROM users WHERE id=?', c.user_id) : null; if (!u || c.zoom_checked_at || c.zoom_recovery || c.confirmed_at || c.connected_at || c.direction !== 'Outbound' || one('SELECT 1 x FROM dial_sessions WHERE call_id=? AND ended_at IS NULL', c.id)) return; finishCall(asActor(u), c.id, { outcome: 'No answer' }); run("UPDATE calls SET ai_note='Filed on its own. Nobody answered' WHERE id=?", c.id) } catch (e) { log('warn', 'call result', { error: String(e).slice(0, 200) }) } }

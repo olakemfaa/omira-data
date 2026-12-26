@@ -1,3 +1,4 @@
+import { conflict } from './zoom-recovery.ts'
 import { all, one } from './db.ts'
 import { phoneNorm } from './crud.ts'
 
@@ -17,11 +18,12 @@ export function callProfile(key:string, phone?:string, at?:string, uid?:string|n
   const candidates = ['calls','icl_calls'].flatMap(table=>all(
     `SELECT c.started_at,c.number,l.phone_norm,c.user_id FROM main.${table} c
       LEFT JOIN main.leads l ON l.id=c.lead_id
-      WHERE c.started_at BETWEEN ? AND ? AND c.deleted_at IS NULL AND c.provider_id IS NULL
+      WHERE (c.started_at BETWEEN ? AND ? OR c.zoom_recovery IS NOT NULL OR c.end_source='person') AND c.deleted_at IS NULL AND c.provider_id IS NULL
       AND c.direction='Outbound' AND c.provider IN ('manual', ?) AND (? IS NULL OR c.user_id=? OR c.user_id IS NULL)`,
     new Date(instant-600000).toISOString(),new Date(instant+600000).toISOString(),key.startsWith('rc:')?'ringcentral':'zoom',uid??null,uid??null)
-    .filter(r=>(r.phone_norm||phoneNorm(r.number??''))===norm)
+    .filter(r=>(phoneNorm(r.number??'')||r.phone_norm)===norm)
     .map(r=>({icl:table==='icl_calls',delta:Math.abs(Date.parse(r.started_at)-instant)})))
+  if (!key.startsWith('rc:') && candidates.length>1) conflict('ambiguous Zoom event across possible calls')
   candidates.sort((a,b)=>a.delta-b.delta)
   return candidates[0]?.icl ? 'icl' : 'omira'
 }

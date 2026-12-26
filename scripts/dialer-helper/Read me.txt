@@ -1,4 +1,4 @@
-OMIRA DATA   /   Dialer Helper for Windows   /   1.2
+OMIRA DATA   /   Dialer Helper for Windows   /   1.2.1
 
 For each setter using Chrome or Edge on 64-bit Windows with .NET Framework 4.8
 1. Extract all files to a new folder. Run Install.cmd from that folder, as yourself.
@@ -13,7 +13,11 @@ For each setter using Chrome or Edge on 64-bit Windows with .NET Framework 4.8
    A brief flash or missed switch is possible. The helper never pins a window.
    To open Zoom deliberately, select it yourself. Pause the helper for troubleshooting.
 
-The helper checks window identity, time of last input, Omira's address and dial
+If Windows denies focus, the helper may minimize Zoom once when Omira is
+the next visible window. Windows decides which app comes forward. The
+sample check uses two windows in one process and cannot prove this behavior.
+
+The helper checks window identity, Omira's address and dial
 status. During launch it checks mouse buttons, Alt and Windows keys for a
 switch. It records no keys, phone numbers, audio or credentials. It
 has no network listener. It does not place calls, handle keypad tones or hang up.

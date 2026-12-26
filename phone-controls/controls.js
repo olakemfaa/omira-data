@@ -106,7 +106,7 @@
       channel?.close()
       const port = channel = event.ports[0]
       port.onmessage = e => receive(port, e.data)
-      port.postMessage({ ready: true })
+      port.postMessage({ ready: true, version: '1.0.2' })
     } else if (channel && event.data?.type === 'zp-make-call' && event.data.data?.autoDial === true) {
       const number = normalize(event.data.data.number)
       attempt = /^\d{7,15}$/.test(number) ? { number, seq: 0 } : null

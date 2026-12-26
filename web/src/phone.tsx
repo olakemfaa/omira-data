@@ -9,7 +9,7 @@ import { dialRingCentral, phoneError, readyClient, RingCentralWindow } from './r
 import { WrapUp } from './wrapup.tsx'
 
 import { ZoomControls } from './zoomcontrols.tsx'
-import { cancelZoom, checkZoomIdle, clearZoom, confirmZoomIdle, startZoom, useZoomLine, zoomLoaded, zoomMessage, zoomOrigin as ZOOM } from './zoomphone.ts'
+import { cancelZoom, checkZoomIdle, clearZoom, confirmOther, confirmZoomEnded, confirmZoomIdle, syncZoom, startZoom, useZoomLine, zoomLoaded, zoomMessage, zoomOrigin as ZOOM } from './zoomphone.ts'
 const FRESH = ['/api/call', '/api/dashboard', '/api/setting', '/api/calls', '/api/sheets', '/api/r/leads', '/api/r/followups', '/api/r/meetings', '/api/hub', '/api/alerts']
 export type PhoneEvent = { event: 'ringing' | 'connected' | 'ended' | 'missed'; id?: string }
 /** Always use the provider and call record returned by the server for this dial. */
@@ -38,8 +38,17 @@ function ZoomWindow({ shown }: { shown: boolean }) {
   return <div className={shown ? 'zoom-box' : 'zoom-box away'} aria-hidden={!shown} inert={!shown}>
     <div className="row"><strong>{line.id ? 'End call & keypad' : 'Zoom Phone'}</strong><Icon icon={ChevronDown} label="Minimize Zoom Phone" onClick={()=>window.dispatchEvent(new Event('zoom-collapse'))} /></div>
     {line.id && <small className="zoom-end-hint" role="status">{line.ending ? 'Check the number, then press the red phone below to finish. Omira waits for the call to end.' : 'Check the number before using the keypad or the red phone below.'}</small>}
-    {line.blocked && <div className="zoom-end-hint" role="status">Dialing paused. Check that all lines have ended.
-      {line.confirmIdle && <Button size="small" onClick={confirmZoomIdle}>I confirmed the phone is idle</Button>}
+    {line.outdated && <small role="alert">Update Omira Call Controls to 1.0.2. Use the panel until then.</small>}
+    {line.id && !line.retry && <details className="zoom-end-hint" key={line.id}>
+      <summary>Already ended in Zoom?</summary>
+      <p>Outgoing · {line.number}. Only confirm after checking this line. Auto-dial will pause.</p>
+      <Button size="small" onClick={()=>void confirmZoomEnded(line.id,line.campaign).catch(oops)}>I checked Zoom, this line ended</Button>
+    </details>}
+    {line.blocked && <div className="zoom-end-hint" role="status">Dialing paused. Check each line in Zoom before confirming.
+      {line.checks.map(c=><div key={c.id}>Outgoing · {c.number}
+        <Button size="small" disabled={line.verifying} onClick={()=>confirmZoomIdle(c.id,c.provider_id || undefined)}>I confirmed the phone is idle</Button></div>)}
+      {line.others.map(([id,label])=><div key={id}>{label}
+        <Button size="small" onClick={()=>confirmOther(id)}>I checked this other line ended</Button></div>)}
     </div>}
     <iframe ref={r} tabIndex={shown ? 0 : -1} id="zoom-embeddable-phone-iframe" title="Zoom Phone" src={ZOOM + '/integration/phone/embeddablephone/home'}
       allow={`clipboard-read; clipboard-write ${ZOOM}; microphone ${ZOOM}`}
@@ -50,6 +59,7 @@ export function PhoneDock() {
   const layer = useRef<HTMLDialogElement>(null), [raise, setRaise] = useState(0)
   const [pinned, setPinned] = useState<string | null>(null)
   const may = can('dialer', 2), d = useGet<any>(may ? '/api/call' : null, 15), [open, setOpen] = useState(false), [pad, setPad] = useState(false), [edit, setEdit] = useState<any>(null), [busy, act] = useAct(), x = d.data, live = x?.live, client = pinned ?? x?.rcClient, rc = client !== undefined, zoom = !rc && x?.provider === 'zoom', waiting: any[] = x?.waiting ?? [], need = waiting.filter((c) => !(x.ai && !c.proposal && !['failed'].includes(c.ai_state) && Date.now() - Date.parse(c.ended_at ?? c.started_at) < 20 * 60_000)), was = useRef(0); useTick(!!live)
+  useEffect(()=>{ if (zoom && x?.recovery) syncZoom(x.recovery) },[zoom,x?.recovery])
   const step = (s: string, id = live?.id, providerId?: string) => act(async () => { if (zoom && s === 'cancel') cancelZoom(id); d.put(await api('POST', `/api/call/${id}/${s}`, { providerId })); stale('/api/call/recent', ...FRESH.slice(1)) })
   useEffect(()=>{
     const collapse=()=>{setPad(false); setOpen(false)}

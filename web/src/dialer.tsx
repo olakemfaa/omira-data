@@ -59,6 +59,12 @@ export default function Dialer() {
     }
   },[line.blocked,line.retry,line.saving])
   useEffect(()=>{stopped.current=false; return ()=>{stopped.current=true}},[])
+  useLayoutEffect(()=>{
+    const hold=()=>{ stopped.current=true; broke.current=false; setHeld(true); setArmed(false); setCount(null); setLeave(null) }
+    if (x?.call?.end_source==='person') hold()
+    addEventListener('zoom-pause',hold)
+    return ()=>removeEventListener('zoom-pause',hold)
+  },[x?.call?.end_source])
   const toggleAuto = (v:boolean, keep = false) => {
     stopped.current = !v; broke.current = false
     if (keep || (v && !autoSet)) { localStorage.setItem(autoKey, v ? '1' : '0'); setAutoSet(v) }
@@ -104,7 +110,7 @@ export default function Dialer() {
         setArmed(!!next.session && !['pause', 'stop', 'cancel'].includes(a))
         setWaiting(false)
         if (a === 'dial' && body.automatic && stopped.current && ['ringcentral','zoom'].includes(next.call?.provider)) {
-          d.put(await api('POST','/api/dialer/cancel',{callId:next.call.id}))
+          d.put(await api('POST','/api/dialer/cancel',{callId:next.call.id,unsent:true}))
           return
         }
         d.put(next)
@@ -185,6 +191,7 @@ export default function Dialer() {
   const rc = x?.call?.provider === 'ringcentral', about = (x?.past?.length ?? 0) + (x?.comments?.length ?? 0) + (l?.notes ? 1 : 0), last = x?.last, mail = x?.mail, onCall = ['dialing', 'talking'].includes(s?.state)
   const strip: [string, string, string][] = t ? [['Dials', num(t.dials), x.goal ? `of ${num(x.goal)}` : ''], ['Spoke', num(t.spoken), t.connectRate !== null ? `${num(t.connectRate)}%` : ''], ['DMs', num(t.dms), ''], ['DM names', num(t.dm_names), ''], ['Emails got', num(t.emails), ''], ['Callbacks', num(t.callbacks), ''], ['Booked', num(t.bookings), x.bookingGoal ? `of ${num(x.bookingGoal)}` : ''], ['Emails sent', num(mail?.sent ?? 0), ''], ['Talk time', clock(t.talk), '']] : []
   const set2 = <><DialSettings mail={mail} auto={auto} onAuto={(v) => toggleAuto(v, true)} delay={delay} onDelay={changeDelay} saving={saving} />
+    {line.outdated && <small>Update Omira Call Controls to 1.0.2.</small>}
     {x?.provider === 'zoom' && <DialerHelper />}</>
   const numbers = <div className="stack">
       {t && <Figures items={[{ label: 'Dials', value: num(t.dials), note: x.goal ? `Campaign target · ${num(x.goal)}` : undefined }, { label: 'Spoke to someone', value: num(t.spoken), note: t.connectRate !== null ? `${num(t.connectRate)}% of dials` : undefined }, { label: 'Decision makers', value: num(t.dms) }, { label: 'Callbacks', value: num(t.callbacks) }, { label: 'Meetings booked', value: num(t.bookings), note: x.bookingGoal ? `Campaign target · ${num(x.bookingGoal)}` : undefined }, { label: 'Talk time', value: clock(t.talk) }]} />}
