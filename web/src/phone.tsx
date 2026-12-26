@@ -64,7 +64,7 @@ export function PhoneDock() {
       if (el.matches(':modal')) el.close()
       el.open = true
     }
-  }, [rc, open, raise])
+  }, [rc, zoom, open, raise])
   if (!may || !x) return null; const showPhone = rc && open && (pad || (!live && !waiting.length)), shown = open && !showPhone && (!!live || waiting.length > 0 || pad) , secs = live ? (Date.now() - Date.parse(live.connected_at ?? live.started_at)) / 1000 : 0
   const file = (c: any, w: any) => act(async () => { await api('POST', `/api/calls/${c.id}/result`, w); stale(...FRESH); await d.reload(); setEdit(null) }, w.outcome === 'Meeting booked' ? 'Saved. The meeting is in the calendar.' : 'Saved')
   const dock = <div className={`dock ${shown || showPhone ? 'open' : ''} ${zoom && ((shown && !inDialer) || (inDialer && pad)) ? 'with-zoom' : ''}`}>

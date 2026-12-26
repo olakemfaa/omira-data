@@ -40,6 +40,10 @@ try {
     return f
   }
   let frame=await open('/sales/manual')
+  await page.locator('.dock-pill').filter({hasText:'Zoom Phone'}).click()
+  await page.locator('#zoom-embeddable-phone-iframe').waitFor({state:'visible'})
+  await page.getByRole('button',{name:'Minimize Zoom Phone'}).click()
+  await page.locator('.dock-pill').waitFor({state:'visible'})
   const dialed=async(n:number)=>{
     await frame.waitForFunction(n=>(window as any).logs.filter((x:any)=>x.type==='zp-make-call').length===n,n,{polling:80,timeout:12000}).catch(async e=>{console.log(errors, (await page.locator("body").innerText()).slice(-600),await frame.evaluate(()=>(window as any).logs));throw e})
     const cmd=await frame.evaluate(()=> (window as any).logs.filter((x:any)=>x.type==='zp-make-call').at(-1))
