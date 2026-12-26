@@ -142,16 +142,53 @@ test('calendar privacy, overlap, weekly DST and month end', async () => {
   const interview = { ...data, category: 'interviews', title: 'Candidate' }
   ok(await req(boss, 'POST', url, interview))
   assert.equal((await req(boss, 'POST', url, { ...interview, start: '2027-10-31T09:15' })).s, 409)
-  const rows = ok(await req(viewer, 'GET', url + '?day=2027-10-25'))
+  const manual = (rows: any[]) => rows.filter((x) => !x.allDay)
+  const rows = manual(ok(await req(viewer, 'GET', url + '?day=2027-10-25')))
   assert.equal(rows.length, 2)
   assert.equal(rows[0].local.slice(11), '09:00')
   assert.equal(rows[1].local.slice(11), '09:00')
   assert.notEqual(rows[0].starts.slice(11, 13), rows[1].starts.slice(11, 13))
-  assert.equal(ok(await req(boss, 'GET', url + '?day=2027-10-25')).length, 4)
+  assert.equal(manual(ok(await req(boss, 'GET', url + '?day=2027-10-25'))).length, 4)
   assert.equal(ok(await req(boss, 'POST', url, { ...data, pattern: 'Monthly', start: '2027-01-31T09:00', until: '2027-03-31' })).count, 3)
-  assert.equal(ok(await req(boss, 'GET', url + '?day=2027-02-20'))[0].local, '2027-02-28T09:00')
+  assert.equal(manual(ok(await req(boss, 'GET', url + '?day=2027-02-20')))[0].local, '2027-02-28T09:00')
   ok(await req(boss, 'POST', url + '/delete', { id: rows[0].id, series: true }))
-  assert.equal(ok(await req(viewer, 'GET', url + '?day=2027-10-25')).length, 0)
+  assert.equal(manual(ok(await req(viewer, 'GET', url + '?day=2027-10-25'))).length, 0)
+})
+test('calendar defaults are read only, selective, live and omit birth years', async () => {
+  const url = '/api/company-calendar?day=2026-12-20'
+  const active = user('Sample Staff', 'member')
+  const read = async (me: Me) => ok(await req(me, 'GET', url)) as any[]
+  const marks = await read(active)
+  assert.ok(marks.some((x) => x.title.includes('Christmas Day') && x.local === '2026-12-25T00:00'))
+  assert.ok(marks.some((x) => x.title.startsWith('Boxing Day (observed)') && x.local.startsWith('2026-12-28')))
+  assert.ok(marks.some((x) => x.title.startsWith('New Year') && x.local.startsWith('2027-01-01')))
+  assert.ok(marks.every((x) => x.allDay))
+  run("UPDATE staff SET birthday='1985-12-24' WHERE user_id=?", active.id)
+  const b = (await read(sam)).filter((x) => x.category === 'birthdays')
+  assert.equal(b.length, 1)
+  assert.equal(b[0].local, '2026-12-24T00:00')
+  assert.doesNotMatch(JSON.stringify(b), /1985|user_id|staff_id/)
+  const hidden = user('Limited', 'member')
+  ok(await req(boss, 'PATCH', '/api/team/' + hidden.id, { grants: { cal_birthdays: 0, cal_holidays: 0 } }))
+  assert.deepEqual(await read(hidden), [])
+  const only = user('Just birthdays', 'member', { cal_holidays: 0 })
+  assert.equal((await read(only)).length, 1)
+  run("UPDATE staff SET status='Former' WHERE user_id=?", active.id)
+  assert.deepEqual(await read(only), [])
+  run("UPDATE staff SET status='Working',birthday='2000-01-10' WHERE user_id=?", active.id)
+  assert.equal((await read(only))[0].local, '2027-01-10T00:00')
+  run('UPDATE staff SET deleted_at=? WHERE user_id=?', now(), active.id)
+  assert.deepEqual(await read(only), [])
+  for (const [date, name] of [
+    ['2026-03-19', 'Eid al-Fitr'],
+    ['2027-10-01', 'Independence Day'],
+    ['2027-03-26', 'Good Friday'],
+    ['2027-11-25', 'Thanksgiving'],
+    ['2027-12-31', 'New Year']
+  ]) {
+    const events = ok(await req(sam, 'GET', '/api/company-calendar?day=' + date))
+    assert.ok(events.some((x: any) => x.title.startsWith(name) && x.local.startsWith(date)))
+  }
 })
 const id = uuid()
 test('contact corrections, lead tags, hot results, coach, handoff and 5 minute window', async () => {
@@ -300,9 +337,80 @@ test('mail list and plain text reply use the selected provider without exposing 
     assert.equal(letter.to, 'reply@example.test')
     assert.equal(letter.ref, '<test@example.test>')
     assert.equal(letter.text.trim(), 'Testing')
+    const { PDFDocument } = await import('pdf-lib')
+    const pdf = await PDFDocument.create()
+    pdf.addPage().drawText('Sample')
+    const data = Buffer.from(await pdf.save())
+    proto.fetchOne = async () => ({
+      uid: 31,
+      source: Buffer.from(
+        [
+          'From: from@example.test',
+          'MIME-Version: 1.0',
+          'Content-Type: multipart/mixed; boundary="demo"',
+          '',
+          '--demo',
+          'Content-Type: text/plain',
+          '',
+          'Hello',
+          '--demo',
+          'Content-Type: application/pdf',
+          'Content-Disposition: attachment; filename="sample.pdf"',
+          'Content-Transfer-Encoding: base64',
+          '',
+          data.toString('base64'),
+          '--demo--',
+          ''
+        ].join('\r\n')
+      )
+    })
+    const mail: any = await readInbox(demo, '31')
+    assert.equal(mail.pdfs[0].name, 'sample.pdf')
+    assert.equal(mail.pdfs[0].content, undefined)
+    await assert.rejects(readInbox(demo, '31', 0, 'bad'))
+    const attachment: any = await readInbox(demo, '31', 0, mail.pdfs[0].key)
+    assert.deepEqual(attachment.content, data)
+    const { previewPage } = await import('../server/letters.ts')
+    const view = await previewPage(attachment.content, 1)
+    assert.equal(view.pages, 1)
+    assert.ok(view.image.startsWith('iVBOR'))
+    await assert.rejects(previewPage(data, 2))
+    assert.equal((await req(viewer, 'GET', '/api/letters/attachment/31/' + mail.pdfs[0].key + '?team=1')).s, 403)
   } finally {
     calls.forEach((k, i) => {
       proto[k] = old[i]
     })
   }
+})
+
+test('fillable proposal uses the original page and removes editable fields', async () => {
+  const { PDFDocument } = await import('pdf-lib'),
+    { personalized } = await import('../server/letters.ts')
+  const doc = await PDFDocument.create(),
+    p = doc.addPage()
+  for (const [i, key] of ['business', 'total'].entries())
+    doc
+      .getForm()
+      .createTextField('omira_' + key)
+      .addToPage(p, { x: 20, y: 100 + i * 200, height: 160, width: 520 })
+  const bytes = await personalized(
+    {
+      to: 'demo@example.test',
+      business: 'Sample Office',
+      scope: 'Scheduling',
+      contact: 'Demo',
+      subject: 'Plan',
+      text: 'Preview',
+      hours: 80
+    },
+    Buffer.from(await doc.save()).toString('base64')
+  )
+  const result = await PDFDocument.load(bytes)
+  assert.equal(result.getPageCount(), 1)
+  assert.equal(result.getForm().getFields().length, 0)
+  assert.equal(result.getPage(0).node.Annots()?.size() || 0, 0)
+  const { extractText } = await import('unpdf')
+  const text = (await extractText(new Uint8Array(bytes))).text.join(' ')
+  assert.match(text, /Sample Office/)
+  assert.match(text, /\$380\.00/)
 })

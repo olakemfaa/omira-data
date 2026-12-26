@@ -1,3 +1,4 @@
+import { observances } from './observances.ts'
 import { DateTime } from 'luxon'
 import { z } from 'zod'
 import { all, insert, now, one, run, tx, uuid } from './db.ts'
@@ -111,6 +112,13 @@ export function calendarRoutes(route: Route) {
           end
         )
       )
+    const birthdays =
+      level(a, 'cal_birthdays') >= 2 && biz() === 'omira'
+        ? all(
+            "SELECT name,substr(birthday,6,5) md FROM staff WHERE deleted_at IS NULL AND coalesce(status,'') <> 'Former' AND birthday LIKE '____-__-__' ORDER BY name"
+          )
+        : []
+    rows.push(...observances(d, level(a, 'cal_holidays') >= 2, birthdays))
     return rows
       .sort((a, b) => a.starts.localeCompare(b.starts))
       .map((x) => ({

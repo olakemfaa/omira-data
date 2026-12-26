@@ -86,6 +86,10 @@ export function Letter({
   const [v, edit] = useState<Record<string, string>>({
     business: lead?.business_name || '',
     contact: lead?.dm_name || '',
+    phone: lead?.phone || '',
+    website: lead?.website || '',
+    industry: lead?.industry || '',
+    address: [lead?.address, lead?.town, lead?.state, lead?.zip_code].filter(Boolean).join(', '),
     to: reply?.to || lead?.email || '',
     subject: reply
       ? 'Re: ' + reply.subject.replace(/^re:\s*/i, '')
@@ -190,6 +194,24 @@ export function Letter({
                 ))}
               </select>
             </label>
+            {template && (
+              <details className="card">
+                <summary>Client profile & schedule · Omira fillable template</summary>
+                <p className="soft">Leave unknown details blank to show “To confirm”. Preview the PDF before sending.</p>
+                <div className="grid2">
+                  {field('phone', 'Business phone')}
+                  {field('mobile', 'Cell phone')}
+                  {field('website', 'Website')}
+                  {field('address', 'Business address')}
+                  {field('meeting', 'Meeting date')}
+                  {field('industry', 'Industry')}
+                  {field('schedule', 'Service hours & time zone')}
+                  {field('channel', 'Messaging app')}
+                  {field('preference', 'VA preference')}
+                  {field('choice', 'Onboarding choice')}
+                </div>
+              </details>
+            )}
             <Price hours={hours} set={set} />
             {field('scope', 'Scope of work', true)}
           </>
@@ -206,7 +228,8 @@ export function Letter({
         )}
         {pitch && (
           <small className="soft">
-            We’ll append a private proposal link valid for 90 days. Your personalized page comes before the template.
+            We’ll append a private proposal link valid for 90 days. Omira fillable templates use your details directly. Other PDFs follow a
+            personalized cover.
           </small>
         )}
         <Attachment set={attach} reading={reading} />
@@ -234,6 +257,66 @@ function Booking() {
         Save link
       </Button>
     </details>
+  )
+}
+function MailPDF({ url, name }: { url: string; name: string }) {
+  const [page, turn] = useState(0),
+    [preview, show] = useState<{ pages: number; image: string }>(),
+    [error, fail] = useState('')
+  useEffect(() => {
+    let active = true
+    show(undefined)
+    fail('')
+    if (page)
+      api('GET', url + '&page=' + page)
+        .then((v) => {
+          if (active) show(v)
+        })
+        .catch((e) => {
+          if (active) fail(e.message)
+        })
+    return () => {
+      active = false
+    }
+  }, [page, url])
+  return (
+    <>
+      <Button onClick={() => turn(1)}>Open PDF · {name}</Button>
+      {page > 0 && (
+        <Dialog
+          wide
+          title={name}
+          onClose={() => turn(0)}
+          foot={
+            <>
+              <a className="btn" href={url + '&download=1'}>
+                Download PDF
+              </a>
+              <Button disabled={page <= 1} onClick={() => turn(page - 1)}>
+                Previous
+              </Button>
+              <span>
+                {page} / {preview?.pages || '…'}
+              </span>
+              <Button disabled={!preview || page >= preview.pages} onClick={() => turn(page + 1)}>
+                Next
+              </Button>
+              <Button onClick={() => turn(0)}>Close</Button>
+            </>
+          }
+        >
+          {preview ? (
+            <img
+              alt={'Page ' + page + ' of ' + name}
+              style={{ width: '100%', background: 'white' }}
+              src={'data:image/png;base64,' + preview.image}
+            />
+          ) : (
+            <p role="status">{error || 'Opening PDF…'}</p>
+          )}
+        </Dialog>
+      )}
+    </>
   )
 }
 export function Inbox() {
@@ -324,6 +407,13 @@ export function Inbox() {
                           Mark positive reply
                         </Button>
                       )}
+                      {v.pdfs?.map((file: any) => (
+                        <MailPDF
+                          key={box + id + file.key}
+                          name={file.name}
+                          url={'/api/letters/attachment/' + id + '/' + file.key + '?team=' + Number(team)}
+                        />
+                      ))}
                       <div className="pre">{v.text}</div>
                     </>
                   )}
@@ -335,7 +425,17 @@ export function Inbox() {
           </div>
         )}
       </Load>
-      {draft && <Letter {...draft} team={team} close={() => compose(null)} />}
+      {draft && (
+        <Letter
+          {...draft}
+          sent={() => {
+            turn(0)
+            if (!page) void list.reload()
+          }}
+          team={team}
+          close={() => compose(null)}
+        />
+      )}
     </div>
   )
 }
@@ -358,7 +458,10 @@ export function Pitches() {
         <details className="card">
           <summary>Add a reusable PDF template</summary>
           <div className="stack">
-            <p>Upload a blank proposal without another client’s details. Your pricing and contact page will be added in front.</p>
+            <p>
+              Upload a blank proposal without another client’s details. Omira fillable templates use the client profile and pricing from
+              your proposal.
+            </p>
             <Attachment key={key} set={set} label="Choose template" />
             <Button
               disabled={!file}

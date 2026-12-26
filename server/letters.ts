@@ -1,3 +1,5 @@
+import { fillProposal } from './proposal-fields.ts'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { ImapFlow } from 'imapflow'
@@ -35,7 +37,7 @@ function mailbox(a: Actor, team: boolean, write = false) {
     throw new AppError(409, 'mail', 'Connect ' + (team ? 'the team mailbox' : 'your own email') + ' first.')
   return acc
 }
-export async function readInbox(acc: Account, id?: string, page = 0) {
+export async function readInbox(acc: Account, id?: string, page = 0, attachment?: string) {
   const host = hosts[acc.host]
   if (!host) throw new AppError(422, 'host', 'This provider is not set up for inbox access.')
   const c = new ImapFlow({
@@ -54,11 +56,24 @@ export async function readInbox(acc: Account, id?: string, page = 0) {
     const box = await c.mailboxOpen('INBOX', { readOnly: true })
     if (id) {
       if (!/^[1-9]\d{0,9}$/.test(id)) throw notFound()
-      const m = await c.fetchOne(id, { source: { start: 0, maxLength: 6000000 }, size: true, uid: true }, { uid: true })
+      const m = await c.fetchOne(id, { source: { start: 0, maxLength: 8000000 }, size: true, uid: true }, { uid: true })
       if (!m || !m.source || String(m.uid) !== id) throw notFound()
-      if ((m.size || 0) > 6000000) throw new AppError(422, 'size', 'This message is too large. Open it in your mail provider.')
+      if ((m.size || 0) > 8000000) throw new AppError(422, 'size', 'This message is too large. Open it in your mail provider.')
       const p = await simpleParser(m.source, { skipImageLinks: true, skipTextToHtml: true })
+      const pdfs = p.attachments
+        .filter((x) => x.size <= 5 * 1024 * 1024 && x.content.subarray(0, 5).toString() === '%PDF-')
+        .map((x, i) => ({
+          name: (x.filename || 'Attachment.pdf').replace(/[^a-zA-Z0-9. _()-]/g, '_').slice(-120),
+          key: i + '-' + createHash('sha256').update(x.content).digest('hex'),
+          content: x.content
+        }))
+      if (attachment) {
+        const match = pdfs.find((x) => x.key === attachment)
+        if (!match) throw notFound()
+        return match
+      }
       return {
+        pdfs: pdfs.map(({ name, key }) => ({ name, key })),
         from: p.from?.text,
         to: p.replyTo?.value[0]?.address || p.from?.value[0]?.address,
         subject: p.subject || '',
@@ -87,6 +102,33 @@ export async function readInbox(acc: Account, id?: string, page = 0) {
     c.close()
   }
 }
+let rendering = false
+export async function previewPage(bytes: Buffer, n: number) {
+  if (rendering) throw new AppError(429, 'busy', 'Another page is loading. Try again shortly.')
+  rendering = true
+  try {
+    const { getDocumentProxy, renderPageAsImage } = await import('unpdf')
+    const doc = await getDocumentProxy(new Uint8Array(bytes), { maxImageSize: 16000000 })
+    try {
+      if (!Number.isInteger(n) || n < 1 || n > doc.numPages) throw notFound()
+      const view = (await doc.getPage(n)).getViewport({ scale: 1 })
+      const longest = Math.max(view.width, view.height)
+      if (!Number.isFinite(longest) || longest <= 0) throw badPDF()
+      const image = await renderPageAsImage(doc, n, {
+        canvasImport: () => import('@napi-rs/canvas') as any,
+        scale: Math.min(2, 1600 / longest)
+      })
+      return { pages: doc.numPages, image: Buffer.from(image as Uint8Array).toString('base64') }
+    } finally {
+      await doc.loadingTask.destroy()
+    }
+  } catch (e) {
+    if (e instanceof AppError) throw e
+    throw new AppError(422, 'pdf', 'Cannot preview this PDF. Download it to open it locally.')
+  } finally {
+    rendering = false
+  }
+}
 const message = z.object({
   to: z.email().max(254).toLowerCase(),
   subject: z.string().trim().min(1).max(250),
@@ -103,7 +145,17 @@ const proposal = message.extend({
   contact: z.string().trim().min(1).max(120),
   hours: z.number().min(80).max(10000),
   scope: z.string().trim().min(1).max(900),
-  template: z.string().optional()
+  template: z.string().optional(),
+  phone: z.string().max(100).optional(),
+  mobile: z.string().max(100).optional(),
+  website: z.string().max(250).optional(),
+  address: z.string().max(250).optional(),
+  meeting: z.string().max(100).optional(),
+  industry: z.string().max(100).optional(),
+  schedule: z.string().max(100).optional(),
+  channel: z.string().max(100).optional(),
+  preference: z.string().max(100).optional(),
+  choice: z.string().max(120).optional()
 })
 const badPDF = () => new AppError(422, 'pdf', 'Use a readable PDF without password protection, up to 5 MB.')
 export async function personalized(b: z.infer<typeof proposal>, data?: string) {
@@ -149,6 +201,36 @@ export async function personalized(b: z.infer<typeof proposal>, data?: string) {
   }
   if (data) {
     const original = await PDFDocument.load(Buffer.from(data, 'base64'))
+    try {
+      if (
+        await fillProposal(original, {
+          business: b.business,
+          company: b.business,
+          client: b.business,
+          tailored: 'Tailored to ' + b.business,
+          contact: b.contact,
+          email: b.to,
+          phone: b.phone || '',
+          mobile: b.mobile || '',
+          industry: b.industry || '',
+          address: b.address || '',
+          website: b.website || '',
+          meeting: b.meeting || '',
+          channel: b.channel || '',
+          preference: b.preference || '',
+          choice: b.choice || 'Onboarding choice to confirm',
+          hours: b.schedule || '',
+          schedule: b.schedule || '',
+          scope: b.scope,
+          total: '$' + total.toFixed(2),
+          coverage: Number(b.hours.toFixed(2)) + ' hrs/month at $' + rate.toFixed(2) + '/hr'
+        })
+      )
+        return Buffer.from(await original.save())
+    } catch (e) {
+      if (e instanceof AppError) throw e
+      throw new AppError(422, 'template', 'Check the template and use plain text for the client details.')
+    }
     for (const p of await d.copyPages(original, original.getPageIndices())) d.addPage(p)
   }
   return Buffer.from(await d.save())
@@ -240,6 +322,14 @@ export function letterRoutes(route: Route) {
       )
     }
   )
+  route('GET', '/api/letters/attachment/:id/:key', { quiet: true, limit: 40 }, async (a, q) => {
+    const file = await readInbox(mailbox(a, q.query.team === '1'), q.params.id, 0, q.params.key)
+    if (!('content' in file) || !file.content) throw notFound()
+    q.reply.header('Cache-Control', 'private, no-store')
+    if (q.query.download === '1')
+      return sendFile(q.reply, file.content, 'application/pdf', { download: file.name.endsWith('.pdf') ? file.name : 'Attachment.pdf' })
+    return previewPage(file.content, Number(q.query.page || 1))
+  })
   route('GET', '/api/letters', { quiet: true, limit: 40 }, (a, q) =>
     readInbox(mailbox(a, q.query.team === '1'), q.query.id, Math.max(0, parseInt(q.query.page || '0') || 0))
   )

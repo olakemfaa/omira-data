@@ -82,7 +82,7 @@ export function leadershipRoutes(route: Route) {
     for (const k of fields) grants[k] = edits[k]
     for (const k of permissions) {
       if (grants['view:' + k] !== 1 || grants[k] !== 1) delete grants['view:' + k]
-      if (grants[k] === 0 && k !== 'teamclock') delete grants[k]
+      if (grants[k] === 0 && !['teamclock','cal_birthdays','cal_holidays'].includes(k)) delete grants[k]
     }
     for (const k of Object.keys(grants)) if (k.startsWith('part:') && !grants[k]) delete grants[k]
     if (fields.some(k => k.startsWith('view:') && edits[k] && grants[k] !== 1 || k.startsWith('part:') && edits[k]! > 3))

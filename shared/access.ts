@@ -13,7 +13,7 @@ const READ_OWN = ['commissions', 'assistants', 'quality', 'checkins', 'staff_pay
 /** Private or about money. They are only ever opened one by one. */
 export const PRIVATE = ['inbox', 'closing', 'cal_interviews', 'cal_meetings', 'staff', 'staff_payments', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'approved_vas', 'shortlists', 'documents', 'connections', 'settings', 'team']
 /** Nothing on these pages can be changed, so there is no "can edit". */
-const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2, setterreports: 2, winning: 2 }
+const LOOK: Record<string, number> = { cal_holidays: 2, cal_birthdays: 2, stats: 1, map: 2, scoreboard: 2, setterreports: 2, winning: 2 }
 /** Tools that are used rather than edited: hidden, or theirs to use. */
 const TOOL: Record<string, number> = { chat: 3, brain: 1, dialer: 3 }
 

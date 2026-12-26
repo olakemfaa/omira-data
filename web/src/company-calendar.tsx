@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { A, Button, Dialog, Head, Load, Seg, Text } from './ui.tsx'
 import { api, can, useAct, useGet } from './lib.ts'
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-const categories = ['general', 'meetings', 'interviews'] as const
-const names = { general: 'Company', meetings: 'Meetings', interviews: 'Interviews' }
+const categories = ['general', 'meetings', 'interviews', 'holidays', 'birthdays'] as const
+const names = { general: 'Company', meetings: 'Meetings', interviews: 'Interviews', holidays: 'Holidays', birthdays: 'Birthdays' }
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 const date = (s: string) => new Date(s + 'T12:00:00Z')
 function shift(day: string, n: number) {
@@ -30,7 +30,7 @@ export function Calendar() {
   const first = day.slice(0, 7) + '-01',
     start = shift(first, -date(first).getUTCDay())
   const options = categories.filter((k) => can(`cal_${k}`)),
-    writes = options.filter((k) => can(`cal_${k}`, 3))
+    writes = options.filter((k) => k !== 'holidays' && k !== 'birthdays' && can(`cal_${k}`, 3))
   const d = useGet<any[]>(options.length ? '/api/company-calendar?day=' + start : null, 45)
   function move(n: number) {
     const m = date(first)
@@ -64,7 +64,7 @@ export function Calendar() {
   if (!options.length) return <p>Ask an admin for calendar access.</p>
   return (
     <div className="stack">
-      <Head title="Company calendar" text="Eastern time · All times adjust for daylight saving.">
+      <Head title="Company calendar" text="Eastern time · Holidays and observances don’t block bookings.">
         {writes.length > 0 && (
           <Button kind="main" icon={Plus} onClick={() => begin()}>
             Add event
@@ -119,7 +119,7 @@ export function Calendar() {
                         <b>{Number(s.slice(-2))}</b>
                         {events.slice(0, 2).map((x) => (
                           <span key={x.id} style={{ borderColor: x.color }}>
-                            {x.local.slice(11)} {x.title}
+                            {!x.allDay && x.local.slice(11)} {x.title}
                           </span>
                         ))}
                         {events.length > 2 && <small>+{events.length - 2}</small>}
@@ -138,7 +138,7 @@ export function Calendar() {
                     <div className="desk-line">
                       <strong>{x.title}</strong>
                       <span>
-                        {human(x.local.slice(0, 10))} · {clock(x)}
+                        {human(x.local.slice(0, 10))} · {x.allDay ? 'All day' : clock(x)}
                       </span>
                       <small>
                         {names[x.category as keyof typeof names]} {x.series ? ' · ' + x.pattern : ''}
