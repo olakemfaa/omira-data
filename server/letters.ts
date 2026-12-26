@@ -108,7 +108,9 @@ export async function previewPage(bytes: Buffer, n: number) {
   rendering = true
   try {
     const { getDocumentProxy, renderPageAsImage } = await import('unpdf')
-    const doc = await getDocumentProxy(new Uint8Array(bytes), { maxImageSize: 16000000 })
+    // The production container has no desktop fonts. unpdf resolves the standard
+    // font files and CMaps from pdfjs-dist, including Helvetica in Omira quotes.
+    const doc = await getDocumentProxy(new Uint8Array(bytes), { maxImageSize: 16000000, useSystemFonts: false })
     try {
       if (!Number.isInteger(n) || n < 1 || n > doc.numPages) throw notFound()
       const view = (await doc.getPage(n)).getViewport({ scale: 1 })

@@ -374,6 +374,19 @@ test('mail list and plain text reply use the selected provider without exposing 
     const view = await previewPage(attachment.content, 1)
     assert.equal(view.pages, 1)
     assert.ok(view.image.startsWith('iVBOR'))
+    // A valid PNG can still be blank on headless hosts. The attachment contains
+    // only Helvetica text, so require actual dark glyph pixels on the page.
+    assert.ok(import.meta.resolve('pdfjs-dist/package.json'))
+    const { createCanvas, loadImage } = await import('@napi-rs/canvas')
+    const page = await loadImage(Buffer.from(view.image, 'base64'))
+    const ctx = createCanvas(page.width, page.height).getContext('2d')
+    ctx.drawImage(page, 0, 0)
+    const pixels = ctx.getImageData(0, 0, page.width, page.height).data
+    let dark = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i]! < 120 && pixels[i + 1]! < 120 && pixels[i + 2]! < 120 && pixels[i + 3]! > 128) dark++
+    }
+    assert.ok(dark > 100, 'The rendered PDF must include visible text')
     await assert.rejects(previewPage(data, 2))
     assert.equal((await req(viewer, 'GET', '/api/letters/attachment/31/' + mail.pdfs[0].key + '?team=1')).s, 403)
   } finally {
