@@ -30,7 +30,7 @@ await new Promise<void>((ok) => tg.listen(0, '127.0.0.1', ok)); process.env.TELE
 
 // The laptop's own writing model would take minutes here, and the server has none.
 { const { config } = await import('../server/config.ts'); config.llama = '' }
-const { build } = await import('../server/main.ts'), { all, one, run, count, closeDb, insert, uuid, now, saveSetting } = await import('../server/db.ts'), sales = await import('../server/sales.ts'), { weigh, findQuote } = await import('../server/callai.ts'), { readVtt } = await import('../server/engines.ts'), geo = await import('../server/geo.ts'), rules = await import('../server/rules.ts'), backup = await import('../server/backup.ts'), { createBackup, restoreBackup } = backup, shop = await import('../server/workshop.ts'), mind = await import('../server/mind.ts'), engines = await import('../server/engines.ts'), { settle } = await import('../server/jobs.ts'), time = await import('../server/time.ts'), auth = await import('../server/auth.ts')
+const { build } = await import('../server/main.ts'), { all, one, run, count, closeDb, insert, uuid, now, saveSetting } = await import('../server/db.ts'), sales = await import('../server/sales.ts'), { weigh, findQuote, zoomNoticeOnly } = await import('../server/callai.ts'), { readVtt } = await import('../server/engines.ts'), geo = await import('../server/geo.ts'), rules = await import('../server/rules.ts'), backup = await import('../server/backup.ts'), { createBackup, restoreBackup } = backup, shop = await import('../server/workshop.ts'), mind = await import('../server/mind.ts'), engines = await import('../server/engines.ts'), { settle } = await import('../server/jobs.ts'), time = await import('../server/time.ts'), auth = await import('../server/auth.ts')
 const { GRANTS } = await import('../shared/schema.ts')
 const app = await build(), PW = 'a quiet river at noon 42'
 type Me = { cookie: string; csrf: string; id: string }
@@ -108,6 +108,23 @@ test('dialer: one lead at a time, results saved once, callbacks, three months, d
   const s = ok(await req(setter, 'GET', '/api/setting?period=today')); assert.equal(s.total.dials, 3); assert.equal(s.total.bookings, 1); assert.equal(s.total.dm_names, 1); assert.equal(s.total.emails, 1); assert.equal(s.total.bookingRate, 33.3); ok(await req(setter, 'PUT', '/api/setting/day', { day: time.today(), dials: 120, spoken: 40, bookings: 2 })); assert.equal(ok(await req(setter, 'GET', '/api/setting')).total.dials, 120); ok(await req(setter, 'DELETE', `/api/setting/day/${setter.id}/${time.today()}`)); assert.equal(ok(await req(setter, 'GET', '/api/setting')).total.dials, 3); const y = ok(await req(boss, 'GET', '/api/setting?period=yesterday')).total; assert.equal(y.bookingRate, null)
 })
 test('a won deal becomes a client, once', async () => { const l = one("SELECT id FROM leads WHERE business_name='Far Test Co'")!, d = ok(await req(boss, 'POST', '/api/r/deals', { name: 'Far Test Co', lead_id: l.id, stage: 'Interested', amount: 1500 })).row; assert.equal(d.probability, 20); ok(await req(boss, 'PATCH', `/api/r/deals/${d.id}`, { stage: 'Won' })); ok(await req(boss, 'PATCH', `/api/r/deals/${d.id}`, { stage: 'Negotiation' })); ok(await req(boss, 'PATCH', `/api/r/deals/${d.id}`, { stage: 'Won' })); const c = all("SELECT * FROM clients WHERE name='Far Test Co'"); assert.equal(c.length, 1); assert.equal(c[0].monthly_fee, 1500); run("UPDATE clients SET deleted_at='x' WHERE id=?", c[0].id) })
+test('Zoom notices skip grading without deciding the outcome or losing the transcript', async () => {
+  const { enqueue } = await import('../server/jobs.ts')
+  assert.equal(zoomNoticeOnly([{ text: 'Hello, this call is...' }]), true)
+  assert.equal(zoomNoticeOnly([{ text: 'This call is being recorded. Can we talk?' }]), false)
+  assert.equal(zoomNoticeOnly([{ text: 'Hello, this call is being recorded.' }, { text: 'Yes.' }]), false)
+  const id = uuid(), segments = ['Hello.', 'This call is being recorded.'].map((text, start) => ({ text, start, end: start + 1, speaker: 'Speaker' }))
+  insert('calls', { id, provider: 'zoom', direction: 'Outbound', started_at: now(), title: 'Notice only', user_id: boss.id, segments })
+  enqueue('call', id)
+  await settle()
+  const call = one('SELECT * FROM calls WHERE id=?', id)
+  assert.equal(call.ai_state, 'done')
+  assert.match(call.ai_note, /announcement/)
+  assert.match(call.transcript, /being recorded/)
+  assert.equal(call.confirmed_at, null)
+  assert.equal(call.score, null)
+  assert.equal(call.outcome, null)
+})
 test('call scores: quotes must be real and empty items are left out', () => {
   const segs = [{ start: 0, end: 4, speaker: 'A', text: 'Hi, this is Sam with Omira Staffing.' }, { start: 4, end: 9, speaker: 'B', text: 'Call me tomorrow at two.' }]; assert.equal(findQuote('this is Sam with Omira', segs), 0); assert.equal(findQuote('call me tomorrow', segs), 4); assert.equal(findQuote('I love your pricing plan', segs), null); const R = [{ id: 'a', name: 'A', weight: 50, about: '' }, { id: 'b', name: 'B', weight: 30, about: '', critical: true }, { id: 'c', name: 'C', weight: 20, about: '' }]; assert.equal(weigh([{ id: 'a', rating: 'great' }, { id: 'b', rating: 'great' }, { id: 'c', rating: 'na' }], R), 100); assert.equal(weigh([{ id: 'a', rating: 'great' }, { id: 'b', rating: 'missing' }, { id: 'c', rating: 'great' }], R), 59); assert.equal(weigh([{ id: 'c', rating: 'good' }], R), null); const v = readVtt('WEBVTT\n\n1\n00:00:01.000 --> 00:00:03.500\nPat Lee: Hello there\n\n2\n00:01:02.000 --> 00:01:04.000\nJust a test'); assert.equal(v.length, 2); assert.equal(v[0]!.speaker, 'Pat Lee'); assert.equal(v[1]!.start, 62)
 })
