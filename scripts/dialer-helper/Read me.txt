@@ -1,4 +1,4 @@
-OMIRA DATA   /   Dialer Helper for Windows   /   1.0
+OMIRA DATA   /   Dialer Helper for Windows   /   1.1
 
 For each setter using Chrome or Edge on 64-bit Windows with .NET Framework 4.8
 1. Extract all files to a new folder. Run Install.cmd from that folder, as yourself.
@@ -8,8 +8,8 @@ For each setter using Chrome or Edge on 64-bit Windows with .NET Framework 4.8
    Choose Run a no-call check. Two sample windows will check focus without Zoom.
 3. Choose Start when I sign in if desired. Otherwise open Omira Dialer Helper
    from Start each time you sign in. Keep Zoom signed in and minimized.
-4. Use Manual dial or Auto dialer at https://omiradata.com. When Zoom takes
-   focus during an outgoing dial, the helper tries to return you to Omira.
+4. Use Manual dial or Auto dialer at https://omiradata.com. The helper tries to
+   hold Omira above Zoom during launch (up to 4.5 seconds) and minimize Zoom.
    A brief flash is possible. Check the tray for the last switch handled.
    To open Zoom deliberately, select it yourself. Pause the helper for troubleshooting.
 

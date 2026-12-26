@@ -18,6 +18,9 @@ namespace Omira {
         [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
         [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int mode);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after,
+            int x, int y, int width, int height, uint flags);
         [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint size, time; }
         [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
 
@@ -53,6 +56,16 @@ namespace Omira {
         }
         internal static bool LaunchTitle(string title) {
             return title.Contains("Dialing with Zoom | OMIRA DATA");
+        }
+        internal static bool Pinned(IntPtr window) {
+            return (GetWindowLong(window, -20) & 8) != 0; // GWL_EXSTYLE, WS_EX_TOPMOST
+        }
+        internal static bool Pin(IntPtr window, bool enable) {
+            // Don't move, resize or activate the window. Only remove a pin we added.
+            return SetWindowPos(window, new IntPtr(enable ? -1 : -2), 0, 0, 0, 0, 0x13);
+        }
+        internal static bool KeepPin(long elapsed, bool sameWindow, bool stillDialing) {
+            return elapsed >= 0 && elapsed < 4500 && sameWindow && stillDialing;
         }
         static Condition Property(AutomationProperty key, object value) {
             return new PropertyCondition(key, value);
@@ -92,9 +105,12 @@ namespace Omira {
         // minimizing normally returns focus to the previous window in the Z order.
         internal static bool ReturnToDialer(IntPtr browser, IntPtr zoom) {
             if (!Visible(browser) || GetForegroundWindow() != zoom) return false;
-            if (!ShowWindowAsync(zoom, 6)) return false; // SW_MINIMIZE
-            if (GetForegroundWindow() == zoom) SetForegroundWindow(browser);
-            return true;
+            // Request keyboard focus first. Minimizing a window behind a pin
+            // can otherwise hand input to an unrelated third window.
+            SetForegroundWindow(browser);
+            IntPtr active = GetForegroundWindow();
+            if (active != zoom && active != browser) return false;
+            return ShowWindowAsync(zoom, active == browser ? 7 : 6); // SW_SHOWMINNOACTIVE or SW_MINIMIZE
         }
     }
 
@@ -108,6 +124,39 @@ namespace Omira {
             Interlocked.Increment(ref generation);
             Status = paused ? "Paused" : "Ready for an Omira call";
         }
+        // Prepare before the desktop phone comes forward. Never wait on browser
+        // accessibility while pinned. A deliberate app switch always releases it.
+        bool ProtectLaunch(IntPtr from, int session) {
+            if (!Focus.ConfirmDial(from) || !Focus.LaunchTitle(Focus.Title(from)) ||
+                !Focus.Visible(from) || Focus.GetForegroundWindow() != from) return false;
+            var elapsed = Stopwatch.StartNew();
+            bool pinnedHere = false;
+            try {
+                if (!Focus.Pinned(from)) pinnedHere = Focus.Pin(from, true);
+                while (!Paused && !Stopped && session == Volatile.Read(ref generation)) {
+                    IntPtr current = Focus.GetForegroundWindow();
+                    if (!Focus.KeepPin(elapsed.ElapsedMilliseconds, Focus.Visible(from),
+                        Focus.LaunchTitle(Focus.Title(from)))) break;
+                    if (current == from || current == IntPtr.Zero) { Thread.Sleep(16); continue; }
+                    uint input = Focus.InputTime(), now = unchecked((uint)Environment.TickCount);
+                    if (!Focus.MainZoom(current) || !Focus.Uninterrupted(input, now, Focus.InputTime(), 0))
+                        break;
+                    if (!Focus.ReturnToDialer(from, current)) break;
+                    // Keep covering the main window while Windows processes SW_MINIMIZE.
+                    for (int i=0; i<24 && !Focus.IsIconic(current) && !Paused && !Stopped; i++) {
+                        IntPtr front = Focus.GetForegroundWindow();
+                        if (front != current && front != from && front != IntPtr.Zero) break;
+                        Thread.Sleep(12);
+                    }
+                    Status = Focus.IsIconic(current) ? "Zoom minimized at " + DateTime.Now.ToShortTimeString()
+                        : "Zoom did not confirm minimization";
+                    return true;
+                }
+            } finally {
+                if (pinnedHere) Focus.Pin(from, false);
+            }
+            return false;
+        }
         public void Run() {
             IntPtr prior = IntPtr.Zero;
             bool browser = false;
@@ -115,6 +164,7 @@ namespace Omira {
             long lastSeen = 0;
             var uptime = Stopwatch.StartNew();
             int lastGeneration = 0;
+            IntPtr seenSignal = IntPtr.Zero;
             while (!Stopped) {
                 Thread.Sleep(40);
                 try {
@@ -125,9 +175,20 @@ namespace Omira {
                     }
                     // Windows can report no foreground window briefly during activation.
                     if (current == IntPtr.Zero) continue;
-                    if (uptime.ElapsedMilliseconds - lastSeen > 250) browser = false;
+                    if (uptime.ElapsedMilliseconds - lastSeen > 250) { browser = false; prior = IntPtr.Zero; }
                     lastSeen = uptime.ElapsedMilliseconds;
-                    if (prior == current) continue;
+                    if (prior == current) {
+                        if (!browser) continue;
+                        if (!Focus.LaunchTitle(Focus.Title(current))) { seenSignal = IntPtr.Zero; continue; }
+                        if (seenSignal == current) continue;
+                        seenSignal = current;
+                        if (ProtectLaunch(current, session)) {
+                            nextEligible = uptime.ElapsedMilliseconds + 2200;
+                            prior = IntPtr.Zero; browser = false;
+                        }
+                        lastSeen = uptime.ElapsedMilliseconds;
+                        continue;
+                    }
                     IntPtr from = prior;
                     bool fromBrowser = browser;
                     prior = current;

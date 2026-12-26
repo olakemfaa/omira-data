@@ -34,6 +34,10 @@ class DialerHelperTests {
         Expect(!Focus.Uninterrupted(490,500,490,100),"deliberate click");
         Expect(!Focus.Uninterrupted(100,500,510,100),"new input");
         Expect(!Focus.Uninterrupted(100,500,100,1850),"timeout");
+        Expect(Focus.KeepPin(100,true,true),"cover on launch");
+        Expect(!Focus.KeepPin(100,false,true),"release on minimize");
+        Expect(!Focus.KeepPin(100,true,false),"release on navigation or ended call");
+        Expect(!Focus.KeepPin(4500,true,true),"release on timeout");
         Console.WriteLine("{0} dialer helper checks passed",passed);
     }
 }

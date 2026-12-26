@@ -5,7 +5,7 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Omira Dialer Helper")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 namespace Omira {
     internal sealed class Tray : ApplicationContext {
@@ -95,19 +95,25 @@ namespace Omira {
                 phone.Controls.Add(new Label { Text = "Simulating a window switch…", Dock = DockStyle.Fill,
                     TextAlign = ContentAlignment.MiddleCenter });
                 int step = 0;
+                bool covered = false;
                 timer.Tick += delegate {
                     if (step == 0 && Focus.GetForegroundWindow() == desk.Handle) {
+                        Focus.Pin(desk.Handle, true);
                         phone.Show(); phone.Activate(); step++; return;
                     }
+                    if (step == 1) covered = Focus.Pinned(desk.Handle);
                     if (step == 1 && !phone.IsDisposed && Focus.ReturnToDialer(desk.Handle, phone.Handle)) {
                         step++; return;
                     }
                     timer.Stop();
-                    bool ok = step == 2 && !phone.IsDisposed && Focus.IsIconic(phone.Handle)
-                        && Focus.GetForegroundWindow() == desk.Handle;
+                    bool minimized = !phone.IsDisposed && Focus.IsIconic(phone.Handle);
+                    bool active = Focus.GetForegroundWindow() == desk.Handle;
+                    bool ok = step == 2 && minimized && active && covered;
+                    Focus.Pin(desk.Handle, false);
+                    ok = ok && !Focus.Pinned(desk.Handle);
                     if (!phone.IsDisposed) phone.Close();
-                    result.Text = ok ? "Passed. The sample phone minimized and focus returned to this window.\n\nNo call was placed. Live Zoom recognition still requires a separate test."
-                        : "Could not confirm focus. Keep this check in front and try again from the tray menu. No call was placed.";
+                    result.Text = ok ? "Passed. The dialer stayed on top, the sample phone minimized and the temporary pin was released.\n\nNo call was placed. Live Zoom recognition still needs a separate test."
+                        : String.Format("Check incomplete at step {0}. On top {1}, minimized {2}, focused {3}, released {4}.\n\nKeep this check in front and retry. No call was placed.",step,covered,minimized,active,!Focus.Pinned(desk.Handle));
                 };
                 desk.Shown += delegate { timer.Start(); };
                 desk.ShowDialog();
