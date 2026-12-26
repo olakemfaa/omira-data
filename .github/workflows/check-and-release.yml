@@ -62,6 +62,11 @@ jobs:
         run: |
           try() { for i in 1 2 3 4; do timeout 120 "$@" && return 0; echo "Try $i failed. Waiting."; sleep $((i * 15)); done; return 1; }
           export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30
-          try git fetch origin claude/coolify-deploy
+          try git fetch --no-tags origin refs/heads/claude/coolify-deploy:refs/remotes/origin/claude/coolify-deploy refs/heads/live:refs/remotes/origin/live
           if [ "$(git rev-parse origin/claude/coolify-deploy)" != "$GITHUB_SHA" ]; then echo "A newer version is being checked. Skipping."; exit 0; fi
-          try git push origin "$GITHUB_SHA:refs/heads/live" --force
+          if ! git merge-base --is-ancestor refs/remotes/origin/live "$GITHUB_SHA"; then
+            echo "::error::Refusing to replace divergent live history."
+            exit 1
+          fi
+          # A normal push also protects live if it advances after the ancestry check.
+          try git push origin "$GITHUB_SHA:refs/heads/live"
