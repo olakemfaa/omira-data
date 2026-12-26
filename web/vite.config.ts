@@ -7,7 +7,7 @@ import { zipSync } from 'fflate'
 function helperZip() {
   const files = ['Focus.cs', 'Tray.cs', 'Install.cmd', 'Read me.txt']
   return zipSync(Object.fromEntries(files.map(file => {
-    const text = readFileSync(new URL('../dialer-helper/' + file, import.meta.url), 'utf8')
+    const text = readFileSync(new URL('../scripts/dialer-helper/' + file, import.meta.url), 'utf8')
     return [file, Buffer.from(text.replace(/\r?\n/g, '\r\n'))]
   })))
 }

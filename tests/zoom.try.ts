@@ -81,7 +81,7 @@ try {
   const files=unzipSync(await archive.body())
   assert.deepEqual(Object.keys(files).sort(),['Focus.cs','Install.cmd','Read me.txt','Tray.cs'])
   for(const [file,body] of Object.entries(files)) {
-    assert.equal(Buffer.from(body).toString().replaceAll('\r',''), readFileSync('dialer-helper/'+file,'utf8').replaceAll('\r',''))
+    assert.equal(Buffer.from(body).toString().replaceAll('\r',''), readFileSync('scripts/dialer-helper/'+file,'utf8').replaceAll('\r',''))
   }
   const signal = 'Dialing with Zoom | OMIRA DATA'
   await page.locator('.dock-pill').filter({hasText:'Zoom Phone'}).click()
