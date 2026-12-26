@@ -1,0 +1,24 @@
+OMIRA DATA   /   Dialer Helper for Windows   /   1.0
+
+For each setter using Chrome or Edge on 64-bit Windows with .NET Framework 4.8
+1. Extract all files to a new folder. Run Install.cmd from that folder, as yourself.
+   The installer uses Microsoft's local C# compiler. No administrator rights needed.
+   If your workplace blocks local programs, ask your IT team to review these files.
+2. Open the hidden icons arrow on the taskbar. Right-click Omira Dialer Helper.
+   Choose Run a no-call check. Two sample windows will check focus without Zoom.
+3. Choose Start when I sign in if desired. Otherwise open Omira Dialer Helper
+   from Start each time you sign in. Keep Zoom signed in and minimized.
+4. Use Manual dial or Auto dialer at https://omiradata.com. When Zoom takes
+   focus during an outgoing dial, the helper tries to return you to Omira.
+   A brief flash is possible. Check the tray for the last switch handled.
+   To open Zoom deliberately, select it yourself. Pause the helper for troubleshooting.
+
+The helper checks window identity, time of last input, Omira's address and dial
+status. It does not collect keys, phone numbers, recordings or credentials. It
+has no network listener. It does not place calls, handle keypad tones or hang up.
+Those controls depend on your Omira phone connection. The helper cannot dismiss
+the separate Zoom Assistant widget or permission dialogs.
+
+To update, exit the tray app and run setup again. To remove, uncheck Start when
+I sign in, exit, remove the Omira Dialer Helper shortcut in Start and remove
+Omira Dialer Helper.exe in %LOCALAPPDATA%\Omira Data\Dialer Helper.

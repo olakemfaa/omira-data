@@ -5,6 +5,7 @@ import { Button, Card, Empty, Head, Load, Tag } from './ui.tsx'
 import { usePrivacy } from './privacy.tsx'
 import { callNow } from './phone.tsx'
 import { ZoomControls } from './zoomcontrols.tsx'
+import { DialerHelper } from './dialerhelper.tsx'
 import { showZoom, useZoomLine } from './zoomphone.ts'
 import { openPhone } from './ringcentral.tsx'
 
@@ -44,6 +45,7 @@ export default function ManualDial() {
           </div>
           <Button wide size="big" type="submit" kind="main" icon={Phone} disabled={!valid} busy={busy}>Call</Button>
         </form>
+        {provider === 'zoom' && <DialerHelper />}
       </Card>}
       <Card title="Your recent calls" text="Select a number to put it on the dial pad.">
         {recent.length ? <div className="list">{recent.map((c: Recent) =>

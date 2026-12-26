@@ -10,6 +10,7 @@ import { A, Button, Card, Dialog, Empty, Figures, Head, Icon, Load, Seg, Tag } f
 import { NowThere, ZonesLine } from './zones.tsx'
 import { useTick } from './clockcard.tsx'
 import { ZoomControls } from './zoomcontrols.tsx'
+import { DialerHelper } from './dialerhelper.tsx'
 import { cancelZoom, showZoom, waitForZoom, zoomReadyToDial } from './zoomphone.ts'
 import { clockFirst, ring, type PhoneEvent } from './phone.tsx'
 import { CampaignControls, activeCampaign, endCampaign, phoneError, readyClient } from './ringcentral.tsx'
@@ -173,7 +174,8 @@ export default function Dialer() {
   const t = x?.today, camp = x?.campaign, secs = s ? (Date.now() - Date.parse(s.state_at)) / 1000 : 0, fill = (b: string) => b.replace(/\{\{?\s*(your name|my name|caller)\s*\}?\}/gi, (get().session?.user?.name ?? '').split(' ')[0]!).replace(/\{\{?\s*(name|dm|dm_name|first name)\s*\}?\}/gi, l?.dm_name || 'there').replace(/\{\{?\s*(business|business_name|company)\s*\}?\}/gi, l?.business_name || '').replace(/\{\{?\s*(town|city)\s*\}?\}/gi, l?.town || '')
   const rc = x?.call?.provider === 'ringcentral', about = (x?.past?.length ?? 0) + (x?.comments?.length ?? 0) + (l?.notes ? 1 : 0), last = x?.last, mail = x?.mail, onCall = ['dialing', 'talking'].includes(s?.state)
   const strip: [string, string, string][] = t ? [['Dials', num(t.dials), x.goal ? `of ${num(x.goal)}` : ''], ['Spoke', num(t.spoken), t.connectRate !== null ? `${num(t.connectRate)}%` : ''], ['DMs', num(t.dms), ''], ['DM names', num(t.dm_names), ''], ['Emails got', num(t.emails), ''], ['Callbacks', num(t.callbacks), ''], ['Booked', num(t.bookings), x.bookingGoal ? `of ${num(x.bookingGoal)}` : ''], ['Emails sent', num(mail?.sent ?? 0), ''], ['Talk time', clock(t.talk), '']] : []
-  const set2 = <DialSettings mail={mail} auto={auto} onAuto={(v) => toggleAuto(v, true)} delay={delay} onDelay={changeDelay} saving={saving} />
+  const set2 = <><DialSettings mail={mail} auto={auto} onAuto={(v) => toggleAuto(v, true)} delay={delay} onDelay={changeDelay} saving={saving} />
+    {x?.provider === 'zoom' && <DialerHelper />}</>
   const numbers = <div className="stack">
       {t && <Figures items={[{ label: 'Dials', value: num(t.dials), note: x.goal ? `Campaign target · ${num(x.goal)}` : undefined }, { label: 'Spoke to someone', value: num(t.spoken), note: t.connectRate !== null ? `${num(t.connectRate)}% of dials` : undefined }, { label: 'Decision makers', value: num(t.dms) }, { label: 'Callbacks', value: num(t.callbacks) }, { label: 'Meetings booked', value: num(t.bookings), note: x.bookingGoal ? `Campaign target · ${num(x.bookingGoal)}` : undefined }, { label: 'Talk time', value: clock(t.talk) }]} />}
       {x?.setter && <div className="row wrap"><Tag tone={x.setter.met ? 'good' : 'idle'}>{x.setter.met ? 'Daily goal met' : 'Today'}</Tag>

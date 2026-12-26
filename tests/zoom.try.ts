@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { Settings } from 'luxon'
+import { unzipSync } from 'fflate'
 
 const dir = mkdtempSync(join(tmpdir(), 'omira-browser-phone-'))
 Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', PUBLIC_URL: '', SETUP_CODE: '', LOG_LEVEL: 'error' })
@@ -64,6 +65,25 @@ try {
     return f
   }
   let frame=await open('/sales/manual')
+  const helper = async () => {
+    const setupLink=page.getByText('Keep Omira in front on Windows',{exact:true})
+    if (!await page.evaluate(()=>/Windows/i.test(navigator.userAgent))) {
+      assert.equal(await setupLink.count(),0)
+      return
+    }
+    await setupLink.click()
+    assert.equal(await page.getByText('Download Windows helper').getAttribute('href'),'/omira-dialer-helper.zip')
+    await setupLink.click()
+  }
+  await helper()
+  const archive=await context.request.get(url+'/omira-dialer-helper.zip')
+  assert.equal(archive.status(),200)
+  const files=unzipSync(await archive.body())
+  assert.deepEqual(Object.keys(files).sort(),['Focus.cs','Install.cmd','Read me.txt','Tray.cs'])
+  for(const [file,body] of Object.entries(files)) {
+    assert.equal(Buffer.from(body).toString().replaceAll('\r',''), readFileSync('dialer-helper/'+file,'utf8').replaceAll('\r',''))
+  }
+  const signal = 'Dialing with Zoom | OMIRA DATA'
   await page.locator('.dock-pill').filter({hasText:'Zoom Phone'}).click()
   await page.locator('#zoom-embeddable-phone-iframe').waitFor({state:'visible'})
   await page.getByRole('button',{name:'Minimize Zoom Phone'}).click()
@@ -85,6 +105,7 @@ try {
   await page.locator('.manual-dial button[type="submit"]').click()
   const zoomHidden=async()=>assert.equal(await page.locator('.zoom-box').getAttribute('aria-hidden'),'true')
   const firstNumber=await dialed(1)
+  assert.equal(await page.title(),signal)
   await zoomHidden()
   assert.equal(firstNumber,'2015550112')
   await event('ended','unrelated',firstNumber,'inbound')
@@ -120,12 +141,14 @@ try {
   await until(()=>!!one("SELECT id FROM calls WHERE provider='zoom' AND provider_id='manual' AND connected_at IS NOT NULL AND ended_at IS NOT NULL"))
   assert.equal(count('SELECT COUNT(*) FROM calls'),1)
   await page.locator('.dock-pill').filter({hasText:'to finish'}).waitFor()
+  assert.equal(await page.title(),'Manual dial | OMIRA DATA')
   await zoomHidden()
   await page.locator('.dock-pill').click()
   await page.getByRole('heading',{name:'Calls to finish'}).waitFor()
   await zoomHidden()
   console.log('Manual call matched and ended once. Zoom stayed hidden through result review.')
   frame=await open('/sales/dialer')
+  await helper()
   await page.getByText('Test auto dialer',{exact:true}).click()
   await page.getByLabel('Test number').fill('2015550119')
   await page.getByRole('button',{name:'Start one test call'}).click()
@@ -152,6 +175,7 @@ try {
   const btn=(name:string)=>page.getByRole('button',{name,exact:true}).first()
   await btn('Call now').click()
   const number=await dialed(1)
+  assert.equal(await page.title(),signal)
   await event('ringing','auto1',number)
   await event('connected','auto1',number)
   await until(()=>current().state==='talking')
@@ -174,6 +198,7 @@ try {
   await event('ended','auto1',number)
   await until(()=>one("SELECT outcome FROM calls WHERE provider_id='auto1'")?.outcome==='Voicemail')
   const second=await dialed(2)
+  assert.equal(await page.title(),signal)
   assert.notEqual(second,number)
   await event('ended','auto1',number)
   await event('ringing','auto2',second)
@@ -184,6 +209,7 @@ try {
   await btn('Stop auto-dial').click()
   await event('ended','auto2',second)
   await until(()=>current().state==='ready')
+  assert.equal(await page.title(),'Dialer | OMIRA DATA')
   await page.waitForTimeout(3400)
   assert.equal(one("SELECT outcome FROM calls WHERE provider_id='auto2'").outcome,'Gatekeeper')
   assert.equal(count('SELECT count(*) FROM calls WHERE campaign_id=?',campaignId),2)

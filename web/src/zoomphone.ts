@@ -10,6 +10,7 @@ type Dial = {
   zoomId?: string
   connected: boolean
   restore?: () => void
+  clearTitle?: () => void
   ending?: { done: (error?: unknown) => void; result: Promise<void> }
   interference?: boolean
   timeout?: number
@@ -70,6 +71,7 @@ export function zoomLoaded(source:Window) {
 
 export function clearZoom() {
   disconnect()
+  current?.clearTitle?.()
   current?.ending?.done(new Error('Phone disconnected. Check the call before continuing.'))
   frame=null
   if(current) clearTimeout(current.timeout)
@@ -83,11 +85,26 @@ export function zoomReadyToDial() {
     throw new Error(current ? 'Finish the current call in Zoom Phone first.' : 'Open Zoom Phone and sign in before dialing.')
   }
 }
+// A short, data-free launch signal for the optional Windows tray app.
+// Leave a new page title alone if the caller navigates while dialing.
+function markLaunch(call: Dial) {
+  const title = document.title
+  const signal = 'Dialing with Zoom | OMIRA DATA'
+  if (!title.endsWith(' | OMIRA DATA')) return
+  document.title = signal
+  const timer = window.setTimeout(() => call.clearTitle?.(), 4500)
+  call.clearTitle = () => {
+    window.clearTimeout(timer)
+    if (document.title === signal) document.title = title
+    call.clearTitle = undefined
+  }
+}
 export function startZoom(id:string,number:string,campaign:boolean) {
   zoomReadyToDial()
   window.dispatchEvent(new Event('zoom-collapse'))
   const call:Dial={id,number,campaign,connected:false}
   if (document.hasFocus()) {
+    markLaunch(call)
     const ac = new AbortController()
     // Zoom can take focus just before or after ringing. Only try once at launch.
     call.restore = () => {
@@ -104,7 +121,8 @@ export function startZoom(id:string,number:string,campaign:boolean) {
     if(current !== call || call.zoomId) return
     toast('Zoom has not confirmed the call. Check the Phone tab in Zoom Workplace for a permission prompt.',{bad:true})
   },15000)
-  frame!.postMessage({type:'zp-make-call',data:{number,autoDial:true}},zoomOrigin)
+  try { frame!.postMessage({type:'zp-make-call',data:{number,autoDial:true}},zoomOrigin) }
+  catch (error) { cancelZoom(id); throw error }
 }
 export function cancelZoom(id:string) {
   if(current?.id!==id) return
@@ -112,6 +130,7 @@ export function cancelZoom(id:string) {
     throw new Error('This call reached Zoom Phone. Hang up in Zoom first.')
   }
   clearTimeout(current.timeout)
+  current.clearTitle?.()
   current=undefined
   publish()
 }
@@ -178,6 +197,7 @@ export function zoomMessage(event:MessageEvent) {
     publish()
   }
   else {
+    call.clearTitle?.()
     window.dispatchEvent(new Event('zoom-collapse'))
     ended.add(providerId)
     if(ended.size>128) ended.delete(ended.values().next().value!)
