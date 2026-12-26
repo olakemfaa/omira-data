@@ -1,3 +1,4 @@
+import { DialPractice } from './dialpractice.tsx'
 import { Objections, Snapshot } from './briefs.tsx'
 import { Readiness, Coverage } from './call-work.tsx'
 // The auto dialer: one lead after another, the script beside the call, and the result saved with one or two clicks.
@@ -11,7 +12,7 @@ import { NowThere, ZonesLine } from './zones.tsx'
 import { useTick } from './clockcard.tsx'
 import { ZoomControls } from './zoomcontrols.tsx'
 import { DialerHelper } from './dialerhelper.tsx'
-import { cancelZoom, showZoom, useZoomLine, waitForZoom, zoomReadyToDial } from './zoomphone.ts'
+import { saveZoomCancellation, showZoom, useZoomLine, waitForZoom, zoomReadyToDial } from './zoomphone.ts'
 import { clockFirst, ring, type PhoneEvent } from './phone.tsx'
 import { CampaignControls, activeCampaign, endCampaign, phoneError, readyClient } from './ringcentral.tsx'
 import { CallResult, DialSettings, FixLast } from './results.tsx'
@@ -81,7 +82,6 @@ export default function Dialer() {
       try {
         if (x?.provider === 'zoom') {
           if (a === 'dial' || a === 'test') zoomReadyToDial()
-          if (a === 'cancel') cancelZoom(body.callId)
           if (['dialing','talking'].includes(s?.state)) {
             if (a === 'ended' || a === 'missed') {
               setPhase('Hanging up')
@@ -105,7 +105,8 @@ export default function Dialer() {
         }
         if(a==='dial' && body.automatic && stopped.current) return
         setPhase(a === 'wrap' ? 'Saving result' : a === 'dial' ? 'Starting call' : 'Updating dialer')
-        const next = await api('POST', `/api/dialer/${a}`, body)
+        const send = () => api('POST', `/api/dialer/${a}`, body)
+        const next = await (a === 'cancel' && x?.provider === 'zoom' ? saveZoomCancellation(body.callId, send) : send())
         first.current = a === 'start' || a === 'test'; if (a === 'dial') { passed.current = 0; /* A call that works again after an error brings the automatic dialing back. */ if (broke.current) { broke.current = false; stopped.current = false; setHeld(false) } }
         setArmed(!!next.session && !['pause', 'stop', 'cancel'].includes(a))
         setWaiting(false)
@@ -200,7 +201,7 @@ export default function Dialer() {
       {t && x.goal > 0 && <div className="bar" aria-label={`${t.dials} of ${x.goal} dials`}><i style={{ transform: `scaleX(${Math.min(1, t.dials / x.goal)})` }} /></div>}
     </div>
   const lastLine = last && <div className="con-last"><span className="grow cut">Last: <b>{last.title}</b>, {last.outcome}{last.mail && RESULT_OF[last.mail.state] ? `, ${RESULT_OF[last.mail.state]}` : ''}</span>{last.mail?.state === 'waiting' && Date.parse(last.mail.send_at) - Date.now() > 5000 && <button type="button" className="link" onClick={() => void api('POST', `/api/outbox/${last.mail.id}/skip`).then(() => { stale('/api/outbox', '/api/dialer'); toast('That email will not go out') }).catch(oops)}>Stop the email</button>}<button type="button" className="link" onClick={() => setFix(last)}>Change</button></div>
-  return <div className={`page${inCall ? ' con-page' : ''}`}>{inCall ? <h1 className="sr">Dialer</h1> : <Head title="Dialer" text={s ? camp?.name : 'Choose a campaign and press Start calling.'}>{s && <Button icon={Square} busy={busy} onClick={() => to('stop')}>Stop for today</Button>}</Head>}
+  return <div className={`page${inCall ? ' con-page' : ''}`}>{inCall ? <h1 className="sr">Dialer</h1> : <Head title="Dialer" text={s ? camp?.name : 'Choose a campaign and press Start calling.'}>{x && !busy && !line.id && <DialPractice auto />}{s && <Button icon={Square} busy={busy} onClick={() => to('stop')}>Stop for today</Button>}</Head>}
     <Load of={d}>{() => inCall ? <div className="con" ref={box}>
       <div className="con-bar"><div className="con-now"><i className={`con-dot ${s.state}`} aria-hidden /><b role="status">{!auto ? 'Auto-dial off · ' + status : status}</b>{onCall && <b className="con-time" role="timer">{clock(secs)}</b>}<span className="soft cut">{camp?.name}</span></div>
         <dl className="con-strip" aria-label="Your numbers today">{strip.map(([k, v, n]) => <div key={k}><dt>{k}</dt><dd>{v}{n && <small>{n}</small>}</dd></div>)}</dl>
@@ -235,7 +236,7 @@ export default function Dialer() {
       {s?.state === 'empty' && <Card><Empty icon={Clock3} title="Nobody to call right now" text={x.why}><Button icon={Play} busy={busy} onClick={() => to('next')}>Check again</Button></Empty></Card>}
       {s && lastLine}
       <Card title="Calling settings">{set2}
-        {!s && user.role==='owner' && x.provider==='zoom' && <details><summary>Test auto dialer</summary>
+        {!s && user.role==='owner' && x.provider==='zoom' && <details><summary>Real Zoom test call</summary>
           <div className="stack"><p>One real Zoom call to your test number. No campaign leads or callbacks will be dialed.</p>
             <label>Test number<input className="in" type="tel" placeholder="10 digits" value={testNumber} onChange={e=>setTestNumber(e.target.value)} /></label>
             <Button disabled={!auto || !/^(?:\+?1)?[2-9]\d{9}$/.test(testNumber.trim())} busy={busy} onClick={()=>void to('test',{number:testNumber.trim()}).then(ok=>{if(ok)setTestNumber('')})}>Start one test call</Button>

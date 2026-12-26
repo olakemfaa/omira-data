@@ -69,12 +69,13 @@ useApp.subscribe((s, was) => {
 })
 export const canJoin = () => !!(get().session?.joining?.approve || get().session?.joining?.invite)
 /** Reads a page of data. Pass null to wait. */
-export function useGet<T = any>(url: string | null, every = 0) {
+export function useGet<T = any>(url: string | null, every = 0, latestOnly = false) {
+  const read = useRef(0)
   const access = useApp(s => accessKey(s.session))
   const [, draw] = useState(0), [error, setError] = useState<ApiError | null>(null), [busy, setBusy] = useState(false), last = useRef<string | null>(null)
-  const load = useCallback(async () => { if (!url) return; setBusy(true); try { const stamp = generation, value = await api('GET', url); if (stamp !== generation) return; kept.set(url, value); if (kept.size > 120) kept.delete(kept.keys().next().value!); if (last.current === url) setError(null) } catch (e) { if (last.current === url) setError(e as ApiError) } finally { setBusy(false); draw((x) => x + 1) } }, [url, access])
+  const load = useCallback(async () => { if (!url) return; const ticket = ++read.current; setBusy(true); try { const stamp = generation, value = await api('GET', url); if (stamp !== generation || (latestOnly && ticket !== read.current)) return; kept.set(url, value); if (kept.size > 120) kept.delete(kept.keys().next().value!); if (last.current === url) setError(null) } catch (e) { if (last.current === url && (!latestOnly || ticket === read.current)) setError(e as ApiError) } finally { if (!latestOnly || ticket === read.current) { setBusy(false); draw((x) => x + 1) } } }, [url, access, latestOnly])
   useEffect(() => { last.current = url; if (!url) return; setError(null); void load(); const w = watching.get(url) ?? new Set(); w.add(load); watching.set(url, w); const t = every ? setInterval(() => { if (!document.hidden) void load() }, every * 1000) : 0; return () => { w.delete(load); if (t) clearInterval(t) } }, [url, load, every])
-  const data = url ? (kept.get(url) as T | undefined) : undefined; return { data, error: data ? null : error, loading: !data && !error && !!url, busy, reload: load, put: (v: T) => { if (url) { kept.set(url, v); draw((x) => x + 1) } } }
+  const data = url ? (kept.get(url) as T | undefined) : undefined; return { data, error: data ? null : error, loading: !data && !error && !!url, busy, reload: load, put: (v: T) => { if (url) { if (latestOnly) { read.current++; setBusy(false) } kept.set(url, v); draw((x) => x + 1) } } }
 }
 /** Reads everything again that starts with one of these addresses. */
 /** The refresh button: reads everything on the screen again and keeps what somebody is typing. When the app itself has been updated, the page opens again in the new version. */

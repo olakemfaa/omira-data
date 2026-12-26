@@ -9,7 +9,7 @@ import { dialRingCentral, phoneError, readyClient, RingCentralWindow } from './r
 import { WrapUp } from './wrapup.tsx'
 
 import { ZoomControls } from './zoomcontrols.tsx'
-import { cancelZoom, checkZoomIdle, clearZoom, confirmOther, confirmZoomEnded, confirmZoomIdle, releaseNumber, syncZoom, startZoom, useZoomLine, zoomLoaded, zoomMessage, zoomOrigin as ZOOM } from './zoomphone.ts'
+import { saveZoomCancellation, checkZoomIdle, clearZoom, confirmOther, confirmZoomEnded, confirmZoomIdle, releaseNumber, syncZoom, startZoom, useZoomLine, zoomLoaded, zoomMessage, zoomOrigin as ZOOM } from './zoomphone.ts'
 const FRESH = ['/api/call', '/api/dashboard', '/api/setting', '/api/calls', '/api/sheets', '/api/r/leads', '/api/r/followups', '/api/r/meetings', '/api/hub', '/api/alerts']
 export type PhoneEvent = { event: 'ringing' | 'connected' | 'ended' | 'missed'; id?: string }
 /** Always use the provider and call record returned by the server for this dial. */
@@ -72,9 +72,9 @@ function ZoomWindow({ shown }: { shown: boolean }) {
 export function PhoneDock() {
   const layer = useRef<HTMLDialogElement>(null), [raise, setRaise] = useState(0)
   const [pinned, setPinned] = useState<string | null>(null)
-  const may = can('dialer', 2), d = useGet<any>(may ? '/api/call' : null, 15), [open, setOpen] = useState(false), [pad, setPad] = useState(false), [edit, setEdit] = useState<any>(null), [busy, act] = useAct(), x = d.data, live = x?.live, client = pinned ?? x?.rcClient, rc = client !== undefined, zoom = !rc && x?.provider === 'zoom', waiting: any[] = x?.waiting ?? [], need = waiting.filter((c) => !(x.ai && !c.proposal && !['failed'].includes(c.ai_state) && Date.now() - Date.parse(c.ended_at ?? c.started_at) < 20 * 60_000)), was = useRef(0); useTick(!!live)
+  const may = can('dialer', 2), d = useGet<any>(may ? '/api/call' : null, 15, true), [open, setOpen] = useState(false), [pad, setPad] = useState(false), [edit, setEdit] = useState<any>(null), [busy, act] = useAct(), x = d.data, live = x?.live, client = pinned ?? x?.rcClient, rc = client !== undefined, zoom = !rc && x?.provider === 'zoom', waiting: any[] = x?.waiting ?? [], need = waiting.filter((c) => !(x.ai && !c.proposal && !['failed'].includes(c.ai_state) && Date.now() - Date.parse(c.ended_at ?? c.started_at) < 20 * 60_000)), was = useRef(0); useTick(!!live)
   useEffect(()=>{ if (zoom && x?.recovery) syncZoom(x.recovery) },[zoom,x?.recovery])
-  const step = (s: string, id = live?.id, providerId?: string) => act(async () => { if (zoom && s === 'cancel') cancelZoom(id); d.put(await api('POST', `/api/call/${id}/${s}`, { providerId })); stale('/api/call/recent', ...FRESH.slice(1)) })
+  const step = (s: string, id = live?.id, providerId?: string) => act(async () => { const send = () => api('POST', `/api/call/${id}/${s}`, { providerId }); d.put(await (zoom && s === 'cancel' ? saveZoomCancellation(id,send) : send())); stale('/api/call/recent', ...FRESH.slice(1)) })
   useEffect(()=>{
     const collapse=()=>{setPad(false); setOpen(false)}
     addEventListener('zoom-collapse',collapse)

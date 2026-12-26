@@ -1,3 +1,4 @@
+import { DialPractice } from './dialpractice.tsx'
 import { useRef, useState } from 'react'
 import { Delete, Phone, PhoneCall } from 'lucide-react'
 import { ago, useAct, useGet, usePage } from './lib.ts'
@@ -21,7 +22,7 @@ export default function ManualDial() {
   const valid = !hidden && /^\+?[\d(). -]+$/.test(number) && (number.startsWith('+') ? /^[1-9]\d{6,14}$/.test(digits) : /^(1)?\d{10}$/.test(digits))
   const select = (value: string) => { setNumber(value); input.current?.focus() }
   return <div className="page">
-    <Head title="Manual dial" text="Call a number without a campaign." />
+    <Head title="Manual dial" text="Call a number without a campaign.">{!busy && !line.id && <DialPractice />}</Head>
     <Load of={d}>{({ provider, recent }) => <div className="manual-dial">
       {provider==='zoom' && line.id ? <Card title="In-call keypad"><ZoomControls key={line.id} id={line.id} full /></Card> : <Card title="Dial pad" acts={provider === 'ringcentral'
         ? <Button kind="plain" size="small" icon={PhoneCall} onClick={openPhone}>Open RingCentral</Button>

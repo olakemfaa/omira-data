@@ -240,7 +240,21 @@ export function startZoom(id:string,number:string,campaign:boolean,caution=false
   try { frame!.postMessage({type:'zp-make-call',data:{number,autoDial:true}},zoomOrigin) }
   catch (error) { cancelZoom(id,false); throw error }
 }
-export function cancelZoom(id:string, sent=true) {
+// Opening the phone can start a GET before cancellation reaches the server.
+// Keep the local hold and queue late provider events behind the write.
+export function saveZoomCancellation<T>(id:string, save:()=>Promise<T>) {
+  cancelZoom(id)
+  writing++
+  publish()
+  const task=changes.then(save).finally(()=>{
+    writing--
+    stale('/api/call')
+    publish()
+  })
+  changes=task.then(()=>{},()=>{})
+  return task
+}
+function cancelZoom(id:string, sent=true) {
   if(current?.id!==id) return
   if(current.zoomId) {
     showZoom()

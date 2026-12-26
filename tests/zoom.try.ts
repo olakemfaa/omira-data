@@ -105,6 +105,44 @@ try {
     console.error({dialFormat,eventFormat,lines:await page.locator('.zoom-box .zoom-end-hint').allTextContents()})
     throw Error('Timeout '+fn.toString()+' '+(await page.locator('body').innerText()).slice(-550))
   }
+  async function practice(auto:boolean) {
+    const before=count('SELECT COUNT(*) FROM calls')
+    const writes:string[]=[]
+    const track=(req:import('playwright-core').Request)=>{
+      if(req.method()!=='GET' && /\/api\/(call|dialer|r\/leads|meetings)/.test(req.url())) writes.push(req.url())
+    }
+    page.on('request',track)
+    const launch=page.getByRole('button',{name:'Test mode',exact:true})
+    await launch.click()
+    const box=page.locator('dialog[open]:not(.rc-layer)').filter({hasText:'Simulation only'})
+    const click=(name:string)=>box.getByRole('button',{name,exact:true}).click()
+    await click('Simulate call')
+    await click('Simulate answer')
+    await click('1')
+    await box.getByText('Keypad · 1').waitFor()
+    await box.getByLabel('Practice notes').fill('discard simulation')
+    if (!auto) await click('Hang up')
+    await click('Voicemail')
+    await box.getByText('Morgan · Demo Dental').waitFor()
+    if(auto) {
+      await box.getByText(/Ringing/).waitFor()
+      await click('Stop auto-dial')
+      await click('No answer')
+      await box.getByText(/Ready/).waitFor()
+    }
+    await click('Exit test mode')
+    await launch.click()
+    await box.getByText('0 of 3 completed').waitFor()
+    await click('Simulate call')
+    assert.equal(await box.getByLabel('Practice notes').inputValue(),'')
+    await click('Exit test mode')
+    page.off('request',track)
+    assert.deepEqual(writes,[])
+    assert.equal(count('SELECT COUNT(*) FROM calls'),before)
+    assert.equal(await frame.evaluate(()=>(window as any).logs.filter((x:any)=>x.type==='zp-make-call').length),0)
+    console.log('Practice cleared with no call requests or records:',auto?'auto':'manual')
+  }
+  await practice(false)
   await page.getByRole('textbox',{name:'Phone number'}).fill('(201) 555-0112')
   await page.locator('.manual-dial button[type="submit"]').click()
   const zoomHidden=async()=>assert.equal(await page.locator('.zoom-box').getAttribute('aria-hidden'),'true')
@@ -161,6 +199,35 @@ try {
       await route.fulfill({status:503,json:{error:{code:'test',message:'Simulated save failure'}}})
     })
     return attempts
+  }
+  // Reproduce a phone refresh that started before cancellation but arrives
+  // after the POST. A stale empty recovery list must not unblock a redial.
+  const cancelWithStaleRead=async(path:string)=>{
+    const before=await context.request.get(url+'/api/call')
+    assert.equal(before.status(),200)
+    const saved=page.waitForResponse(r=>r.url()===url+path && r.request().method()==='POST')
+    const read=page.waitForResponse(r=>r.url()===url+'/api/call' && r.headers()['x-test-stale']==='yes')
+    await page.route(url+'/api/call',async route=>{
+      await saved
+      await route.fulfill({response:before,headers:{'content-type':'application/json','x-test-stale':'yes'}})
+    },{times:1})
+    await btn('I did not place this call').click()
+    assert.equal((await saved).status(),200)
+    await (await read).finished()
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+    assert.ok(await panel.getByText(/Dialing paused/).isVisible(),'Stale phone refresh cleared the cancellation hold')
+    await btn('I confirmed the phone is idle').waitFor()
+    console.log('Stale pre-cancel response kept the line blocked:',path.includes('dialer')?'auto':'manual')
+  }
+  const clickEmbeddedEnd=async()=>{
+    // The cross-origin frame moves from off-screen after minimizing. Wait for
+    // Chrome to route pointer input to it before making exactly one real click.
+    const end=frame.getByTitle('End call')
+    await panel.locator('iframe').waitFor()
+    await end.hover()
+    await frame.locator('button[title="End call"]:hover').waitFor({timeout:3000})
+    await end.click()
+    assert.equal(await hangs(),1,'The embedded end button must receive exactly one click')
   }
   const reloadPanel=async()=>{
     await frame.goto(frame.url())
@@ -258,8 +325,7 @@ try {
       await page.getByRole('button',{name:'End call & keypad',exact:true}).first().click()
       await panel.getByText(/red phone below/).waitFor()
       assert.equal(await hangs(),0)
-      await frame.getByTitle('End call').click()
-      assert.equal(await hangs(),1)
+      await clickEmbeddedEnd()
     }
     simulateControls=false
     await repeatManual()
@@ -274,8 +340,7 @@ try {
     console.log('Manual dial without extension opens the phone inside Omira and files the matching end.')
     await repeatManual()
     await page.locator('.dock-pill.live').click()
-    await btn('I did not place this call').click()
-    await btn('I confirmed the phone is idle').waitFor()
+    await cancelWithStaleRead('/api/call/'+one("SELECT id FROM calls WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1").id+'/cancel')
     await collapse()
     await page.getByRole('textbox',{name:'Phone number'}).fill(firstNumber)
     await page.locator('.manual-dial button[type="submit"]').click()
@@ -375,7 +440,8 @@ try {
   }
   frame=await open('/sales/dialer')
   await helper()
-  await page.getByText('Test auto dialer',{exact:true}).click()
+  await practice(true)
+  await page.getByText('Real Zoom test call',{exact:true}).click()
   await page.getByLabel('Test number').fill('2015550119')
   await page.getByRole('button',{name:'Start one test call'}).click()
   assert.equal(await dialed(1),'2015550119')
@@ -475,7 +541,7 @@ try {
     await page.getByRole('button',{name:/^Voicemail/}).first().click()
     await panel.getByText(/Omira waits/).waitFor()
     assert.equal(await hangs(),0)
-    await frame.getByTitle('End call').click()
+    await clickEmbeddedEnd()
     await event('ended','wrong-line',third)
     assert.equal(current().state,'talking')
     await event('ended','auto3',third)
@@ -496,7 +562,7 @@ try {
       return dialed(1)
     }
     const cancelled=await startAuto()
-    await btn('I did not place this call').click()
+    await cancelWithStaleRead('/api/dialer/cancel')
     await until(()=>current().state==='ready')
     await collapse()
     await btn('Call now').click()
