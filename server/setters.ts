@@ -1,3 +1,4 @@
+import { biz } from './senders.ts'
 // Appointment setters: reminders nobody can miss (the scoreboard is in setterstats.ts),
 // and commissions paid on meetings that were held (₦15,000 to the setter who booked it, ₦5,000 to the setter leader).
 import { z } from 'zod'
@@ -45,6 +46,8 @@ export function meetingUnheld(m: any) {
 // ---------- reminders nobody can miss (run once a minute) ----------
 export function remindSales() {
   const t = Date.now(), iso = (ms: number) => new Date(ms).toISOString(), L = local(), d = today(), B = bosses()
+  if(B.length)for(const f of all(`SELECT f.lead_id,f.at FROM sales_flags f JOIN leads l ON l.id=f.lead_id WHERE f.workspace=? AND f.at BETWEEN ? AND ? AND coalesce(l.do_not_call,0)=0 AND l.deleted_at IS NULL AND coalesce(l.last_called_at,'')<f.at AND coalesce(l.stage,'') NOT IN ('Won','Lost','Meeting booked') AND (f.tags LIKE '%Urgent%' OR f.tags LIKE '%Positive reply%' OR f.tags LIKE '%Transfer ready%') AND NOT EXISTS(SELECT 1 FROM handoffs h WHERE h.lead_id=l.id AND h.workspace=f.workspace AND h.at>=f.at) LIMIT 100`,biz(),iso(t-86400000),iso(t-1800000)))
+    notify(B,{title:'Hot prospect waiting 30 minutes',body:'Check whether the setter needs help following up.',link:'/r/leads/'+f.lead_id,kind:'sales',once:'waiting:'+f.lead_id+':'+f.at,must:true})
   // Meetings: the evening before, the morning of, an hour before, 15 minutes before and when it starts. Everyone on it and the leaders and admins.
   for (const m of all("SELECT * FROM meetings WHERE status IN ('Scheduled','Confirmed') AND deleted_at IS NULL AND starts_at>? AND starts_at<?", iso(t - 15 * 60_000), iso(t + 2 * 864e5))) {
     const s = Date.parse(m.starts_at), who = [m.setter_id, m.closer_id, ...B], day = local(m.starts_at).toISODate(), link = `/r/meetings/${m.id}`, body = (tz: string) => `${m.title}${m.contact_name ? ` with ${m.contact_name}` : ''}, ${meetTime(m, tz)}`

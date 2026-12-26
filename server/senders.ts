@@ -74,9 +74,11 @@ export function why(e: any, a: Account | null): string {
   return `The email could not be sent (${line(t, 140)}).`
 }
 /** Sends one email. When the password stopped working, whoever can fix it is told once a day. */
-export async function post(a: Account, m: { to: string; subject: string; text: string; who?: string; stop?: string }): Promise<string> {
+export const pdf=z.object({name:z.string().max(160).regex(/\.pdf$/i),data:z.string().max(6990508).regex(/^JVBERi0[A-Za-z0-9+/]*={0,2}$/)})
+export type PDF=z.infer<typeof pdf>
+export async function post(a: Account, m: { to: string; subject: string; text: string; who?: string; stop?: string; pdf?:PDF; reply?:string }): Promise<string> {
   const t = open(a, unseal(a.pass)); try {
-    const r = await t.sendMail({ from: { name: line(m.who && !a.userId ? `${m.who}, ${a.name}` : a.name, 90), address: a.from }, to: m.to, subject: line(m.subject, 250), text: m.text, ...(m.stop ? { headers: { 'List-Unsubscribe': `<${m.stop}>` } } : {}) })
+    const r = await t.sendMail({ ...(m.reply?{inReplyTo:m.reply,references:[m.reply]}:{}), ...(m.pdf?{attachments:[{filename:m.pdf.name.replace(/[^a-zA-Z0-9. _-]/g,'_'),content:Buffer.from(m.pdf.data,'base64'),contentType:'application/pdf'}]}:{}), from: { name: line(m.who && !a.userId ? `${m.who}, ${a.name}` : a.name, 90), address: a.from }, to: m.to, subject: line(m.subject, 250), text: m.text, ...(m.stop ? { headers: { 'List-Unsubscribe': `<${m.stop}>` } } : {}) })
     if (a.userId && a.error) run('UPDATE mail_accounts SET error=NULL WHERE user_id=? AND workspace=?', a.userId, biz()); return String(r.messageId ?? '')
   } catch (e: any) {
     if (e?.code === 'EAUTH') { if (a.userId) run("UPDATE mail_accounts SET error='The password stopped working' WHERE user_id=? AND workspace=?", a.userId, biz()); notify(a.userId ?? admins(), { title: a.userId ? 'Connect your email again' : 'The email account needs its password again', body: a.userId ? `${a.from} did not accept its password any more, so your emails cannot go out.` : 'Emails after calls and meetings cannot go out until it is entered.', link: a.userId ? '/me' : '/admin/connections', kind: 'system', once: `mailauth:${a.userId ?? 'team'}:${today()}` }) }

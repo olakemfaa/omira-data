@@ -9,6 +9,19 @@ import { RESOURCES, type FieldType } from '../shared/schema.ts'
 let db: DatabaseSync | null = null, icl: DatabaseSync | null = null
 const numeric = new Set<FieldType>(['int', 'num', 'usd', 'ngn', 'percent', 'bool', 'rating'])
 const FIXED = `
+CREATE TABLE IF NOT EXISTS company_events(id TEXT PRIMARY KEY, workspace TEXT, category TEXT, title TEXT, color TEXT, starts TEXT, ends TEXT, series TEXT, pattern TEXT, until_day TEXT, notes TEXT, creator TEXT, shortlist TEXT);
+CREATE INDEX IF NOT EXISTS event_start ON company_events(workspace,category,starts);
+CREATE TABLE IF NOT EXISTS care_checks(workspace TEXT,client_id TEXT,step TEXT,at TEXT,editor TEXT,rating INTEGER,note TEXT,PRIMARY KEY(workspace,client_id,step));
+CREATE TABLE IF NOT EXISTS objection_uses(workspace TEXT,call_id TEXT,lead_id TEXT,answer TEXT,at TEXT,PRIMARY KEY(workspace,call_id,answer));
+CREATE INDEX IF NOT EXISTS objection_lead ON objection_uses(workspace,lead_id,at);
+
+CREATE TABLE IF NOT EXISTS sales_flags(workspace TEXT, lead_id TEXT, tags TEXT, owner TEXT, at TEXT, PRIMARY KEY(workspace,lead_id));
+CREATE TABLE IF NOT EXISTS handoffs(id TEXT PRIMARY KEY, workspace TEXT, lead_id TEXT, setter TEXT, closer TEXT, at TEXT, note TEXT, done TEXT);
+CREATE INDEX IF NOT EXISTS handoff_recipient ON handoffs(workspace,closer,at);
+CREATE TABLE IF NOT EXISTS sales_files(id TEXT PRIMARY KEY, workspace TEXT, creator TEXT, file TEXT, label TEXT, proposal TEXT, at TEXT, opened TEXT, downloaded TEXT, requested TEXT);
+CREATE INDEX IF NOT EXISTS proposals_file ON sales_files(workspace,proposal);
+CREATE TABLE IF NOT EXISTS closing_notes(workspace TEXT, entity TEXT, note TEXT, due TEXT, editor TEXT, stage TEXT, PRIMARY KEY(workspace,entity));
+
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, username TEXT UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', grants TEXT, brain_off TEXT, phone TEXT, timezone TEXT, avatar TEXT, prefs TEXT, mfa_secret TEXT, mfa_on INTEGER DEFAULT 0, recovery TEXT, zoom_email TEXT, created_at TEXT NOT NULL, last_login_at TEXT);
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, csrf TEXT NOT NULL, created_at TEXT, expires_at TEXT, last_seen TEXT, ip TEXT, agent TEXT);
 CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, kind TEXT, token_hash TEXT UNIQUE, email TEXT, name TEXT, role TEXT, user_id TEXT, staff_id TEXT, created_by TEXT, created_at TEXT, expires_at TEXT, used_at TEXT);
@@ -140,7 +153,7 @@ export function database() {
       for (const f of r.fields) if (!have.has(f.k)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); for (const x of EXTRA[r.key] ?? []) if (!have.has(x.split(' ')[0]!)) d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${x}`)
       for (const f of r.fields) if (f.t === 'ref' || f.t === 'user') d.exec(`CREATE INDEX IF NOT EXISTS ix_${r.key}_${f.k} ON ${r.key}(${f.k})`)
     }
-    d.exec('CREATE INDEX IF NOT EXISTS hiring_by_sheet ON hiring_checks(sheet_id, v, state); CREATE INDEX IF NOT EXISTS open_promises ON followups(lead_id, owner_id, due_at) WHERE status=\'Open\' AND deleted_at IS NULL; CREATE INDEX IF NOT EXISTS followups_due ON followups(due_at) WHERE status=\'Open\' AND deleted_at IS NULL; CREATE INDEX IF NOT EXISTS leads_added ON leads(created_at); CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_email ON leads(lower(email)) WHERE email IS NOT NULL; CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
+    d.exec('CREATE INDEX IF NOT EXISTS hiring_by_sheet ON hiring_checks(sheet_id, v, state); CREATE INDEX IF NOT EXISTS open_promises ON followups(lead_id, owner_id, due_at) WHERE status=\'Open\' AND deleted_at IS NULL; CREATE INDEX IF NOT EXISTS followups_due ON followups(due_at) WHERE status=\'Open\' AND deleted_at IS NULL; CREATE INDEX IF NOT EXISTS leads_hot ON leads(last_outcome) WHERE last_outcome IN (\'Interested\',\'Email requested\',\'Callback requested\'); CREATE INDEX IF NOT EXISTS leads_added ON leads(created_at); CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone_norm); CREATE INDEX IF NOT EXISTS leads_sheet ON leads(sheet_id, deleted_at, row_no); CREATE INDEX IF NOT EXISTS leads_next ON leads(next_call_at); CREATE INDEX IF NOT EXISTS leads_email ON leads(lower(email)) WHERE email IS NOT NULL; CREATE INDEX IF NOT EXISTS leads_stage ON leads(stage); CREATE INDEX IF NOT EXISTS leads_made ON leads(lead_at) WHERE lead_at IS NOT NULL')
     leadQuality(d)
     // Commissions on meetings that were held: one row per person per meeting, with the amount fixed when it was earned.
     d.exec(`CREATE TABLE IF NOT EXISTS commissions (id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, month TEXT NOT NULL, held_on TEXT, title TEXT, status TEXT NOT NULL DEFAULT 'Unpaid', paid_at TEXT, paid_by TEXT, marked_by TEXT, note TEXT, created_at TEXT, deleted_at TEXT);

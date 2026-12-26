@@ -2,7 +2,7 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { AppError, config, denied, seal, unseal } from './config.ts'
-import { all, insert, json, now, one, run, update, uuid } from './db.ts'
+import { all, insert, json, now, one, run, update, uuid, setting } from './db.ts'
 import { partAt } from '../shared/access.ts'
 import { GRANTS, MODULES, type Level, type ModuleKey, type Role } from '../shared/schema.ts'
 
@@ -15,7 +15,7 @@ export const randomToken = () => randomBytes(32).toString('base64url')
 
 export type Actor = { userId: string; role: Role; name: string; email: string; grants: Record<ModuleKey, Level>; brainOff: ModuleKey[]; staffId: string | null; sessionId: string; csrf: string; ip: string; timezone: string }
 const NOTHING = Object.fromEntries(Object.keys(MODULES).map((k) => [k, 0])) as Record<ModuleKey, Level>
-export function grantsFor(u: { role: Role; grants?: string | null; id?: string }): Record<ModuleKey, Level> { if (u.role === 'owner') return GRANTS.owner; const g = { ...startsWith(u), ...json<any>(u.grants, {}) }; g.watch = 0; if (u.role !== 'admin') g.team = 0; return g }
+export function grantsFor(u: { role: Role; grants?: string | null; id?: string }): Record<ModuleKey, Level> { if (u.role === 'owner') return GRANTS.owner; const g = { ...startsWith(u), ...(u.id&&u.id===setting('executive_admin_id',null)?{closing:3,cal_general:3,cal_meetings:3,cal_interviews:3}:{}), ...json<any>(u.grants, {}) }; g.watch = 0; if (u.role !== 'admin') g.team = 0; return g }
 /** A new account opens nothing until an admin turns it on. Somebody on the Nigerian team has the team clock-in from the first day. Only an Admin, whom the main admin chooses by name, starts with everything. */
 export const startsWith = (u: { role: Role; id?: string }): Record<ModuleKey, Level> => (u.role === 'admin' ? { ...GRANTS.admin } : ({ ...NOTHING, teamclock: u.id && staffOf(u.id) ? 1 : 0 } as Record<ModuleKey, Level>))
 export const staffOf = (userId: string) => one('SELECT id FROM staff WHERE user_id=? AND deleted_at IS NULL', userId)?.id ?? null

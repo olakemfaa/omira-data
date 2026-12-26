@@ -48,6 +48,17 @@ test('opened, looked at, and chosen', async () => {
   assert.equal((await req(null, 'POST', `/api/shortlist/${token}/pick`, { picks: [] })).s, 422); assert.equal((await req(sam, 'POST', `/api/shortlist/${token}/pick`, { picks: [0] })).s, 409); assert.deepEqual(ok(await req(null, 'POST', `/api/shortlist/${token}/pick`, { picks: [0], note: 'Tuesday works' })).names, ['Ada Okafor'])
   const y = ok(await req(sam, 'GET', `/api/shortlists/${list.id}`)); assert.deepEqual(y.picked, ['Ada Okafor']); assert.equal(y.picked_note, 'Tuesday works'); const f = one("SELECT * FROM followups WHERE lead_id=? AND kind='Next step'", list.lead_id)!; assert.match(f.reason, /Ada Okafor/); assert.equal(f.owner_id, sam.id); ok(await req(null, 'POST', `/api/shortlist/${token}/pick`, { picks: [1] })); assert.equal(count("SELECT COUNT(*) n FROM followups WHERE lead_id=?", list.lead_id), 1, 'one follow-up only')
 })
+test('a prospect books selected assistants together and the slot closes',async()=>{
+ const base='/api/shortlist/'+token,day=new Date(Date.now()+86400000*2).toISOString().slice(0,10)
+ const slots=ok(await req(null,'GET',base+'/slots?day='+day))
+ assert.equal(slots.length,24)
+ const b={picks:[0,1],slot:slots[0].at,note:'Test interview'}
+ const booked=ok(await req(null,'POST',base+'/pick',b))
+ assert.equal(booked.names.length,2);assert.match(booked.meeting,/8:00 AM/)
+ assert.equal((await req(null,'POST',base+'/pick',b)).s,409)
+ assert.equal(ok(await req(null,'GET',base+'/slots?day='+day)).length,23)
+ assert.equal(count('SELECT count(*) n FROM company_events WHERE shortlist=?',list.id),1)
+})
 test('sending, and the numbers', async () => {
   const x = ok(await req(sam, 'GET', `/api/shortlists/${list.id}`)); assert.match(x.message_ready.subject, /^Two virtual assistants we picked for Demo Cleaning$/); assert.match(x.message_ready.text, /^Hi Pat,/); assert.ok(x.message_ready.text.includes(list.link)); assert.match(x.message_ready.text, /and CV/); assert.doesNotMatch(x.message_ready.text, /video/); assert.doesNotMatch(x.message_ready.text, /\{\w+\}/)
   ok(await req(sam, 'POST', `/api/shortlists/${list.id}/send`, { email: true, to: 'pat@demo.test', subject: 'Hi', text: list.link, by_text: true, sms_to: '2125550101', sms: list.link })); assert.equal(all("SELECT 1 FROM outbox WHERE shortlist_id=? AND state='opened'", list.id).length, 2)

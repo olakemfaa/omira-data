@@ -88,7 +88,7 @@ export function callWork(route:Route) {
       WHEN ${known(c.max_attempts||4)} THEN 'Known from another sheet'
       WHEN NOT COALESCE((${eligible}),0) OR (? AND COALESCE(l.dm_name,'')='')
         OR NOT ((COALESCE(l.attempts,0)=0 AND l.next_call_at IS NULL) OR COALESCE(l.next_call_at,'z')<=?) THEN 'Resting or excluded'
-      ELSE 'Callable' END AS bucket FROM leads l WHERE l.deleted_at IS NULL AND l.sheet_id IN (${marks(S)})${areaSql(c)}`
+      ELSE 'Callable' END AS bucket FROM leads l WHERE l.deleted_at IS NULL AND l.sheet_id IN (${marks(S)})${areaSql(c)}${c.hiring_only?" AND EXISTS (SELECT 1 FROM job_ads j WHERE j.lead_id=l.id AND j.state<>'Gone' AND j.way IS NOT NULL)":""}`
     const params=[c.max_attempts||4,c.dm_only?1:0,clock.toUTC().toISO(),...S]
     const page=Math.max(0,Number.parseInt(q.query.page||'0')||0)
     return {counts:Object.fromEntries(all('SELECT bucket,COUNT(*) n FROM ('+sql+') GROUP BY bucket',...params).map(r=>[r.bucket,r.n])),

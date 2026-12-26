@@ -1,3 +1,4 @@
+import { Quick } from './briefs.tsx'
 // The result of a call inside the dialer. Everything is on the screen while they talk: what the setter got, how it went,
 // and one button that locks it in and goes on. When nobody answered, one press does all of it.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -74,6 +75,7 @@ export function CallResult({ call, lead, closers = [], mail, busy, on, live, wra
     <button type="button" className="link" disabled={busy} onClick={() => { void saveMail({ missed: true }).then(() => save({ outcome: ask, got: [], dmReached: false, mail: true })) }}>Always send it by itself, and never ask me again</button></div></section>
   return <section className={`card con-result${on ? '' : ' off'}`} aria-label="Result of the call">
     <div className="con-body">
+      {lead&&on&&<Quick key={lead.id} lead={lead} closers={closers} v={v} put={put} touch={onEdit}/>}
       <div className="con-part"><h3 id="con-got">What did you get?</h3><div className="con-got" role="group" aria-labelledby="con-got">{GOT.map(([k, t, I, d]) => <button key={k} type="button" className="con-tile" aria-pressed={!!g[k]} disabled={!on} onClick={() => tick(k)}>{g[k] ? <Tick size={18} aria-hidden /> : <I size={18} aria-hidden />}<span>{t}</span>{key(d)}</button>)}</div>
         {(g.email || g.dm_name) && <div className="con-two">{g.email && <input className="in" type="email" aria-label="Their email" autoFocus={!v.email} placeholder="Their email" value={v.email} onChange={(e) => put({ email: e.target.value })} />}{g.dm_name && <input className="in" aria-label="Decision maker's name" autoFocus={!v.name} placeholder="Decision maker's name" value={v.name} onChange={(e) => put({ name: e.target.value })} />}</div>}
         {g.booking && <div className="con-more"><b>When is the meeting?</b><When label="When is the meeting?" at={v.meetAt} onAt={(meetAt) => put({ meetAt })} leadId={lead?.id} closer={v.closer || undefined} /><div className="con-two"><Pick label="Who runs the meeting" any="Who runs it? Choose later" value={v.closer} options={closers.map((c) => [c.id, c.name])} onChange={(closer) => put({ closer })} /><Pick label="How you meet" value={v.mode} options={['Zoom', 'Phone', 'In person', 'Other']} onChange={(mode) => put({ mode })} /></div><input className="in" aria-label="What do they need help with?" placeholder="What do they need help with? (optional)" value={v.reason} onChange={(e) => put({ reason: e.target.value })} /></div>}

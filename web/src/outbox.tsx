@@ -1,3 +1,4 @@
+import { Attachment } from './attachment.tsx'
 // Messages that are ready to send: the details after a booked meeting, a short email to a business that did not pick up,
 // and the page where every one of them is kept with its numbers.
 import { useEffect, useRef, useState } from 'react'
@@ -23,11 +24,12 @@ const openText = (to: string, text: string) => { if (onPhone()) location.href = 
 
 // ---------- the box after a booked meeting ----------
 export function BookedBox({ d, onClose }: { d: any; onClose: () => void }) {
+  const [pdf,setPdf]=useState<any>()
   const [email, setEmail] = useState(!!d.to || !d.phone), [byText, setByText] = useState(!!d.phone && (d.may.text || onPhone())), [to, setTo] = useState<string>(d.to ?? ''), [phone, setPhone] = useState<string>(d.phone ?? ''), [subject, setSubject] = useState<string>(d.subject)
   const [topics, setTopics] = useState<string>(d.topics), [extra, setExtra] = useState(''), [hand, setHand] = useState<string | null>(null), [sms, setSms] = useState<string>(d.sms), [busy, act] = useAct(), [left, setLeft] = useState(false)
   const made = tidy(d.text.replace('{topics}', () => topics.trim().replace(/[.\s]+$/, '')).replace('{extra}', () => extra.trim())), body = hand ?? made, both = email && byText, my = useMyEmail(), ownApp = email && !(my ? my.ready : d.may.email)
   const send = () => act(async () => {
-    const r = await api('POST', `/api/outbox/${d.id}/send`, { email, by_text: byText, to: to.trim(), subject, text: body, sms_to: phone, sms }); fresh(); stale('/api/r/meetings')
+    const r = await api('POST', `/api/outbox/${d.id}/send`, { email, by_text: byText, to: to.trim(), subject, pdf:email?pdf:undefined,text: body, sms_to: phone, sms }); fresh(); stale('/api/r/meetings')
     if (ownApp) openEmail({ to: to.trim(), subject, text: body })
     if (byText && !d.may.text) { if (ownApp) { setLeft(true); return } openText(phone, sms) }
     if (r.text && !r.text.ok) toast(`${email ? 'The email went out, but the text did not. ' : ''}${r.text.error}`, { bad: true }); else toast(ownApp ? 'Opened in your email app. Press send there' : both ? 'Email and text sent' : email ? `Email sent to ${to.trim()}` : d.may.text ? 'Text sent' : 'The text is ready'); onClose()
@@ -43,7 +45,7 @@ export function BookedBox({ d, onClose }: { d: any; onClose: () => void }) {
       </div>
       {email && <section className="stack">
         {ownApp && <NoEmail x={my} />}
-        <div className="grid2"><Text label="Their email" type="email" value={to} onChange={setTo} need={!to.trim()} /><Text label="Subject" value={subject} onChange={setSubject} /></div>
+        <div className="grid2"><Text label="Their email" type="email" value={to} onChange={setTo} need={!to.trim()} /><Text label="Subject" value={subject} onChange={setSubject} /></div><Attachment set={setPdf}/>
         {hand === null ? <><Text long label="What you will talk about" value={topics} onChange={setTopics} help={d.hint ? undefined : 'It goes in the message below.'} />{d.hint && topics !== d.hint && <p className="out-hint"><span>Your note from the call: {d.hint}</span><button type="button" className="link" onClick={() => setTopics(d.hint)}>Use it</button></p>}
           <Text long label="Anything to add (optional)" value={extra} onChange={setExtra} /></> : null}
         <Field label="The email they get" help={hand === null ? 'You can also change the words here.' : undefined}>{(id) => <textarea id={id} className="in" rows={13} value={body} onChange={(e) => setHand(e.target.value)} />}</Field>
@@ -56,15 +58,16 @@ export function BookedBox({ d, onClose }: { d: any; onClose: () => void }) {
 
 // ---------- the email to a business that did not pick up ----------
 export function MissedBox({ d, onClose }: { d: any; onClose: () => void }) {
+  const [pdf,setPdf]=useState<any>()
   const [to, setTo] = useState<string>(d.to), [subject, setSubject] = useState<string>(d.subject), [text, setText] = useState<string>(d.text), [auto, setAuto] = useState(!!d.auto), [busy, act] = useAct(), my = useMyEmail(), here = my ? my.ready : d.may.email, hand = d.kind === 'job' || d.kind === 'intro'
   const turn = (v: boolean) => { setAuto(v); void api('PATCH', '/api/outbox/rules', { missed_auto: v }).then(() => { fresh(); toast(v ? 'From now on these go by themselves, 5 minutes after the call' : 'You choose each time') }).catch((e) => { setAuto(!v); oops(e) }) }
-  const send = () => act(async () => { await api('POST', `/api/outbox/${d.id}/send`, { to: to.trim(), subject, text }); fresh(); if (!here) openEmail({ to: to.trim(), subject, text }); toast(here ? `Email sent to ${to.trim()}` : 'Opened in your email app. Press send there'); onClose() })
+  const send = () => act(async () => { await api('POST', `/api/outbox/${d.id}/send`, { to: to.trim(), subject, text,pdf }); fresh(); if (!here) openEmail({ to: to.trim(), subject, text }); toast(here ? `Email sent to ${to.trim()}` : 'Opened in your email app. Press send there'); onClose() })
   const skip = () => act(async () => { await api('POST', `/api/outbox/${d.id}/skip`); fresh(); onClose() })
   return <Dialog wide title={`Email ${d.title}`} text={hand ? (d.jobs?.length ? `They are hiring: ${d.jobs.join(', ')}.` : 'Read it, change what you like, then send it.') : d.calls > 1 ? `You called ${d.calls} times and nobody picked up.` : 'You called and nobody picked up.'} onClose={onClose} foot={<>{hand ? <Button onClick={onClose}>Cancel</Button> : <Button busy={busy} onClick={() => void skip()}>Do not send</Button>}<Button kind="main" icon={Send} busy={busy} disabled={!to.trim()} onClick={() => void send()}>{here ? 'Send the email' : 'Open in my email'}</Button></>}><div className="stack out-box">
     {d.error && d.state === 'failed' && <Alert tone="bad">{d.error}</Alert>}
     {d.last && <Alert tone="info">{d.last.who ?? 'Somebody'} emailed them {when(d.last.at)}.</Alert>}
     {!here && <NoEmail x={my} />}
-    <div className="grid2"><Text label="To" type="email" value={to} onChange={setTo} /><Text label="Subject" value={subject} onChange={setSubject} /></div>
+    <div className="grid2"><Text label="To" type="email" value={to} onChange={setTo} /><Text label="Subject" value={subject} onChange={setSubject} /></div><Attachment set={setPdf}/>
     <Field label="Message">{(id) => <textarea id={id} className="in" rows={14} value={text} onChange={(e) => setText(e.target.value)} />}</Field>
     {d.may.auto && here && !hand && <Switch label="Send these by themselves from now on" value={auto} onChange={turn} />}
   </div></Dialog>

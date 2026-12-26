@@ -98,7 +98,8 @@ test('dialer: one lead at a time, results saved once, callbacks, three months, d
   assert.ok(ok(await req(setter, 'POST', '/api/hub/clock/break', {})).shift.break_at)
   assert.equal(ok(await req(setter, 'POST', '/api/hub/clock/back', {})).shift.break_at, null)
   ok(await req(boss, 'POST', '/api/r/playbook', { name: 'Main script', kind: 'Script', status: 'Approved', body: 'Hi, this is Sam with Omira Staffing.' })); camp = ok(await req(boss, 'POST', '/api/r/campaigns', { name: 'Cleaners', sheet_id: sheet, status: 'Running' })).row;
-  const weekend = time.DateTime.now().setZone('America/New_York').weekday > 5, v = ok(await req(setter, 'POST', '/api/dialer/start', { campaignId: camp.id })); if (weekend) { assert.equal(v.session.state, 'empty'); return }
+  const v = ok(await req(setter, 'POST', '/api/dialer/start', { campaignId: camp.id }))
+  // Outside local hours the queue still returns a lead, prioritising businesses at work.
   assert.equal(v.session.state, 'ready'); const second = ok(await req(manager, 'POST', '/api/dialer/start', { campaignId: camp.id })); assert.notEqual(second.lead.id, v.lead.id); ok(await req(manager, 'POST', '/api/dialer/stop', {}))
   const d = ok(await req(setter, 'POST', '/api/dialer/dial', {})); assert.equal(d.session.state, 'dialing'); assert.equal((await req(setter, 'POST', '/api/dialer/dial', {})).s, 409); assert.equal((await req(setter, 'POST', '/api/dialer/next', {})).s, 409); ok(await req(setter, 'POST', '/api/dialer/connected', {})); ok(await req(setter, 'POST', '/api/dialer/ended', {})); assert.equal((await req(setter, 'POST', '/api/dialer/stop', {})).s, 409); assert.equal((await req(setter, 'POST', '/api/dialer/wrap', { callId: d.call.id, wrap: { outcome: 'Callback requested' } })).s, 422)
   const wrap = { callId: d.call.id, wrap: { outcome: 'Not interested', notes: 'Has someone', seconds: 40 } }, n = ok(await req(setter, 'POST', '/api/dialer/wrap', wrap)); assert.equal(n.session.state, 'ready'); ok(await req(setter, 'POST', '/api/dialer/wrap', wrap)); const l = one('SELECT * FROM leads WHERE id=?', v.lead.id)!, f = all('SELECT * FROM followups WHERE lead_id=?', l.id); assert.equal(l.attempts, 1); assert.equal(f.length, 1); const gap = time.DateTime.fromISO(f[0].due_at).diff(time.DateTime.now(), 'months').months; assert.ok(gap > 2.8 && gap < 3.2)
@@ -894,6 +895,7 @@ test('setters: best leads first, deliverables on every call, reminders nobody mi
   ok(await req(setter, 'POST', `/api/meetings/${m}/result`, { held: false })); assert.equal(paid().length, 0)
   ok(await req(setter, 'POST', `/api/meetings/${m}/result`, { held: true })); assert.equal(paid().length, 2)
   assert.equal((await req(setter, 'GET', '/api/commissions')).s, 403); const cm = ok(await req(boss, 'GET', '/api/commissions')); assert.equal(cm.people.reduce((n: number, p: any) => n + p.earned, 0), 20000); assert.equal(cm.owed, 20000)
+  saveSetting('fx_manual', 1500)
   ok(await req(boss, 'POST', '/api/commissions/pay', { ids: cm.rows.map((r: any) => r.id), paid: true })); assert.equal(ok(await req(boss, 'GET', '/api/commissions')).owed, 0)
   ok(await req(boss, 'POST', `/api/meetings/${m}/result`, { held: false })); assert.equal(paid().length, 2); assert.ok(one("SELECT note FROM commissions WHERE meeting_id=? AND status='Paid'", m)!.note)
   // The leader's own bookings pay the setter share only, never the leader share as well.

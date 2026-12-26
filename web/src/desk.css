@@ -1,0 +1,119 @@
+.desk {
+  overflow-wrap: anywhere;
+}
+.desk-line,
+.desk-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.desk-item {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-block: 10px 16px;
+}
+.desk-item > .stack {
+  gap: 4px;
+}
+.desk summary,
+.desk-snap summary {
+  cursor: pointer;
+  color: var(--brand-text);
+  font-weight: 600;
+}
+.desk summary,
+.desk-snap {
+  margin-bottom: 12px;
+}
+.desk-math,
+.desk-snap[open] {
+  background: var(--picked);
+  padding: 16px;
+  border-radius: var(--r3);
+}
+.desk-live {
+  border-inline-start: 4px solid var(--brand);
+  margin-bottom: 10px;
+}
+.desk-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr);
+  gap: 16px;
+  align-items: start;
+}
+.desk-grid > .card {
+  max-height: 68vh;
+  overflow: auto;
+  gap: 6px;
+}
+.desk-row,
+.desk-month button {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  text-align: left;
+  border-radius: 10px;
+  cursor: pointer;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-width: 0;
+  align-content: start;
+  overflow: hidden;
+}
+.desk-row:hover,
+.desk-month button:hover {
+  background: var(--hover);
+}
+.desk-row[aria-pressed='true'],
+.desk-month button[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--picked);
+}
+.desk-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.desk-month small {
+  text-align: center;
+}
+.desk-month button {
+  min-height: 96px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.desk-month .today b {
+  color: var(--brand-text);
+  text-decoration: underline;
+}
+.desk-month span,
+.desk-event {
+  border-inline-start: 4px solid;
+  padding-inline-start: 8px;
+}
+.desk-month span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .desk-grid {
+    grid-template-columns: 1fr;
+  }
+  .desk-grid > .card:first-child {
+    max-height: 33vh;
+  }
+  .desk-month button {
+    padding: 6px;
+    min-height: 54px;
+  }
+  .desk-month span {
+    font-size: 0;
+    height: 6px;
+  }
+  .desk-month {
+    gap: 2px;
+  }
+}

@@ -1,3 +1,4 @@
+import { Objections, Snapshot } from './briefs.tsx'
 import { Readiness, Coverage } from './call-work.tsx'
 // The auto dialer: one lead after another, the script beside the call, and the result saved with one or two clicks.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -183,8 +184,8 @@ export default function Dialer() {
         </CallResult></div>
       <div className="con-right"><div className="missed-spot" ref={missedSpot} />{lastLine}
         <section className="card con-help"><header><Seg label="Help beside the call" value={tab} onChange={setTab} options={[['script', 'Script'], ['no', 'Objections'], ['about', about ? `About them (${about})` : 'About them']]} /></header><div className="con-read" key={`${l?.id}${tab}`} tabIndex={0} aria-label="Script and notes">
-          {tab === 'script' ? <>{l && <HiringNote key={l.id} id={l.id} />}{l?.also?.length > 0 && <AlsoOn rows={l.also} />}{x.script ? <><h3>{x.script.name}</h3><p className="pre">{fill(x.script.body)}</p></> : <p className="soft">No approved script yet. A manager can add one in <A to="/sales/playbook" className="link">Scripts and rules</A>.</p>}</>
-            : tab === 'no' ? x.objections.length ? x.objections.map((o: any) => <div key={o.name} className="con-no"><h3>{o.name}</h3><p className="pre">{fill(o.body)}</p></div>) : <p className="soft">No approved answers to objections yet.</p>
+          {tab === 'script' ? <>{l&&<Snapshot lead={l} past={x.past}/>}{l && <HiringNote key={l.id} id={l.id} />}{l?.also?.length > 0 && <AlsoOn rows={l.also} />}{x.script ? <><h3>{x.script.name}</h3><p className="pre">{fill(x.script.body)}</p></> : <p className="soft">No approved script yet. A manager can add one in <A to="/sales/playbook" className="link">Scripts and rules</A>.</p>}</>
+            : tab === 'no' ? x.objections.length ? <Objections call={x.call?.id} items={x.objections} fill={fill}/> : <p className="soft">No approved answers to objections yet.</p>
             : <>{l?.notes && <><h3>Lead notes</h3><p className="pre">{l.notes}</p></>}{(x.past.length > 0 || x.comments.length > 0) && <><h3>What happened before</h3><ul className="list">{x.past.map((p: any) => <li key={p.id}><span className="grow">{p.summary || p.notes || 'No notes'}<small>{when(p.started_at)} by {p.user}</small></span><Tag v={p.outcome} /></li>)}{x.comments.map((c: any, i: number) => <li key={i}><span className="grow">{c.body}<small>{c.who}, {ago(c.at)}</small></span></li>)}</ul></>}{!about && <p className="soft">Nothing yet. This is the first contact with them.</p>}</>}</div></section></div>
     </div> : <div className="stack">
       {(!s || s?.state==="paused") && <Coverage />}
