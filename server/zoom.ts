@@ -36,7 +36,28 @@ async function phoneRecording(r: any, tok?: string) {
   const profile = callProfile(String(r.call_id ?? r.call_log_id ?? r.id), /^in/i.test(r.direction) ? undefined : r.callee_number, r.date_time, person(r.owner?.email ?? r.user_email,r.owner?.id ?? r.user_id))
   return workspace.run(profile,()=>savePhoneRecording(r,tok))
 }
-async function savePhoneRecording(r: any, tok?: string) { const c = callFor({ callId: String(r.call_id ?? r.call_log_id ?? r.id), from: r.caller_number, to: r.callee_number, direction: r.direction, seconds: r.duration, at: r.date_time, email: r.owner?.email ?? r.user_email, zoomId: r.owner?.id ?? r.user_id }); if (c.file_id) return c; const data = await download(r.download_url, tok), s = store({ name: `zoom-call.mp3`, data }, { resource: 'calls', recordId: c.id }); update('calls', c.id, { file_id: s.id, ai_state: 'waiting', updated_at: now() }); enqueue('call', c.id); return c }
+function markEnded(c:any, seconds?:number, end?:string) {
+  if(c.ended_at || c.deleted_at) return
+  const duration = Math.max(0, Number(seconds ?? c.seconds) || 0)
+  const ended = (end && Date.parse(end)) || Date.parse(c.started_at) + duration * 1000
+  update('calls',c.id,{ended_at:new Date(ended).toISOString(), seconds:duration})
+}
+async function savePhoneRecording(r: any, tok?: string) {
+  const callId = r.call_id ?? r.call_log_id ?? r.id
+  if (!callId) throw new AppError(422,'zoom','A recording is missing its Zoom call ID.')
+  const c = callFor({ callId:String(callId), from:r.caller_number, to:r.callee_number, direction:r.direction,
+    seconds:r.duration, at:r.date_time, email:r.owner?.email ?? r.user_email, zoomId:r.owner?.id ?? r.user_id })
+  if (c.deleted_at) return false
+  markEnded(c,r.duration)
+  if (c.file_id) return false
+  const data = await download(r.download_url,tok)
+  // A webhook and a scheduled check can both download the same recording.
+  if (!one('SELECT id FROM calls WHERE id=? AND deleted_at IS NULL AND file_id IS NULL',c.id)) return false
+  const file = store({name:'zoom-call.mp3',data},{resource:'calls',recordId:c.id})
+  update('calls',c.id,{file_id:file.id,ai_state:'waiting',updated_at:now()})
+  enqueue('call',c.id)
+  return true
+}
 async function meeting(m: any, tok?: string) {
   return workspace.run(callProfile('meeting:'+m.uuid,undefined,undefined,null,String(m.id)),()=>saveMeeting(m,tok))
 }
@@ -54,14 +75,17 @@ handle('zoom', async (j) => {
   const e = one('SELECT * FROM zoom_events WHERE key=?', j.ref); if (!e) return; const b = json<any>(e.body, {}), o = b.payload?.object ?? {}, tok = b.download_token
   if (/^phone\.recording_completed/.test(e.event)) for (const r of o.recordings ?? [o]) await phoneRecording(r, tok)
   else if (/^phone\.recording_transcript_completed/.test(e.event)) { for (const r of o.recordings ?? [o]) { const c = one('SELECT * FROM calls WHERE provider_id=?', String(r.call_id)); void c } }
-  else if (/^phone\.(caller|callee)_ended/.test(e.event)) { workspace.run(callProfile(String(o.call_id),e.event.includes('caller') ? num(o.callee) : undefined, o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, person(undefined,o.caller?.user_id)),()=>{ const c = callFor({ callId: String(o.call_id), from: num(o.caller), to: num(o.callee), direction: e.event.includes('caller') ? 'outbound' : 'inbound', at: o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, seconds: o.answer_start_time && o.call_end_time ? Math.round((Date.parse(o.call_end_time) - Date.parse(o.answer_start_time)) / 1000) : 0, zoomId: (e.event.includes('caller') ? o.caller : o.callee)?.user_id }); if (e.event.includes('caller') && !o.answer_start_time) nobodyAnswered(c) }) }
+  else if (/^phone\.(caller|callee)_ended/.test(e.event)) { workspace.run(callProfile(String(o.call_id),e.event.includes('caller') ? num(o.callee) : undefined, o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, person(undefined,o.caller?.user_id)),()=>{ const c = callFor({ callId: String(o.call_id), from: num(o.caller), to: num(o.callee), direction: e.event.includes('caller') ? 'outbound' : 'inbound', at: o.ringing_start_time ?? o.answer_start_time ?? o.call_end_time, seconds: o.answer_start_time && o.call_end_time ? Math.round((Date.parse(o.call_end_time) - Date.parse(o.answer_start_time)) / 1000) : 0, zoomId: (e.event.includes('caller') ? o.caller : o.callee)?.user_id }); markEnded(c,c.seconds,o.call_end_time); if (e.event.includes('caller') && !o.answer_start_time) nobodyAnswered(c) }) }
   else if (/^recording\.(completed|transcript_completed)/.test(e.event)) await meeting(o, tok)
   run("UPDATE zoom_events SET state='done' WHERE key=?", j.ref)
 }, (j, m) => { run("UPDATE zoom_events SET state='failed', note=? WHERE key=?", m, j.ref) })
 /** Asks Zoom for anything the messages missed. */
 export async function sync(days = 2) {
   if (!keys()?.client) return { phone: 0, meetings: 0 }; const day = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), out = { phone: 0, meetings: 0 }, notes: string[] = []
-  try { let next = ''; do { const r = await api(`/phone/recordings?from=${day(days)}&to=${day(0)}&page_size=100${next ? `&next_page_token=${encodeURIComponent(next)}` : ''}`); for (const x of r.recordings ?? []) if (!one('SELECT 1 x FROM calls WHERE provider_id=? AND file_id IS NOT NULL', String(x.call_id ?? x.id))) { await phoneRecording(x); out.phone++ } next = r.next_page_token ?? '' } while (next) } catch (e) { notes.push(`Phone: ${(e as Error).message}`) }
+  try { let next = ''; do { const r = await api(`/phone/recordings?from=${day(days)}&to=${day(0)}&page_size=100${next ? `&next_page_token=${encodeURIComponent(next)}` : ''}`); for (const x of r.recordings ?? []) {
+    try { if (await phoneRecording(x)) out.phone++ }
+    catch { if (!notes.includes('Phone: Some recordings could not be imported. The next check will retry.')) notes.push('Phone: Some recordings could not be imported. The next check will retry.') }
+  } next = r.next_page_token ?? '' } while (next) } catch (e) { notes.push(`Phone: ${(e as Error).message}`) }
   try { let next = ''; do { const r = await api(`/accounts/me/recordings?from=${day(days)}&to=${day(0)}&page_size=100${next ? `&next_page_token=${encodeURIComponent(next)}` : ''}`); for (const m of r.meetings ?? []) if (!one('SELECT 1 x FROM calls WHERE provider_id=? AND (file_id IS NOT NULL OR segments IS NOT NULL)', `meeting:${m.uuid}`)) { await meeting(m); out.meetings++ } next = r.next_page_token ?? '' } while (next) } catch (e) { notes.push(`Meetings: ${(e as Error).message}`) }
   saveSetting('zoom_sync', { at: now(), ...out, notes }); if (notes.length) log('warn', 'zoom check had problems', { notes }); return { ...out, notes }
 }

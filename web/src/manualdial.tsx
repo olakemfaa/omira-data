@@ -4,6 +4,7 @@ import { ago, useAct, useGet, usePage } from './lib.ts'
 import { Button, Card, Empty, Head, Load, Tag } from './ui.tsx'
 import { usePrivacy } from './privacy.tsx'
 import { callNow } from './phone.tsx'
+import { showZoom } from './zoomphone.ts'
 import { openPhone } from './ringcentral.tsx'
 
 type Recent = { id: string; number: string; title: string; started_at: string; ended_at: string | null; outcome: string | null }
@@ -22,7 +23,7 @@ export default function ManualDial() {
     <Load of={d}>{({ provider, recent }) => <div className="manual-dial">
       <Card title="Dial pad" acts={provider === 'ringcentral'
         ? <Button kind="plain" size="small" icon={PhoneCall} onClick={openPhone}>Open RingCentral</Button>
-        : <Tag tone="idle">{provider === 'zoom' ? 'Zoom Phone' : 'Device phone'}</Tag>}>
+        : provider === 'zoom' ? <Button kind="plain" size="small" icon={PhoneCall} onClick={showZoom}>Open Zoom Phone</Button> : <Tag tone="idle">Device phone</Tag>}>
         <form className="stack" onSubmit={e => {
           e.preventDefault()
           if (valid && !busy) void act(() => callNow({ number }))

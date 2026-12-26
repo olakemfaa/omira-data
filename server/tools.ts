@@ -150,9 +150,10 @@ export function toolRoutes(route: Route) {
     finally{checking=false}
   })
   route('GET','/api/settings/services',{admin:true},a=>{
-    const sync=setting<any>('rc_sync',null)
+    const phone=phoneFor(a)
+    const sync=setting<any>(phone.provider==='ringcentral'?'rc_sync':'zoom_sync',null)
     return {
-      provider:phoneFor(a).provider, connected:rcReady(), sync:sync?.at, syncIssues:sync?.notes?.length||0,
+      provider:phone.provider, connected:phone.provider==='ringcentral'?rcReady():phone.records, sync:sync?.at, syncIssues:sync?.notes?.length||0,
       latest:listBackups()[0]?.at, checked:setting('last_test_restore',null), checking,
       jobs:all(`SELECT kind,MAX(CASE WHEN state='done' THEN finished_at END) success,
         SUM(state='failed') failed,SUM(state IN ('working','waiting')) pending,

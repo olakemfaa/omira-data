@@ -9,6 +9,7 @@ import { ago, ApiError, api, clock, copy, get, go, num, oops, set, stale, toast,
 import { A, Button, Card, Dialog, Empty, Figures, Head, Icon, Load, Seg, Tag } from './ui.tsx'
 import { NowThere, ZonesLine } from './zones.tsx'
 import { useTick } from './clockcard.tsx'
+import { cancelZoom, showZoom, waitForZoom, zoomReadyToDial } from './zoomphone.ts'
 import { clockFirst, ring, type PhoneEvent } from './phone.tsx'
 import { CampaignControls, activeCampaign, endCampaign, phoneError, readyClient } from './ringcentral.tsx'
 import { CallResult, DialSettings, FixLast } from './results.tsx'
@@ -59,6 +60,17 @@ export default function Dialer() {
     let blocked = false
     const ok = await act(async () => {
       try {
+        if (x?.provider === 'zoom') {
+          if (a === 'dial') zoomReadyToDial()
+          if (a === 'cancel') cancelZoom(body.callId)
+          if (['dialing','talking'].includes(s?.state)) {
+            if (a === 'ended' || a === 'missed') { showZoom(); return }
+            if (a === 'wrap') {
+              setPhase('Hang up in Zoom Phone to continue')
+              await waitForZoom(s.call_id)
+            }
+          }
+        }
         if (x?.call?.provider === 'ringcentral' && ['dialing', 'talking'].includes(s?.state)) {
           if (a === 'cancel' && activeCampaign(s.call_id)) throw new Error('This call is active. End it before continuing.')
           if (['ended', 'missed', 'wrap'].includes(a)) {
@@ -74,7 +86,7 @@ export default function Dialer() {
         first.current = a === 'start'; if (a === 'dial') { passed.current = 0; /* A call that works again after an error brings the automatic dialing back. */ if (broke.current) { broke.current = false; stopped.current = false; setHeld(false) } }
         setArmed(!['pause', 'stop', 'cancel'].includes(a))
         setWaiting(false)
-        if (a === 'dial' && body.automatic && stopped.current && next.call?.provider === 'ringcentral') {
+        if (a === 'dial' && body.automatic && stopped.current && ['ringcentral','zoom'].includes(next.call?.provider)) {
           d.put(await api('POST','/api/dialer/cancel',{callId:next.call.id}))
           return
         }
@@ -172,10 +184,11 @@ export default function Dialer() {
           <div className="con-dial"><span className="con-num"><b>{l.phone}</b><Icon small icon={Copy} label="Copy the number" onClick={() => copy(l.phone)} /></span>
             {s.state === 'ready' && <><Button kind="main" size="big" icon={Phone} busy={busy} onClick={() => dial()}>{count !== null ? count ? `Calling in ${count}` : 'Waiting for phone…' : 'Call now'}</Button>{count !== null ? <Button size="big" onClick={() => { setWaiting(true); setCount(null) }}>Wait</Button> : <Button size="big" icon={SkipForward} busy={busy} onClick={() => to('skip', { reason: 'Skipped by the caller' })}>Skip</Button>}</>}
             {s.state === 'dialing' && !rc && x.provider !== 'zoom' && <Button size="big" icon={PhoneCall} busy={busy} onClick={() => to('connected')}>They answered</Button>}
-            {s.state === 'talking' && <Button size="big" icon={PhoneOff} busy={busy} onClick={() => to('ended')}>End call</Button>}
+            {onCall && x.provider === 'zoom' && <Button size="big" icon={PhoneCall} onClick={showZoom}>Zoom Phone controls</Button>}
+            {s.state === 'talking' && x.provider !== 'zoom' && <Button size="big" icon={PhoneOff} busy={busy} onClick={() => to('ended')}>End call</Button>}
             {rc && s.call_id && <CampaignControls callId={s.call_id} />}
             {l.website && <a className="btn plain" href={/^https?:/.test(l.website) ? l.website : `https://${l.website}`} target="_blank" rel="noopener noreferrer"><Globe size={17} />Website</a>}
-            {s.state === 'dialing' && rc && <Button kind="plain" busy={busy} onClick={() => { setAuto(false); void to('cancel', { callId: s.call_id }) }}>I did not place this call</Button>}</div>
+            {s.state === 'dialing' && (rc || x.provider === 'zoom') && <Button kind="plain" busy={busy} onClick={() => { setAuto(false); void to('cancel', { callId: s.call_id }) }}>I did not place this call</Button>}</div>
           {l.promise && <p className="con-promise"><Clock3 size={16} /><span><b>You promised to call.</b> {[when(l.promise.due_at), l.promise.reason, l.promise.tries ? `Tried ${num(l.promise.tries)} ${l.promise.tries === 1 ? 'time' : 'times'}` : ''].filter(Boolean).join('. ')}</span></p>}
         </section>}
       <div className="con-left">
@@ -195,6 +208,7 @@ export default function Dialer() {
       {s?.state === 'empty' && <Card><Empty icon={Clock3} title="Nobody to call right now" text={x.why}><Button icon={Play} busy={busy} onClick={() => to('next')}>Check again</Button></Empty></Card>}
       {s && lastLine}
       <Card title="Calling settings">{set2}</Card>
+      {x.provider === 'zoom' && <div className="row wrap"><Button onClick={showZoom}>Open Zoom Phone</Button><small className="soft">{x.records ? 'Zoom recording sync connected' : 'Recording sync is off. Connect Zoom in Admin to score calls.'}</small></div>}
       {!embedded && <p className="faint">Calls open in the phone app on this device. If your browser asks to open it, choose Open first, then come back here. Ask an admin about browser calling in Connections.</p>}</div>}</Load>
     {settings && <Dialog title="Calling settings" text="The calls wait while this is open." onClose={() => setSettings(false)} foot={<Button kind="main" onClick={() => setSettings(false)}>Done</Button>}>{set2}</Dialog>}
     {fix && <FixLast last={fix} closers={x?.closers ?? []} onClose={() => setFix(null)} />}</div>

@@ -50,11 +50,11 @@ export function callRoutes(route: Route) {
     const c = newCall({ ...dialProvider(a, b.rcClient), user_id: a.userId, lead_id: lead?.id ?? null, number, ...(lead ? {} : { title: b.title || number }) }); q.note({ action: 'Called a business', target: c.title, link: lead ? `/r/leads/${lead.id}` : undefined }); return { ...state(a), dial }
   })
   route('POST', '/api/call/:id/:step', { ...W, body: z.object({ providerId: z.string().max(200).optional() }) }, (a, q) => {
-    const c = mine(a, q.params.id!), x = q.params.step!, id = c.provider !== 'ringcentral' && q.body.providerId && !one('SELECT 1 x FROM calls WHERE provider_id=? AND id<>?', q.body.providerId, c.id) ? { provider_id: q.body.providerId, provider: 'zoom' } : {}; if (c.confirmed_at) return state(a)
+    const c = mine(a, q.params.id!), x = q.params.step!, id = c.provider !== 'ringcentral' && q.body.providerId && !one('SELECT 1 x FROM calls WHERE provider_id=? AND id<>?', q.body.providerId, c.id) ? { provider_id: q.body.providerId, provider: 'zoom' } : {}; if (c.confirmed_at || (q.body.providerId && c.provider_id && c.provider_id !== q.body.providerId)) return state(a)
     if (x === 'connected') { if (!c.connected_at) update('calls', c.id, { connected_at: now(), ...id }) }
     else if (x === 'missed') { update('calls', c.id, { ended_at: now(), seconds: 0, connected_at: null, ...id }); finishCall(a, c.id, { outcome: 'No answer' }); update('calls', c.id, { ai_note: 'Filed on its own. Nobody answered' }) }
     else if (x === 'ended') { const t = now(); if (!c.ended_at) update('calls', c.id, { ended_at: t, seconds: c.connected_at ? Math.max(1, Math.round((Date.parse(t) - Date.parse(c.connected_at)) / 1000)) : null, ...id }); if (c.provider !== 'ringcentral' && zoomReady()) lookSoon() }
-    else if (x === 'cancel') { if (!c.file_id && !c.media_url && !c.connected_at) update('calls', c.id, { deleted_at: now() }) } else throw notFound()
+    else if (x === 'cancel') { if (!c.file_id && !c.media_url && !c.connected_at && !c.provider_id) update('calls', c.id, { deleted_at: now() }) } else throw notFound()
     return state(a)
   })
 }

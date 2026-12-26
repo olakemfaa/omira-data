@@ -47,5 +47,5 @@ export function dialProvider(a: Actor, readyClient?: string) {
     return { provider: 'ringcentral' }
   }
   if (readyClient !== undefined) throw new AppError(409, 'rc_phone', 'Your phone settings changed. Check your phone before calling again.')
-  return {}
+  return phone.provider === 'zoom' ? { provider: 'zoom' } : {}
 }

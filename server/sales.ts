@@ -6,6 +6,7 @@ import * as chrono from 'chrono-node'
 import { AppError, denied, notFound } from './config.ts'
 import { all, count, insert, json, now, one, run, saveSetting, setting, tx, update, uuid } from './db.ts'
 import { noResult } from './callnow.ts'
+import { lookSoon, zoomReady } from './zoom.ts'
 import { dialProvider, phoneFor } from './phone.ts'
 import { part, level, need, type Actor } from './auth.ts'
 import { csv, sendFile, type Route } from './http.ts'
@@ -173,7 +174,11 @@ export function salesRoutes(route: Route) {
     const s = session(a), x = q.params.action!; if (!s) throw new AppError(409, 'no_session', 'Choose a campaign to start calling.'); const busy = ['dialing', 'talking', 'wrapping'].includes(s.state)
     if (x === 'dial' || x === 'next') onTheClock(a)
     if (q.body.callId && q.body.callId !== s.call_id && ['connected', 'ended', 'missed'].includes(x)) return full(a)
-    const zoomId = q.body.providerId && one('SELECT provider FROM calls WHERE id=?', s.call_id)?.provider !== 'ringcentral' ? { provider_id: q.body.providerId, provider: 'zoom' } : {}
+    const current = s.call_id && one('SELECT provider,provider_id FROM calls WHERE id=?',s.call_id)
+    if (q.body.providerId && current?.provider_id && current.provider_id !== q.body.providerId) return full(a)
+    const zoomId = q.body.providerId && current?.provider !== 'ringcentral' &&
+      !one('SELECT id FROM calls WHERE provider_id=? AND id<>?',q.body.providerId,s.call_id)
+      ? { provider_id: q.body.providerId, provider: 'zoom' } : {}
     if (x === 'dial') {
       if((q.body.expectedLead && q.body.expectedLead!==s.lead_id) || (q.body.expectedAt && q.body.expectedAt!==s.state_at))
         throw new AppError(409,'stale','The queue changed. Check the current lead before continuing.')
@@ -189,14 +194,14 @@ export function salesRoutes(route: Route) {
         throw new AppError(409,'assigned','Assigned to another caller. Skip this lead.')
       const c = newCall({ ...dialProvider(a, q.body.rcClient), lead_id: l.id, user_id: a.userId, campaign_id: s.campaign_id, session_id: s.id }); run('UPDATE lead_leases SET until=? WHERE lead_id=?', new Date(Date.now() + 2 * 36e5).toISOString(), l.id); move(s, 'dialing', { call_id: c.id }); q.note({ action: 'Dialed a lead', target: l.business_name, link: `/r/leads/${l.id}` }) }
     else if (x === 'cancel') {
-      const call = one("SELECT * FROM calls WHERE id=? AND user_id=? AND provider='ringcentral'", s.call_id, a.userId)
-      if (s.state !== 'dialing' || !call || call.id !== q.body.callId || call.connected_at || call.media_url || call.file_id)
-        throw new AppError(409, 'state', 'Only an unplaced RingCentral call can be canceled.')
+      const call = one("SELECT * FROM calls WHERE id=? AND user_id=? AND provider IN ('ringcentral','zoom')", s.call_id, a.userId)
+      if (s.state !== 'dialing' || !call || call.id !== q.body.callId || call.provider_id || call.connected_at || call.media_url || call.file_id)
+        throw new AppError(409, 'state', 'Only an unplaced call can be canceled.')
       update('calls', call.id, { deleted_at: now() })
       move(s, 'ready', { call_id: null })
     }
-    else if (x === 'connected') { if (s.state === 'dialing') { update('calls', s.call_id, { connected_at: now() }); move(s, 'talking') } }
-    else if (x === 'ended') { if (s.state === 'dialing' || s.state === 'talking') { const c = one('SELECT * FROM calls WHERE id=?', s.call_id); update('calls', s.call_id, { ended_at: now(), seconds: c.connected_at ? Math.round((Date.now() - Date.parse(c.connected_at)) / 1000) : 0, ...zoomId }); move(s, 'wrapping') } }
+    else if (x === 'connected') { if (s.state === 'dialing') { update('calls', s.call_id, { connected_at: now(), ...zoomId }); move(s, 'talking') } }
+    else if (x === 'ended') { if (s.state === 'dialing' || s.state === 'talking') { const c = one('SELECT * FROM calls WHERE id=?', s.call_id); update('calls', s.call_id, { ended_at: now(), seconds: c.connected_at ? Math.round((Date.now() - Date.parse(c.connected_at)) / 1000) : 0, ...zoomId }); if (c.provider === 'zoom' && zoomReady()) lookSoon(); move(s, 'wrapping') } }
     else if (x === 'missed') { if (s.state === 'dialing' || s.state === 'talking') { update('calls', s.call_id, { ended_at: now(), seconds: 0, connected_at: null, ...zoomId }); const c = finishCall(a, s.call_id, { outcome: 'No answer' }); update('calls', c.id, { ai_note: 'Filed on its own. Nobody answered' }); q.note({ action: 'Finished a call: No answer', target: c.title, link: `/sales/calls/${c.id}` }); load(a, s) } }
     else if (x === 'later') { if (s.state !== 'wrapping' || !s.call_id) throw new AppError(409, 'state', 'End the call first.'); const ph = phoneFor(a); if (!ph.ai) throw new AppError(409, 'recording', ph.records ? 'The AI cannot read calls right now. Choose the result yourself.' : 'The AI needs a recording for this. Choose the result or connect the recording service.'); update('calls', s.call_id, { ai_note: 'Waiting for the recording' }); if (s.lead_id) { run('UPDATE leads SET next_call_at=? WHERE id=?', new Date(Date.now() + 864e5).toISOString(), s.lead_id); run("UPDATE followups SET due_at=?, updated_at=? WHERE lead_id=? AND status='Open' AND deleted_at IS NULL AND due_at<=?", new Date(Date.now() + 2 * 36e5).toISOString(), now(), s.lead_id, new Date(Date.now() + 2 * 36e5).toISOString()); syncNext(s.lead_id); run('DELETE FROM lead_leases WHERE lead_id=?', s.lead_id) } load(a, s) }
     else if (x === 'wrap') { if (!s.call_id || (q.body.callId && q.body.callId !== s.call_id)) { const done = q.body.callId && one('SELECT confirmed_at FROM calls WHERE id=? AND user_id=?', q.body.callId, a.userId); if (done?.confirmed_at) return full(a); throw new AppError(409, 'state', 'There is no call to finish.') } if (!q.body.wrap) throw new AppError(422, 'result', 'Choose what happened on the call.'); if (s.state !== 'wrapping') {
