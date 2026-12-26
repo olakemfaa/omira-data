@@ -3,7 +3,7 @@ import { A, Button, Dialog, Head, Load, Seg, Text } from './ui.tsx'
 import { api, can, useAct, useGet } from './lib.ts'
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 const categories = ['general', 'meetings', 'interviews', 'holidays', 'birthdays'] as const
-const names = { general: 'Company', meetings: 'Meetings', interviews: 'Interviews', holidays: 'Holidays', birthdays: 'Birthdays' }
+const names = { general: 'Company', meetings: 'Team meetings', interviews: 'Interviews', holidays: 'Holidays', birthdays: 'Birthdays' }
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 const date = (s: string) => new Date(s + 'T12:00:00Z')
 function shift(day: string, n: number) {
@@ -56,15 +56,15 @@ export function Calendar() {
     act(async () => {
       const { old, ...data } = v
       if (remove && !confirm(data.series ? 'Delete this entire series?' : 'Delete this event?')) return
-      await api('POST', '/api/company-calendar' + (remove ? '/delete' : ''), data)
+      const result = await api('POST', '/api/company-calendar' + (remove ? '/delete' : ''), data)
       edit(null)
-      select(data.start.slice(0, 10))
+      select(result.firstDay ?? data.start.slice(0, 10))
       d.reload()
     })
   if (!options.length) return <p>Ask an admin for calendar access.</p>
   return (
     <div className="stack">
-      <Head title="Company calendar" text="Eastern time · Holidays and observances don’t block bookings.">
+      <Head title="Company calendar" text="Team meetings, interviews and company events · Eastern time">
         {writes.length > 0 && (
           <Button kind="main" icon={Plus} onClick={() => begin()}>
             Add event
@@ -183,7 +183,7 @@ export function Calendar() {
           <div className="stack">
             <Text label="Title" value={v.title} onChange={(title) => change({ title })} />
             <label>
-              Visible to people who can see
+              Event type and visibility
               <select className="in" value={v.category} onChange={(e) => change({ category: e.target.value })}>
                 {writes.map((k) => (
                   <option key={k} value={k}>
@@ -229,11 +229,16 @@ export function Calendar() {
               <label>
                 Repeat
                 <select className="in" value={v.pattern} onChange={(e) => change({ pattern: e.target.value })}>
-                  {['Once', 'Daily', 'Weekly', 'Biweekly', 'Monthly'].map((p) => (
-                    <option key={p}>{p}</option>
+                  {['Once', 'Daily', 'Weekdays', 'Weekly', 'Biweekly', 'Monthly'].map((p) => (
+                    <option key={p} value={p}>
+                      {p === 'Weekdays' ? 'Weekdays (Monday–Friday)' : p}
+                    </option>
                   ))}
                 </select>
               </label>
+            )}
+            {v.pattern === 'Weekdays' && v.start && [0, 6].includes(date(v.start.slice(0, 10)).getUTCDay()) && (
+              <small className="soft">This series starts on the following Monday.</small>
             )}
             {v.pattern !== 'Once' && (
               <Text type="date" label="Repeat through · up to one year" value={v.until} onChange={(until) => change({ until })} />

@@ -162,12 +162,169 @@ function Board({ r, field, rows, counts, open, edit, reload, loading }: { r: Res
   if (loading) return <div className="wait" style={{ height: 320 }} />; const amount = r.fields.some((x) => x.k === 'amount') && can('pipeline', 1)
   return <div className="board">{f.opts!.map((o) => { const L = rows.filter((x) => val(x) === o), sum = amount ? L.reduce((n, x) => n + Number(x.amount ?? 0), 0) : 0; return <section key={o} className={`lane ${over === o ? 'over' : ''}`} aria-label={o} onDragOver={(e) => { if (held) { e.preventDefault(); setOver(o) } }} onDragLeave={() => setOver('')} onDrop={(e) => { e.preventDefault(); setOver(''); void move(held, o) }}><header>{o} <span className="soft">{num(counts?.[o] ?? L.length)}</span>{sum > 0 && <small>{usd(sum)}</small>}</header>{L.map((x) => <div key={x.id} className={`tile ${held === x.id ? 'held' : ''}`} draggable={edit} onDragStart={() => setHeld(x.id)} onDragEnd={() => setHeld('')} role="button" tabIndex={0} onClick={() => open(x.id)} onKeyDown={(e) => { const i = f.opts!.indexOf(o); if (e.key === 'Enter') open(x.id); else if (edit && e.key === 'ArrowRight' && f.opts![i + 1]) void move(x.id, f.opts![i + 1]!); else if (edit && e.key === 'ArrowLeft' && i > 0) void move(x.id, f.opts![i - 1]!) }}><b>{titleOf(r, x)}</b>{r.fields.filter((c) => c.list && ![r.title, field, 'email', 'phone', 'gender', 'birthday'].includes(c.k) && x[c.k]).slice(0, 4).map((c) => <small key={c.k}><Show f={c} row={x} /></small>)}{edit && <div className="row" style={{ marginTop: 6 }} onClick={(e) => e.stopPropagation()}><span className="faint grow">{ago(x.updated_at)}</span><Pop end label="Move to" button={(b) => <button className="link" style={{ fontSize: 13 }} {...b}>Move</button>}>{(close) => f.opts!.filter((y) => y !== o).map((y) => <button key={y} className="item" onClick={() => { close(); void move(x.id, y) }}>{y}</button>)}</Pop></div>}</div>)}{!L.length && <p className="faint" style={{ padding: '4px 6px' }}>Nothing here</p>}</section> })}</div>
 }
-export function MonthView({ r, fixed, open, add }: { r: Resource; fixed: Record<string, string>; open: (id: string) => void; add?: (day: string) => void }) {
-  const [m, setM] = useState(todayIso().slice(0, 7)), first = new Date(m + '-01T12:00:00Z'), lead = (first.getUTCDay() + 6) % 7, n = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(), step = (d: number) => { const x = new Date(first); x.setUTCMonth(x.getUTCMonth() + d); setM(x.toISOString().slice(0, 7)) }, stamp = r.fields.find((f) => f.k === r.date)!.t === 'datetime', end = new Date(first); end.setUTCMonth(end.getUTCMonth() + 1)
-  const d = useGet<any>(`/api/r/${r.key}${qs({ ...fixed, [`f.${r.date}.gte`]: stamp ? new Date(first.getTime() - 864e5).toISOString() : m + '-01', [`f.${r.date}.lte`]: stamp ? new Date(end.getTime() + 864e5).toISOString() : m + '-31', size: 200, sort: r.date, counts: 0 })}`), by = useMemo(() => { const o: Record<string, any[]> = {}; for (const x of d.data?.rows ?? []) { const v = x[r.date!], k = stamp ? new Intl.DateTimeFormat('en-CA', { timeZone: get().session?.user?.timezone || undefined }).format(new Date(v)) : v; (o[k] ??= []).push(x) } return o }, [d.data]), wide = useWide(760), today = todayIso(), days = Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`)
-  return <section className="card flush"><header style={{ paddingBottom: 12 }}><h2>{monthName(m)}</h2><Button size="small" onClick={() => step(-1)}>Earlier</Button><Button size="small" onClick={() => setM(today.slice(0, 7))}>This month</Button><Button size="small" onClick={() => step(1)}>Later</Button></header>
-    {wide ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0,1fr))', borderTop: '1px solid var(--line)' }}>{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => <b key={x} className="soft" style={{ padding: '8px 10px', fontSize: 13.5 }}>{x}</b>)}{Array.from({ length: lead }, (_, i) => <div key={'b' + i} style={{ background: 'var(--sunk)', borderTop: '1px solid var(--line)' }} />)}{days.map((x) => <div key={x} style={{ minHeight: 104, padding: 6, borderTop: '1px solid var(--line)', borderLeft: '1px solid var(--line)', minWidth: 0 }}><button className="faint" style={x === today ? { background: 'var(--brand)', color: 'var(--on-brand)', borderRadius: 12, padding: '0 8px', fontWeight: 700 } : { padding: '0 4px' }} aria-label={`Add on ${day(x)}`} disabled={!add} onClick={() => add?.(stamp ? new Date(x + 'T15:00:00Z').toISOString() : x)}>{Number(x.slice(8))}</button>{(by[x] ?? []).slice(0, 4).map((y) => <button key={y.id} className="cut" style={{ display: 'block', width: '100%', background: 'var(--picked)', borderRadius: 4, padding: '2px 6px', marginTop: 3, fontSize: 13 }} title={stamp ? `${titleOf(r, y)}. ${bothWhen(y[r.date!], y.tz)}` : titleOf(r, y)} onClick={() => open(y.id)}>{stamp && <b>{time(y[r.date!])} </b>}{titleOf(r, y)}</button>)}{(by[x]?.length ?? 0) > 4 && <span className="faint">and {by[x]!.length - 4} more</span>}</div>)}</div>
-      : <div className="list pad">{days.filter((x) => by[x]).map((x) => <li key={x} style={{ display: 'block' }}><b>{day(x, { weekday: 'long' })}</b>{by[x]!.map((y) => <button key={y.id} style={{ display: 'block', padding: '6px 0' }} onClick={() => open(y.id)}>{stamp && time(y[r.date!])} {titleOf(r, y)}{stamp && y.tz && <small className="soft" style={{ display: 'block' }}>{bothWhen(y[r.date!], y.tz)}</small>}</button>)}</li>)}{!days.some((x) => by[x]) && <Empty title="Nothing this month" />}</div>}</section>
+export function MonthView({
+  r,
+  fixed,
+  open,
+  add
+}: {
+  r: Resource
+  fixed: Record<string, string>
+  open: (id: string) => void
+  add?: (day: string) => void
+}) {
+  const [m, setM] = useState(todayIso().slice(0, 7)),
+    first = new Date(m + '-01T12:00:00Z'),
+    lead = (first.getUTCDay() + 6) % 7,
+    n = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(),
+    step = (d: number) => {
+      const x = new Date(first)
+      x.setUTCMonth(x.getUTCMonth() + d)
+      setM(x.toISOString().slice(0, 7))
+    },
+    stamp = r.fields.find((f) => f.k === r.date)!.t === 'datetime',
+    end = new Date(first)
+  end.setUTCMonth(end.getUTCMonth() + 1)
+  const sales = r.key === 'meetings'
+  const [showCalls, setShowCalls] = useState(true)
+  const hasFilters = Object.keys(fixed).some((k) => k.startsWith('f.') || k === 'q')
+  const maySeeCalls = sales && can('followups', 1)
+  const calls = useGet<any[]>(maySeeCalls && showCalls && !hasFilters ? '/api/sales/calendar-calls?month=' + m : null, 60)
+  const d = useGet<any>(
+    `/api/r/${r.key}${qs({ ...fixed, [`f.${r.date}.gte`]: stamp ? new Date(first.getTime() - 2 * 864e5).toISOString() : m + '-01', [`f.${r.date}.lte`]: stamp ? new Date(end.getTime() + 864e5).toISOString() : m + '-31', size: 200, sort: r.date, counts: 0 })}`
+  )
+  const zone = get().session?.user?.timezone || undefined
+  const by = useMemo(() => {
+    const o: Record<string, any[]> = {}
+    const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: zone })
+    const events = [...(d.data?.rows ?? [])]
+    for (const call of calls.data ?? []) {
+      events.push({ id: call.id, callback: true, starts_at: call.due_at, tz: call.timezone, title: 'Callback · ' + call.reason })
+    }
+    if (sales) events.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
+    for (const x of events) {
+      const v = x[r.date!]
+      const k = stamp ? localDate.format(new Date(v)) : v
+      ;(o[k] ??= []).push(x)
+    }
+    return o
+  }, [d.data, calls.data, sales, r, stamp, zone])
+  const wide = useWide(760),
+    today = todayIso(),
+    days = Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`)
+  const label = (row: any) => (sales && row.mode === 'Phone' ? 'Call · ' : '') + titleOf(r, row)
+  const show = (row: any) => (sales && row.callback ? go('/r/followups/' + row.id) : open(row.id))
+  const [expanded, expand] = useState('')
+  return (
+    <section className="card flush">
+      <header style={{ paddingBottom: 12 }}>
+        <h2>{monthName(m)}</h2>
+        <Button size="small" onClick={() => step(-1)}>
+          Earlier
+        </Button>
+        <Button size="small" onClick={() => setM(today.slice(0, 7))}>
+          This month
+        </Button>
+        <Button size="small" onClick={() => step(1)}>
+          Later
+        </Button>
+      </header>
+      {maySeeCalls && (
+        <div className="row wrap" style={{ padding: '0 16px 12px' }}>
+          {hasFilters ? (
+            <small className="soft">Meeting filters are active. Clear them to include callbacks.</small>
+          ) : (
+            <label className="row">
+              <input type="checkbox" checked={showCalls} onChange={(e) => setShowCalls(e.target.checked)} /> Show open callbacks
+            </label>
+          )}
+          {calls.error && (
+            <Button size="small" onClick={() => calls.reload()}>
+              Retry loading callbacks
+            </Button>
+          )}
+        </div>
+      )}
+      {wide ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0,1fr))', borderTop: '1px solid var(--line)' }}>
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => (
+            <b key={x} className="soft" style={{ padding: '8px 10px', fontSize: 13.5 }}>
+              {x}
+            </b>
+          ))}
+          {Array.from({ length: lead }, (_, i) => (
+            <div key={'b' + i} style={{ background: 'var(--sunk)', borderTop: '1px solid var(--line)' }} />
+          ))}
+          {days.map((x) => (
+            <div
+              key={x}
+              style={{ minHeight: 104, padding: 6, borderTop: '1px solid var(--line)', borderLeft: '1px solid var(--line)', minWidth: 0 }}
+            >
+              <button
+                className="faint"
+                style={
+                  x === today
+                    ? { background: 'var(--brand)', color: 'var(--on-brand)', borderRadius: 12, padding: '0 8px', fontWeight: 700 }
+                    : { padding: '0 4px' }
+                }
+                aria-label={`Add on ${day(x)}`}
+                disabled={!add}
+                onClick={() => add?.(stamp ? new Date(x + 'T15:00:00Z').toISOString() : x)}
+              >
+                {Number(x.slice(8))}
+              </button>
+              {(by[x] ?? []).slice(0, expanded === x ? undefined : 4).map((y) => (
+                <button
+                  key={(y.callback ? 'call:' : '') + y.id}
+                  className="cut"
+                  style={{
+                    display: 'block',
+                    width: '100%',
+                    background: 'var(--picked)',
+                    borderRadius: 4,
+                    padding: '2px 6px',
+                    marginTop: 3,
+                    fontSize: 13
+                  }}
+                  title={stamp ? `${label(y)}. ${bothWhen(y[r.date!], y.tz)}` : label(y)}
+                  onClick={() => show(y)}
+                >
+                  {stamp && <b>{time(y[r.date!])} </b>}
+                  {label(y)}
+                </button>
+              ))}
+              {(by[x]?.length ?? 0) > 4 && (
+                <button type="button" className="link" onClick={() => expand(expanded === x ? '' : x)}>
+                  {expanded === x ? 'Show less' : '+' + (by[x]!.length - 4) + ' more'}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="list pad">
+          {days
+            .filter((x) => by[x])
+            .map((x) => (
+              <li key={x} style={{ display: 'block' }}>
+                <b>{day(x, { weekday: 'long' })}</b>
+                {by[x]!.map((y) => (
+                  <button key={(y.callback ? 'call:' : '') + y.id} style={{ display: 'block', padding: '6px 0' }} onClick={() => show(y)}>
+                    {stamp && time(y[r.date!])} {label(y)}
+                    {stamp && y.tz && (
+                      <small className="soft" style={{ display: 'block' }}>
+                        {bothWhen(y[r.date!], y.tz)}
+                      </small>
+                    )}
+                  </button>
+                ))}
+              </li>
+            ))}
+          {!days.some((x) => by[x]) && <Empty title="Nothing this month" />}
+        </div>
+      )}
+    </section>
+  )
 }
 /** Links to the records behind one bar of a chart. */
 export function behind(key: string, dim: { key: string; filter?: string | null }, v: string): string | null { if (!dim.filter || !byKey[key] || v === 'Other') return null; if (dim.filter === 'age') { const g = AGE_GROUPS.find((x) => x[0] === v); return g ? `/r/${key}?f.age.gte=${g[1]}&f.age.lte=${g[2]}` : null } if (dim.filter === 'born_month') return `/r/${key}?f.born_month=${MONTHS.indexOf(v) + 1}`; const f = byKey[key]!.fields.find((x) => x.k === dim.filter); return `/r/${key}${qs({ [`f.${dim.filter}${f?.t === 'text' && dim.filter !== 'state' ? '.has' : ''}`]: v })}` }

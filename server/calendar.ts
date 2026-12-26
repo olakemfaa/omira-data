@@ -1,3 +1,5 @@
+import { byKey } from '../shared/schema.ts'
+import { scope } from './crud.ts'
 import { observances } from './observances.ts'
 import { DateTime } from 'luxon'
 import { z } from 'zod'
@@ -62,7 +64,7 @@ const event = z.object({
   color: z.string().regex(/^#[a-f0-9]{6}$/i),
   start: z.string(),
   minutes: z.number().int().min(1).max(1440),
-  pattern: z.enum(['Once', 'Daily', 'Weekly', 'Biweekly', 'Monthly']),
+  pattern: z.enum(['Once', 'Daily', 'Weekdays', 'Weekly', 'Biweekly', 'Monthly']),
   until: z.string(),
   notes: z.string().max(4000),
   series: z.boolean()
@@ -76,6 +78,27 @@ export function calendarRoutes(route: Route) {
     else run('DELETE FROM company_events WHERE workspace=? AND id=?', biz(), id)
     return x
   }
+  route('GET', '/api/sales/calendar-calls', { needs: ['meetings', 1] }, (a, q) => {
+    const calls = scope(a, byKey.followups!, 'f')
+    const meetings = scope(a, byKey.meetings!, 'm')
+    const month = DateTime.fromISO(q.query.month + '-01', { zone: 'utc' })
+    if (!month.isValid || month.toFormat('yyyy-MM') !== q.query.month) throw invalid()
+    // Include the boundaries of the viewer's local month. The client groups by their time zone.
+    return all(
+      `SELECT f.id, f.reason, f.due_at, f.timezone FROM followups f
+       WHERE f.deleted_at IS NULL AND f.status='Open' AND ${calls.sql}
+         AND f.due_at>=? AND f.due_at<?
+         AND (f.kind IN ('Callback','Rebook') OR (f.kind='Next step' AND EXISTS (
+           SELECT 1 FROM meetings m WHERE m.id=f.meeting_id AND m.deleted_at IS NULL
+             AND m.next_step='Call them back' AND ${meetings.sql}
+         )))
+       ORDER BY f.due_at`,
+      ...calls.p,
+      month.minus({ days: 1 }).toISO(),
+      month.plus({ months: 1, days: 1 }).toISO(),
+      ...meetings.p
+    )
+  })
   route('GET', '/api/company-calendar', {}, (a, q) => {
     const d = local(q.query.day || '').startOf('day')
     if (!d.isValid) throw invalid()
@@ -93,17 +116,7 @@ export function calendarRoutes(route: Route) {
             start
           )
         )
-    if (access(a, 'meetings') >= 2 && level(a, 'meetings'))
-      rows.push(
-        ...all(
-          `SELECT id,title,starts_at starts,minutes,'meetings' category,'#3597d2' color,'meetings' source FROM meetings WHERE deleted_at IS NULL AND status IN ('Scheduled','Confirmed','Held') AND starts_at>=? AND starts_at<? AND (? OR setter_id=? OR closer_id=?)`,
-          start,
-          end,
-          level(a, 'meetings') >= 2,
-          a.userId,
-          a.userId
-        )
-      )
+    // Internal meetings live in company_events. CRM appointments belong only on the sales calendar.
     if (access(a, 'interviews') >= 2 && level(a, 'interviews') >= 2 && biz() === 'omira')
       rows.push(
         ...all(
@@ -156,12 +169,15 @@ export function calendarRoutes(route: Route) {
       )
         throw invalid()
       const series = repeat ? uuid() : null
+      const stepDays = b.pattern === 'Weekly' ? 7 : b.pattern === 'Biweekly' ? 14 : 1
       let count = 0
+      let firstDay: string | null = null
       for (let i = 0; i < 368; i++) {
-        const d = first.plus(
-          b.pattern === 'Monthly' ? { months: i } : { days: i * (b.pattern === 'Daily' ? 1 : b.pattern === 'Weekly' ? 7 : 14) }
-        )
+        // Advance by Eastern calendar days so the wall time survives DST changes.
+        const d = first.plus(b.pattern === 'Monthly' ? { months: i } : { days: i * stepDays })
         if (d > last) break
+        if (b.pattern === 'Weekdays' && d.weekday > 5) continue
+        firstDay ??= d.toISODate()
         const starts = d.toUTC().toISO()!,
           ends = d.plus({ minutes: b.minutes }).toUTC().toISO()!
         if (k === 'interviews' && busy(starts, ends).some(([s, e]) => s < Date.parse(ends) && e > +d)) throw conflict()
@@ -182,7 +198,8 @@ export function calendarRoutes(route: Route) {
         })
         count++
       }
-      return { count }
+      if (!count) throw new AppError(422, 'weekdays', 'Include at least one weekday in the date range.')
+      return { count, firstDay }
     })
   )
 }

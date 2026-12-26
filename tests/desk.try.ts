@@ -137,14 +137,74 @@ try {
   await button('Cancel').click()
   await button('Compose').click()
   await page.getByText('Email message', { exact: true }).waitFor()
+  const date = now().slice(0, 7) + '-15T16:00:00.000Z'
+  insert('meetings', { id: uuid(), title: 'Prospect discovery', mode: 'Phone', status: 'Scheduled', starts_at: date, setter_id: owner })
+  insert('followups', { id: uuid(), reason: 'Client follow-up', due_at: date, owner_id: owner, kind: 'Callback', status: 'Open' })
+  insert('company_events', {
+    id: uuid(),
+    title: 'Team huddle',
+    workspace: 'omira',
+    category: 'meetings',
+    starts: date,
+    ends: date.replace('16:00', '16:15'),
+    creator: owner,
+    color: '#4985d1'
+  })
+  await visit('/sales/calendar', 'Show open callbacks')
+  await page.getByText('Call · Prospect discovery', { exact: false }).first().waitFor()
+  const callback = page.getByText('Callback · Client follow-up', { exact: false }).first()
+  await callback.waitFor()
+  assert.equal(await page.getByText(/Team huddle/).count(), 0)
+  await page.getByLabel('Show open callbacks').uncheck()
+  await callback.waitFor({ state: 'hidden' })
+  await page.getByLabel('Show open callbacks').check()
+  await callback.waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await callback.waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2))
+  await page.setViewportSize({ width: 1440, height: 900 })
   await visit('/company-calendar', 'Add event')
+  await page
+    .locator('.desk-month')
+    .getByText(/Team huddle/)
+    .waitFor()
+  assert.equal(
+    await page
+      .locator('.desk-month')
+      .getByText(/Prospect discovery|Client follow-up/)
+      .count(),
+    0
+  )
+  await button('Agenda').click()
+  await page.getByText('Team huddle', { exact: true }).waitFor()
+  // Sales reminders can still appear in the global dock outside the calendar.
+  assert.equal(
+    await page
+      .locator('.desk-event')
+      .filter({ hasText: /Prospect discovery|Client follow-up/ })
+      .count(),
+    0
+  )
+  await button('Team meetings').click()
+  await page.getByText('Team huddle', { exact: true }).waitFor()
+  await button('Month').click()
   await button('Birthdays').click()
   await button('Holidays').click()
   await button('Holidays').click()
   await button('Add event').click()
   await page.getByLabel('Title', { exact: true }).fill('Team time')
+  await page.getByLabel('Starts · Eastern').fill('2027-03-13T09:15')
+  await page.getByRole('combobox', { name: 'Repeat', exact: true }).selectOption({ label: 'Weekdays (Monday–Friday)' })
+  await page.getByText('This series starts on the following Monday.').waitFor()
+  await page.getByLabel('Repeat through', { exact: false }).fill('2027-03-16')
   await button('Save event').click()
-  await page.getByText('Team time', { exact: true }).waitFor()
+  const weekdayEvent = page.locator('.desk-event').filter({ hasText: 'Team time' })
+  await weekdayEvent.getByText('Team time', { exact: true }).waitFor()
+  assert.match(await weekdayEvent.innerText(), /Mon, Mar 15/)
+  await weekdayEvent.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Edit all occurrences from the original start date').check()
+  assert.equal(await page.getByRole('combobox', { name: 'Repeat', exact: true }).inputValue(), 'Weekdays')
+  await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 390, height: 844 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2))
   await page.setViewportSize({ width: 1440, height: 900 })

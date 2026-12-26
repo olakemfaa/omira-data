@@ -154,6 +154,115 @@ test('calendar privacy, overlap, weekly DST and month end', async () => {
   ok(await req(boss, 'POST', url + '/delete', { id: rows[0].id, series: true }))
   assert.equal(manual(ok(await req(viewer, 'GET', url + '?day=2027-10-25'))).length, 0)
 })
+test('sales appointments and callbacks are separate from internal meetings and interviews', async () => {
+  const company = '/api/company-calendar'
+  const day = '2029-05-07'
+  const month = '2029-05'
+  const sales = '/api/sales/calendar-calls?month=' + month
+  const meeting = uuid()
+  const start = day + 'T13:00:00.000Z'
+  insert('meetings', {
+    id: meeting,
+    title: 'Client sale',
+    mode: 'Phone',
+    setter_id: sam.id,
+    status: 'Scheduled',
+    starts_at: start,
+    next_step: 'Call them back'
+  })
+  const ids: string[] = []
+  for (const [kind, owner, status] of [
+    ['Callback', sam.id, 'Open'],
+    ['Callback', boss.id, 'Open'],
+    ['Email reply', sam.id, 'Open'],
+    ['Callback', sam.id, 'Done'],
+    ['Next step', sam.id, 'Open'],
+    ['Rebook', sam.id, 'Open']
+  ] as const) {
+    const key = uuid()
+    ids.push(key)
+    insert('followups', { id: key, reason: 'Contact', kind, owner_id: owner, due_at: start, status, meeting_id: meeting })
+  }
+  for (const category of ['meetings', 'interviews']) {
+    ok(
+      await req(boss, 'POST', company, {
+        title: 'Internal ' + category,
+        category,
+        color: '#4985d1',
+        start: day + 'T10:30',
+        minutes: 30,
+        notes: '',
+        pattern: 'Once',
+        until: '',
+        series: false
+      })
+    )
+  }
+  const rows = ok(await req(boss, 'GET', company + '?day=' + day))
+  assert.deepEqual(
+    rows
+      .filter((x: any) => !x.allDay)
+      .map((x: any) => x.title)
+      .sort(),
+    ['Internal interviews', 'Internal meetings']
+  )
+  assert.ok(ok(await req(sam, 'GET', '/api/r/meetings')).rows.some((x: any) => x.id === meeting))
+  assert.deepEqual(
+    ok(await req(sam, 'GET', sales))
+      .map((x: any) => x.id)
+      .sort(),
+    [ids[0], ids[4], ids[5]].sort()
+  )
+  assert.equal(ok(await req(boss, 'GET', sales)).length, 4)
+  assert.equal((await req(viewer, 'GET', sales)).s, 403)
+  const justMeetings = user('Meeting access', 'member', { meetings: 2 })
+  assert.equal((await req(justMeetings, 'GET', sales)).s, 403)
+  assert.equal((await req(boss, 'GET', '/api/sales/calendar-calls?month=bad')).s, 422)
+  for (const x of rows.filter((x: any) => !x.allDay)) ok(await req(boss, 'POST', company + '/delete', { id: x.id, series: false }))
+  run('DELETE FROM followups WHERE meeting_id=?', meeting)
+  run('DELETE FROM meetings WHERE id=?', meeting)
+})
+test('weekday series skip weekends, preserve Eastern time and never replace a series with zero events', async () => {
+  const url = '/api/company-calendar'
+  const event = {
+    title: 'Weekday check-in',
+    category: 'general',
+    color: '#4985d1',
+    start: '2027-03-12T09:15',
+    minutes: 15,
+    pattern: 'Weekdays',
+    until: '2027-03-21',
+    notes: '',
+    series: false
+  }
+  const read = async () => (ok(await req(viewer, 'GET', url + '?day=2027-03-12')) as any[]).filter((x) => x.title === event.title)
+  assert.equal((await req(viewer, 'POST', url, event)).s, 403)
+  assert.equal(ok(await req(boss, 'POST', url, event)).count, 6)
+  const rows = await read()
+  assert.deepEqual(
+    rows.map((x) => x.local),
+    [12, 15, 16, 17, 18, 19].map((day) => '2027-03-' + day + 'T09:15')
+  )
+  assert.equal(rows[0].starts.slice(11, 16), '14:15')
+  assert.equal(rows[1].starts.slice(11, 16), '13:15')
+  assert.ok(rows.every((x) => x.pattern === 'Weekdays' && x.series === rows[0].series && x.origin === event.start))
+  const edit = { ...event, id: rows[2].id, series: true, start: '2027-03-13T10:00' }
+  assert.equal((await req(boss, 'POST', url, { ...edit, until: '2027-03-14' })).s, 422)
+  assert.deepEqual(
+    (await read()).map((x) => x.id),
+    rows.map((x) => x.id)
+  )
+  const changed = ok(await req(boss, 'POST', url, { ...edit, until: '2027-03-16' }))
+  assert.equal(changed.firstDay, '2027-03-15')
+  assert.deepEqual(
+    (await read()).map((x) => x.local),
+    ['2027-03-15T10:00', '2027-03-16T10:00']
+  )
+  ok(await req(boss, 'POST', url + '/delete', { id: (await read())[0].id, series: true }))
+  assert.equal((await read()).length, 0)
+  assert.equal(ok(await req(boss, 'POST', url, { ...event, pattern: 'Daily', until: '2027-03-14' })).count, 3)
+  ok(await req(boss, 'POST', url + '/delete', { id: (await read())[0].id, series: true }))
+})
 test('calendar defaults are read only, selective, live and omit birth years', async () => {
   const url = '/api/company-calendar?day=2026-12-20'
   const active = user('Sample Staff', 'member')
