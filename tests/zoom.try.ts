@@ -1,6 +1,6 @@
 // Run after npm run build. Synthetic events only, no sign-in, audio or real calls.
 import { chromium } from 'playwright-core'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -12,14 +12,31 @@ const { build } = await import('../server/main.ts')
 const { closeDb, one, count, insert, now, uuid, saveSetting } = await import('../server/db.ts')
 const app = await build()
 const url = await app.listen({ host: '127.0.0.1', port: 0 })
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true })
+// Install the actual content script in an isolated browser profile scoped to this test server.
+const ext = join(dir,'controls')
+mkdirSync(ext)
+for (const file of ['manifest.json','focus.js']) copyFileSync('phone-controls/'+file,join(ext,file))
+writeFileSync(join(ext,'controls.js'),readFileSync('phone-controls/controls.js','utf8').replace('https://omiradata.com',url))
+const browser = await chromium.launchPersistentContext(join(dir,'profile'), {
+  executablePath: process.env.CHROME_PATH || chromium.executablePath(),
+  headless:true, args:['--disable-extensions-except='+ext,'--load-extension='+ext,'--disable-background-networking'],
+  viewport:{width:1360,height:860}
+})
 try {
-  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1360, height: 860 } })
+  const context = browser
   const origin='https://applications.zoom.us'
   await context.route('**/*',route=>{
     const src=route.request().url()
     if(src.startsWith(url+'/')) return route.continue()
-    if(src.startsWith(origin+'/')) return route.fulfill({contentType:'text/html',body:'<script>window.logs=[]; onmessage=e=>logs.push(e.data)</script>'})
+    if(src.startsWith(origin+'/')) return route.fulfill({contentType:'text/html',body:`<section><p id="number"></p><button title="End call" onclick="window.hangs++">End call</button>
+      <button onclick="document.getElementById('pad').hidden=false">Keypad</button>
+      <div id="pad" hidden></div></section><script>
+      window.logs=[];window.hangs=0;window.keys='';
+      for(const n of '123456789*0#') {
+        const b=document.createElement('button');b.textContent=n;b.onclick=()=>window.keys+=n;document.getElementById('pad').append(b)
+      }
+      onmessage=e=>{logs.push(e.data);if(e.data.type==='zp-make-call')document.getElementById('number').textContent=e.data.data.number}
+      </script>`})
     return route.abort()
   })
   const setup = await context.request.post(url + '/api/setup', { data: { name: 'Pilot Owner', email: 'pilot@example.test', password: 'example password 24' } })
@@ -66,6 +83,29 @@ try {
   await event('ended','unrelated',firstNumber,'inbound')
   await event('ended','wrong','2015550100')
   await event('connected','manual',firstNumber)
+  const hangs = () => frame.evaluate(()=>(window as any).hangs)
+  const keys = () => frame.evaluate(()=>(window as any).keys)
+  const sendDigit = (n:string) => page.getByRole('button',{ name:'Send '+n, exact:true }).first().click()
+  console.log('Extension loaded:', browser.serviceWorkers().some(worker=>worker.url().endsWith('/focus.js')))
+  const displayed = (number:string) => frame.locator('#number').evaluate((e,s)=>{e.textContent=s},number)
+  await displayed('2015550100')
+  await sendDigit('1')
+  await page.getByText(/Could not use the in-call keypad/).first().waitFor()
+  assert.equal(await keys(),'')
+  await page.getByRole('button',{name:'Hang up',exact:true}).first().click()
+  await page.getByText(/Could not confirm the active phone controls/).first().waitFor()
+  assert.equal(await hangs(),0)
+  await displayed('(201) 555-0112')
+  await sendDigit('2')
+  await page.keyboard.press('3')
+  await sendDigit('*')
+  await sendDigit('#')
+  await frame.waitForFunction(()=>(window as any).keys.length===4,undefined,{polling:50})
+  assert.equal(await keys(),'23*#')
+  await page.getByRole('button',{name:'Hang up',exact:true}).first().click()
+  await frame.waitForFunction(()=>(window as any).hangs===1,undefined,{polling:50})
+  assert.equal(one("SELECT ended_at FROM calls WHERE provider_id='manual'")?.ended_at,null)
+  await zoomHidden()
   await event('ended','manual',firstNumber)
   await event('ended','manual',firstNumber)
   await until(()=>!!one("SELECT id FROM calls WHERE provider='zoom' AND provider_id='manual' AND connected_at IS NOT NULL AND ended_at IS NOT NULL"))
@@ -106,7 +146,18 @@ try {
   await event('ringing','auto1',number)
   await event('connected','auto1',number)
   await until(()=>current().state==='talking')
+  const premature=await context.request.post(url+'/api/dialer/wrap',{headers:{'x-csrf':(await setup.json()).csrf},data:{callId:current().call_id,wrap:{outcome:'Voicemail'}}})
+  assert.equal(premature.status(),409)
+  assert.equal(current().state,'talking')
+  await btn('Keypad').click()
+  await page.keyboard.press('9')
+  await sendDigit('0')
+  await frame.waitForFunction(()=>(window as any).keys==='90',undefined,{polling:50})
+  assert.equal(current().state,'talking')
+  await btn('Close keypad').click()
   await page.getByRole('button',{name:/^Voicemail/}).first().click()
+  await frame.waitForFunction(()=>(window as any).hangs===1,undefined,{polling:50})
+  assert.equal(await hangs(),1)
   await event('ended','late',number)
   await page.waitForTimeout(400)
   assert.equal(current().state,'talking')
@@ -117,12 +168,16 @@ try {
   assert.notEqual(second,number)
   await event('ended','auto1',number)
   await event('ringing','auto2',second)
+  await event('connected','auto2',second)
+  await until(()=>current().state==='talking')
+  await page.getByRole('button',{name:/^Gatekeeper/}).first().click()
+  await frame.waitForFunction(()=>(window as any).hangs===2,undefined,{polling:50})
   await btn('Stop auto-dial').click()
   await event('ended','auto2',second)
   await until(()=>current().state==='ready')
   await page.waitForTimeout(3400)
-  assert.equal(one("SELECT outcome FROM calls WHERE provider_id='auto2'").outcome,'No answer')
+  assert.equal(one("SELECT outcome FROM calls WHERE provider_id='auto2'").outcome,'Gatekeeper')
   assert.equal(count('SELECT count(*) FROM calls WHERE campaign_id=?',campaignId),2)
   assert.deepEqual(errors,[])
-  console.log('Campaign outcome, hangup, advance, duplicate events, missed call and stop passed.')
+  console.log('Campaign outcome, hangup, advance, keypad, duplicate events, answered outcome and stop during hang-up passed.')
 } finally { await browser.close(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) }

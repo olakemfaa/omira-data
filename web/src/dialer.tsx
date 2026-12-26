@@ -9,6 +9,7 @@ import { ago, ApiError, api, clock, copy, get, go, num, oops, set, stale, toast,
 import { A, Button, Card, Dialog, Empty, Figures, Head, Icon, Load, Seg, Tag } from './ui.tsx'
 import { NowThere, ZonesLine } from './zones.tsx'
 import { useTick } from './clockcard.tsx'
+import { ZoomControls } from './zoomcontrols.tsx'
 import { cancelZoom, showZoom, waitForZoom, zoomReadyToDial } from './zoomphone.ts'
 import { clockFirst, ring, type PhoneEvent } from './phone.tsx'
 import { CampaignControls, activeCampaign, endCampaign, phoneError, readyClient } from './ringcentral.tsx'
@@ -32,7 +33,7 @@ export default function Dialer() {
   const [testNumber,setTestNumber] = useState('')
   const [phase,setPhase] = useState('')
   const [saving, savePreference] = useAct()
-  const delay = [0, 1, 2, 3].includes(user.prefs?.dialDelay) ? Number(user.prefs.dialDelay) : x?.provider === 'ringcentral' ? 0 : 3
+  const delay = [0, 1, 2, 3].includes(user.prefs?.dialDelay) ? Number(user.prefs.dialDelay) : embedded ? 0 : 3
   const changeDelay = (value: string) => {
     const dialDelay = Number(value)
     if (delay === dialDelay) return
@@ -65,9 +66,13 @@ export default function Dialer() {
           if (a === 'dial' || a === 'test') zoomReadyToDial()
           if (a === 'cancel') cancelZoom(body.callId)
           if (['dialing','talking'].includes(s?.state)) {
-            if (a === 'ended' || a === 'missed') { showZoom(); return }
+            if (a === 'ended' || a === 'missed') {
+              setPhase('Hanging up')
+              await waitForZoom(s.call_id,false)
+              return
+            }
             if (a === 'wrap') {
-              setPhase('Hang up in Zoom Phone to continue')
+              setPhase('Waiting for hang-up')
               await waitForZoom(s.call_id)
             }
           }
@@ -154,7 +159,7 @@ export default function Dialer() {
     // On a phone the business and every result fit on one screen, so each new business starts at the top of it.
     if (armed && s?.lead_id && matchMedia('(max-width: 1099px)').matches) box.current?.scrollIntoView({ block: 'start' })
   }, [s?.lead_id])
-  useEffect(() => { const f = (e: KeyboardEvent) => { if (e.repeat || busy || document.querySelector('dialog[open]:not(.rc-layer)') || /INPUT|TEXTAREA|SELECT|BUTTON/.test((e.target as HTMLElement).tagName) || e.ctrlKey || e.metaKey) return; if (e.key === ' ' && s?.state === 'ready') { e.preventDefault(); void dial() } else if (e.key === ' ' && ['dialing', 'talking'].includes(s?.state)) { e.preventDefault(); void to(s.state === 'dialing' ? 'missed' : 'ended') } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) })
+  useEffect(() => { const f = (e: KeyboardEvent) => { if (e.repeat || e.defaultPrevented || busy || document.querySelector('dialog[open]:not(.rc-layer)') || /INPUT|TEXTAREA|SELECT|BUTTON/.test((e.target as HTMLElement).tagName) || e.ctrlKey || e.metaKey) return; if (e.key === ' ' && s?.state === 'ready') { e.preventDefault(); void dial() } else if (e.key === ' ' && ['dialing', 'talking'].includes(s?.state)) { e.preventDefault(); void to(s.state === 'dialing' ? 'missed' : 'ended') } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) })
   const status = phase || (s?.state === 'paused' ? 'Paused · press Keep calling' :
     s?.state === 'wrapping' ? 'Call ended · log it' :
     s?.state === 'empty' ? 'Nobody to call right now' :
@@ -185,7 +190,7 @@ export default function Dialer() {
           <div className="con-dial"><span className="con-num"><b>{l.phone}</b><Icon small icon={Copy} label="Copy the number" onClick={() => copy(l.phone)} /></span>
             {s.state === 'ready' && <><Button kind="main" size="big" icon={Phone} busy={busy} onClick={() => dial()}>{count !== null ? count ? `Calling in ${count}` : 'Waiting for phone…' : 'Call now'}</Button>{count !== null ? <Button size="big" onClick={() => { setWaiting(true); setCount(null) }}>Wait</Button> : <Button size="big" icon={SkipForward} busy={busy} onClick={() => to('skip', { reason: 'Skipped by the caller' })}>Skip</Button>}</>}
             {s.state === 'dialing' && !rc && x.provider !== 'zoom' && <Button size="big" icon={PhoneCall} busy={busy} onClick={() => to('connected')}>They answered</Button>}
-            {onCall && x.provider === 'zoom' && <Button size="big" icon={PhoneCall} onClick={showZoom}>Zoom Phone controls</Button>}
+            {onCall && x.provider === 'zoom' && <ZoomControls key={s.call_id} id={s.call_id} hang={()=>void to('ended')} />}
             {s.state === 'talking' && x.provider !== 'zoom' && <Button size="big" icon={PhoneOff} busy={busy} onClick={() => to('ended')}>End call</Button>}
             {rc && s.call_id && <CampaignControls callId={s.call_id} />}
             {l.website && <a className="btn plain" href={/^https?:/.test(l.website) ? l.website : `https://${l.website}`} target="_blank" rel="noopener noreferrer"><Globe size={17} />Website</a>}
@@ -193,9 +198,9 @@ export default function Dialer() {
           {l.promise && <p className="con-promise"><Clock3 size={16} /><span><b>You promised to call.</b> {[when(l.promise.due_at), l.promise.reason, l.promise.tries ? `Tried ${num(l.promise.tries)} ${l.promise.tries === 1 ? 'time' : 'times'}` : ''].filter(Boolean).join('. ')}</span></p>}
         </section>}
       <div className="con-left">
-        {s.test_number ? <section className="card stack"><h2>Test call</h2><p>Speak on both devices, then hang up in Zoom Phone. Check Calls for the recording and score.</p>
+        {s.test_number ? <section className="card stack"><h2>Test call</h2><p>Speak on both devices, then hang up. Check Calls for the recording and score.</p>
           {s.state==='wrapping' && <Button kind="main" busy={busy} onClick={()=>to('wrap',{callId:x.call.id,wrap:{outcome:'Other'}})}>File test and stop</Button>}
-        </section> : <CallResult key={x.call?.id ?? 'none'} call={x.call} lead={l} closers={x.closers} mail={mail} busy={busy} on={!!x.call && s.state !== 'ready'} live={onCall && rc} wrapping={s.state === 'wrapping' || (onCall && !rc)} auto={auto} onEdit={keepResult} onHang={() => { if (onCall) void to('ended') }} onSave={(w) => to('wrap', { callId: x.call.id, wrap: w })}>
+        </section> : <CallResult key={x.call?.id ?? 'none'} call={x.call} lead={l} closers={x.closers} mail={mail} busy={busy} on={!!x.call && s.state !== 'ready'} oneTap={auto && x.provider === 'zoom'} live={onCall && embedded} wrapping={s.state === 'wrapping' || (onCall && !embedded)} auto={auto} onEdit={keepResult} onHang={() => { if (onCall) void to('ended') }} onSave={(w) => to('wrap', { callId: x.call.id, wrap: w })}>
           {s.state === 'wrapping' && x.ai && <div className="con-ai"><span className="soft" role="status">{leave !== null ? `The AI sets the result in ${leave} seconds.` : 'Or let the AI listen and set the result.'}</span>{leave !== null && <button type="button" className="link" onClick={keepResult}>I will do it</button>}<Button size="small" busy={busy} onClick={() => to('later')}>Let the AI do it, next call</Button></div>}
         </CallResult>}</div>
       <div className="con-right"><div className="missed-spot" ref={missedSpot} />{lastLine}

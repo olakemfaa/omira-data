@@ -4,7 +4,8 @@ import { ago, useAct, useGet, usePage } from './lib.ts'
 import { Button, Card, Empty, Head, Load, Tag } from './ui.tsx'
 import { usePrivacy } from './privacy.tsx'
 import { callNow } from './phone.tsx'
-import { showZoom } from './zoomphone.ts'
+import { ZoomControls } from './zoomcontrols.tsx'
+import { showZoom, useZoomLine } from './zoomphone.ts'
 import { openPhone } from './ringcentral.tsx'
 
 type Recent = { id: string; number: string; title: string; started_at: string; ended_at: string | null; outcome: string | null }
@@ -15,15 +16,15 @@ export default function ManualDial() {
   const d = useGet('/api/call/recent', 15), [busy, act] = useAct(), [number, setNumber] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const digits = number.replace(/\D/g, '')
-  const hidden = usePrivacy()
+  const hidden = usePrivacy(), line = useZoomLine()
   const valid = !hidden && /^\+?[\d(). -]+$/.test(number) && (number.startsWith('+') ? /^[1-9]\d{6,14}$/.test(digits) : /^(1)?\d{10}$/.test(digits))
   const select = (value: string) => { setNumber(value); input.current?.focus() }
   return <div className="page">
     <Head title="Manual dial" text="Call a number without a campaign." />
     <Load of={d}>{({ provider, recent }) => <div className="manual-dial">
-      <Card title="Dial pad" acts={provider === 'ringcentral'
+      {provider==='zoom' && line.id ? <Card title="In-call keypad"><ZoomControls key={line.id} id={line.id} full /></Card> : <Card title="Dial pad" acts={provider === 'ringcentral'
         ? <Button kind="plain" size="small" icon={PhoneCall} onClick={openPhone}>Open RingCentral</Button>
-        : provider === 'zoom' ? <Button kind="plain" size="small" icon={PhoneCall} onClick={showZoom}>Open Zoom Phone</Button> : <Tag tone="idle">Device phone</Tag>}>
+        : provider === 'zoom' ? <Button kind="plain" size="small" icon={PhoneCall} onClick={showZoom} title={line.ready ? 'Omira call controls connected. Open Zoom Phone settings.' : 'Sign in or check the phone connection.'}>{line.ready ? 'Controls connected' : 'Open Zoom Phone'}</Button> : <Tag tone="idle">Device phone</Tag>}>
         <form className="stack" onSubmit={e => {
           e.preventDefault()
           if (valid && !busy) void act(() => callNow({ number }))
@@ -43,7 +44,7 @@ export default function ManualDial() {
           </div>
           <Button wide size="big" type="submit" kind="main" icon={Phone} disabled={!valid} busy={busy}>Call</Button>
         </form>
-      </Card>
+      </Card>}
       <Card title="Your recent calls" text="Select a number to put it on the dial pad.">
         {recent.length ? <div className="list">{recent.map((c: Recent) =>
           <button key={c.id} onClick={() => select(c.number)}>

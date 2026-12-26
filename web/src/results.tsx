@@ -32,31 +32,36 @@ function When({ at, onAt, leadId, closer, label, soon }: { soon?: boolean; at: s
     {read?.ask && <small className="soft" role="status">{read.ask}</small>}{at && <Times at={at} lead={leadId} closer={closer || undefined} pick={(x) => { setSay(''); setRead(null); onAt(x) }} />}</div>
 }
 
-export function CallResult({ call, lead, closers = [], mail, busy, on, live, wrapping, auto, onEdit, onHang, onSave, children }: { call?: any; lead?: any; closers?: any[]; mail?: any; busy: boolean; on: boolean; live: boolean; wrapping: boolean; auto: boolean; onEdit: () => void; onHang: () => void; onSave: (w: any) => Promise<boolean>; children?: ReactNode }) {
+export function CallResult({ oneTap = false, call, lead, closers = [], mail, busy, on, live, wrapping, auto, onEdit, onHang, onSave, children }: { oneTap?: boolean; call?: any; lead?: any; closers?: any[]; mail?: any; busy: boolean; on: boolean; live: boolean; wrapping: boolean; auto: boolean; onEdit: () => void; onHang: () => void; onSave: (w: any) => Promise<boolean>; children?: ReactNode }) {
   const draft = useDraft(call ? 'result:' + call.id : undefined), mine = one(lead?.email)
   const [v, setV] = useState<V>({ got: {}, picked: '', callbackAt: null, meetAt: null, closer: '', mode: 'Zoom', reason: '', name: lead?.dm_name ?? '', email: mine, notes: '', boss: null, recontact: '3months', mail: null, ...draft.initial }), [ask, setAsk] = useState(''), yes = useRef<HTMLButtonElement>(null)
   const put = (o: Partial<V>) => { onEdit(); draft.write(o); setV((x) => ({ ...x, ...o })) }, g = v.got
   // What was got on the call already says how it went, so most calls need no second choice.
   const outcome = g.booking ? 'Meeting booked' : v.picked || (g.callback ? 'Callback requested' : g.email ? 'Email requested' : g.dm_name ? 'Gatekeeper' : ''), boss = v.boss ?? ['Meeting booked', 'Interested'].includes(outcome)
-  const may = !!mail?.ready && MAIL_AFTER.includes(outcome) && (!!mail.talk || (!mine && MAILS.test(v.email.trim()))), send = may && (v.mail ?? (mail.auto || outcome === 'Email requested'))
+  const canEmail = (value:string) => !!mail?.ready && MAIL_AFTER.includes(value) && (!!mail.talk || (!mine && MAILS.test(v.email.trim())))
+  const shouldEmail = (value:string) => canEmail(value) && (v.mail ?? (mail.auto || (!oneTap && value === 'Email requested')))
+  const may = canEmail(outcome), send = shouldEmail(outcome)
   const save = async (o: Record<string, any>) => { if (busy || !on) return; const { got, ...rest } = o; if (await onSave({ got, notes: v.notes.trim() || undefined, dmName: v.name.trim() || undefined, email: MAILS.test(v.email.trim()) ? v.email.trim() : undefined, ...rest })) draft.clear() }
   const nobody = (o: string) => {
     if (busy || !on) return
     if (g.booking || g.callback) return toast(`You ticked ${g.booking ? 'a booking' : 'a call back time'}. Take the tick off first, or press Log call.`, { bad: true })
-    onEdit(); if (o !== 'Wrong number' && mail?.ready && mail.missed && !mail.auto) { setAsk(o); onHang(); return }
-    void save({ outcome: o, got: [], dmReached: false })
+    onEdit(); if (!oneTap && o !== 'Wrong number' && mail?.ready && mail.missed && !mail.auto) { setAsk(o); onHang(); return }
+    void save({ outcome: o, got: [], dmReached: false, ...(oneTap && !mail?.auto ? {mail:false} : {}) })
   }
-  const log = () => {
+  const log = (chosen=outcome) => {
+    const selectedBoss = v.boss ?? ['Meeting booked','Interested'].includes(chosen)
+    const selectedMail = shouldEmail(chosen)
     if (busy || !on) return
-    if (!outcome) return toast('Tick what you got, or choose how the call went.', { bad: true })
+    if (!chosen) return toast('Tick what you got, or choose how the call went.', { bad: true })
     if (g.booking && !v.meetAt) return toast('Choose the day and time of the meeting.', { bad: true })
     if (g.callback && !v.callbackAt) return toast('Choose when to call back, so it is not forgotten.', { bad: true })
     if (g.email && !MAILS.test(v.email.trim())) return toast('Type the email you got.', { bad: true })
     if (g.dm_name && !v.name.trim()) return toast('Type the name you got.', { bad: true })
-    void save({ outcome, got: GOT.map(([k]) => k).filter((k) => g[k]), callbackAt: g.callback ? v.callbackAt : null, dmReached: boss, meeting: g.booking ? { starts_at: v.meetAt, contact_name: v.name.trim() || undefined, email: MAILS.test(v.email.trim()) ? v.email.trim() : undefined, closer_id: v.closer || null, mode: v.mode, reason: v.reason.trim() || undefined } : null, ...(outcome === 'Not interested' ? { recontact: v.recontact } : {}), ...(send ? { mail: true } : {}) })
+    void save({ outcome:chosen, got: GOT.map(([k]) => k).filter((k) => g[k]), callbackAt: g.callback ? v.callbackAt : null, dmReached: selectedBoss, meeting: g.booking ? { starts_at: v.meetAt, contact_name: v.name.trim() || undefined, email: MAILS.test(v.email.trim()) ? v.email.trim() : undefined, closer_id: v.closer || null, mode: v.mode, reason: v.reason.trim() || undefined } : null, ...(chosen === 'Not interested' ? { recontact: v.recontact } : {}), ...(selectedMail ? { mail: true } : {}) })
   }
   const tick = (k: Got) => { if (on) put({ got: { ...g, [k]: !g[k] } }) }
-  const pick = (o: string) => { if (!on || busy) return; if (g.booking) return toast('This call has a booking, so the result is Meeting booked.'); put({ picked: v.picked === o ? '' : o }) }
+  const pick = (o: string) => { if (!on || busy) return; if (g.booking) return toast('This call has a booking, so the result is Meeting booked.'); put({ picked: !oneTap && v.picked === o ? '' : o })
+    if (oneTap) log(o) }
   useEffect(() => { if (ask && !busy) yes.current?.focus() }, [ask, busy])
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
@@ -80,7 +85,7 @@ export function CallResult({ call, lead, closers = [], mail, busy, on, live, wra
         {(g.email || g.dm_name) && <div className="con-two">{g.email && <input className="in" type="email" aria-label="Their email" autoFocus={!v.email} placeholder="Their email" value={v.email} onChange={(e) => put({ email: e.target.value })} />}{g.dm_name && <input className="in" aria-label="Decision maker's name" autoFocus={!v.name} placeholder="Decision maker's name" value={v.name} onChange={(e) => put({ name: e.target.value })} />}</div>}
         {g.booking && <div className="con-more"><b>When is the meeting?</b><When label="When is the meeting?" at={v.meetAt} onAt={(meetAt) => put({ meetAt })} leadId={lead?.id} closer={v.closer || undefined} /><div className="con-two"><Pick label="Who runs the meeting" any="Who runs it? Choose later" value={v.closer} options={closers.map((c) => [c.id, c.name])} onChange={(closer) => put({ closer })} /><Pick label="How you meet" value={v.mode} options={['Zoom', 'Phone', 'In person', 'Other']} onChange={(mode) => put({ mode })} /></div><input className="in" aria-label="What do they need help with?" placeholder="What do they need help with? (optional)" value={v.reason} onChange={(e) => put({ reason: e.target.value })} /></div>}
         {g.callback && <div className="con-more"><b>When should we call back?</b><When soon label="When should we call back?" at={v.callbackAt} onAt={(callbackAt) => put({ callbackAt })} leadId={lead?.id} /></div>}</div>
-      <div className="con-part"><h3 id="con-yes">They answered</h3><div className="con-res" role="group" aria-labelledby="con-yes">{ANSWERED.map(([o, d]) => <button key={o} type="button" className="con-pick" aria-pressed={outcome === o} disabled={!on || busy} onClick={() => pick(o)}><span>{o === 'Decision maker unavailable' ? 'DM not there' : o}</span>{key(d)}</button>)}</div>
+      <div className="con-part"><h3 id="con-yes">They answered {oneTap && <small className="soft">one press saves and dials next</small>}</h3><div className="con-res" role="group" aria-labelledby="con-yes">{ANSWERED.map(([o, d]) => <button key={o} type="button" className="con-pick" aria-pressed={outcome === o} disabled={!on || busy} onClick={() => pick(o)}><span>{o === 'Decision maker unavailable' ? 'DM not there' : o}</span>{key(d)}</button>)}</div>
         {outcome === 'Not interested' && <Seg label="After this" value={v.recontact} onChange={(recontact) => put({ recontact })} options={[['3months', 'Try in 3 months'], ['none', 'Leave it'], ['never', 'Never call again']]} />}</div>
       <div className="con-part"><h3 id="con-no">Nobody there <small className="soft">one press, then the next call</small></h3><div className="con-res" role="group" aria-labelledby="con-no">{NOBODY.map(([o, d]) => <button key={o} type="button" className="con-pick quick" disabled={!on || busy} onClick={() => nobody(o)}><span>{o}</span>{key(d)}</button>)}</div></div>
       <textarea className="in con-notes" aria-label="Notes" rows={1} placeholder="Notes (optional)" disabled={!on} value={v.notes} onChange={(e) => put({ notes: e.target.value })} />
@@ -88,7 +93,7 @@ export function CallResult({ call, lead, closers = [], mail, busy, on, live, wra
     </div>
     <footer className="con-foot"><div className="con-say" role="status">{outcome ? <b>{outcome}</b> : <span className="soft">{on ? 'Tick it while you talk, then log the call.' : 'These open when you call.'}</span>}
         {on && outcome && <span className="con-ticks"><Check label="Spoke to the decision maker" value={boss} onChange={(boss) => put({ boss })} />{may && <Check label="Email them about us" value={!!send} onChange={(mail) => put({ mail })} />}{!mail?.ready && outcome === 'Email requested' && <button type="button" className="link" onClick={() => connectEmail()}>Connect your email to send it from here</button>}</span>}</div>
-      <Button kind="main" size="big" icon={Tick} busy={busy} disabled={!on || !outcome} title={`Saves this call ${next}`} onClick={log}>{auto ? 'Log call, dial next' : 'Log call'}</Button></footer>
+      <Button kind="main" size="big" icon={Tick} busy={busy} disabled={!on || !outcome} title={`Saves this call ${next}`} onClick={()=>log()}>{auto ? 'Log call, dial next' : 'Log call'}</Button></footer>
   </section>
 }
 

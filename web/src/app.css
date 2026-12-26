@@ -84,6 +84,11 @@ main { overflow-y: auto; min-width: 0; overscroll-behavior: contain } .page { ma
   .dial-result-anchor { scroll-margin: 60px 0 330px }
 }
 .manual-dial { display: grid; grid-template-columns: minmax(310px, 400px) minmax(280px, 1fr); gap: 20px; align-items: start; max-width: 950px }
+.btn.omira-hang { color: white; background: #b8213b; border-color: transparent }
+.btn.omira-hang:hover:not(:disabled) { background: #9c1730 }
+.omira-tones { position: fixed; inset: auto 20px 72px auto; margin: 0; width: min(280px, 90vw); max-height: 76dvh; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--surface); color: inherit; box-shadow: var(--pop) }
+.omira-tones > .row { margin-bottom: 8px }
+.omira-tones .manual-keys .btn { min-height: 46px }
 .manual-number { position: relative }
 .manual-number input { padding-right: 56px; height: 54px; font: 600 21px var(--head); font-variant-numeric: tabular-nums }
 .manual-number input::placeholder { font: 400 15px var(--head) }
