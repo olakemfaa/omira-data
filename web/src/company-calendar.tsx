@@ -12,6 +12,13 @@ function shift(day: string, n: number) {
   return iso(d)
 }
 const human = (day: string) => date(day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+function repeatLabel(pattern: string, start: string) {
+  if (pattern === 'Weekdays') return 'Repeats on weekdays (Monday–Friday)'
+  if (!start || (pattern !== 'Weekly' && pattern !== 'Biweekly')) return pattern
+  // Use the calendar's Eastern date, independent of the viewer's time zone.
+  const weekday = date(start.slice(0, 10)).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
+  return pattern === 'Weekly' ? 'Every ' + weekday : 'Every other ' + weekday
+}
 function clock(x: any) {
   const d = new Date(x.local + ':00Z')
   const fmt = () => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })
@@ -141,7 +148,7 @@ export function Calendar() {
                         {human(x.local.slice(0, 10))} · {x.allDay ? 'All day' : clock(x)}
                       </span>
                       <small>
-                        {names[x.category as keyof typeof names]} {x.series ? ' · ' + x.pattern : ''}
+                        {names[x.category as keyof typeof names]} {x.series ? ' · ' + repeatLabel(x.pattern, x.local) : ''}
                       </small>
                       {x.source ? (
                         <A className="link" to={'/r/' + x.source + '/' + x.id}>
@@ -231,7 +238,7 @@ export function Calendar() {
                 <select className="in" value={v.pattern} onChange={(e) => change({ pattern: e.target.value })}>
                   {['Once', 'Daily', 'Weekdays', 'Weekly', 'Biweekly', 'Monthly'].map((p) => (
                     <option key={p} value={p}>
-                      {p === 'Weekdays' ? 'Weekdays (Monday–Friday)' : p}
+                      {repeatLabel(p, v.start)}
                     </option>
                   ))}
                 </select>
