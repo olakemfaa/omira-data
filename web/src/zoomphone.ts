@@ -32,25 +32,23 @@ export function clearZoom() {
 
 export function zoomReadyToDial() {
   if (!frame || current) {
-    showZoom()
     throw new Error(current ? 'Finish the current call in Zoom Phone first.' : 'Open Zoom Phone and sign in before dialing.')
   }
 }
 export function startZoom(id:string,number:string,campaign:boolean) {
   zoomReadyToDial()
+  window.dispatchEvent(new Event('zoom-collapse'))
   const call:Dial={id,number,campaign,connected:false}
   current=call
   call.timeout=window.setTimeout(()=>{
     if(current !== call || call.zoomId) return
-    showZoom()
-    toast('Zoom has not confirmed the call. Check sign-in and Zoom Workplace. Cancel the attempt if no call started.',{bad:true})
-  },8000)
+    toast('Zoom has not confirmed the call. Check the Phone tab in Zoom Workplace for a permission prompt.',{bad:true})
+  },15000)
   frame!.postMessage({type:'zp-make-call',data:{number,autoDial:true}},zoomOrigin)
 }
 export function cancelZoom(id:string) {
   if(current?.id!==id) return
   if(current.zoomId) {
-    showZoom()
     throw new Error('This call reached Zoom Phone. Hang up in Zoom first.')
   }
   clearTimeout(current.timeout)
@@ -65,7 +63,6 @@ export async function waitForZoom(id:string) {
     await changes
     return
   }
-  showZoom()
   if(!call.zoomId) throw new Error('Zoom has not confirmed this call. Check Zoom Phone before logging a result.')
   await new Promise<void>((resolve,reject)=>{
     const timeout=window.setTimeout(()=>{
@@ -95,7 +92,7 @@ export function zoomMessage(event:MessageEvent) {
   const step=connected?'connected':call.connected || call.ending || data.result==='ended'?'ended':'missed'
   if(connected) call.connected=true
   else {
-    if(call.campaign) window.dispatchEvent(new Event('zoom-collapse'))
+    window.dispatchEvent(new Event('zoom-collapse'))
     ended.add(providerId)
     if(ended.size>128) ended.delete(ended.values().next().value!)
     current=undefined

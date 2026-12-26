@@ -1,7 +1,7 @@
 // The phone that stays with you on every page: the call you are on, and the calls that still need a result.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, LoaderCircle, Phone, PhoneCall, PhoneMissed, PhoneOff } from 'lucide-react'
-import { ApiError, api, can, clock, oops, stale, toast, useAct, useGet, usePath, when } from './lib.ts'
+import { ApiError, api, can, clock, oops, stale, toast, useAct, useGet, when } from './lib.ts'
 import { A, Alert, Button, Dialog, Icon } from './ui.tsx'
 import { NowThere } from './zones.tsx'
 import { askClock, useTick } from './clockcard.tsx'
@@ -18,7 +18,7 @@ export function ring(number: string, state: any, campaign = false) {
 /** An appointment setter who is not clocked in is asked to, and what they wanted to do goes on afterwards. */
 export const clockFirst = (e: unknown, again: () => unknown) => { if (!(e instanceof ApiError) || e.code !== 'clock_in') return false; dispatchEvent(new CustomEvent('clock-first', { detail: again })); return true }
 function ClockFirst() { useEffect(() => { const f = (e: Event) => { toast('Clock in first, so this call counts for today.'); askClock('in', (e as CustomEvent).detail) }; addEventListener('clock-first', f); return () => removeEventListener('clock-first', f) }, []); return null }
-export async function callNow(o: { leadId?: string; number?: string; title?: string }): Promise<void> { try { const r = await api('POST', '/api/call/start', { ...o, rcClient: readyClient() }); stale('/api/call', '/api/alerts'); if (r.provider !== 'ringcentral') dispatchEvent(new Event('call-open')); ring(r.dial, r) } catch (e) { phoneError(e); if (!clockFirst(e, () => callNow(o))) oops(e) } }
+export async function callNow(o: { leadId?: string; number?: string; title?: string }): Promise<void> { try { const r = await api('POST', '/api/call/start', { ...o, rcClient: readyClient() }); stale('/api/call', '/api/alerts'); if (r.provider !== 'ringcentral' && r.provider !== 'zoom') dispatchEvent(new Event('call-open')); ring(r.dial, r) } catch (e) { phoneError(e); if (!clockFirst(e, () => callNow(o))) oops(e) } }
 /** A phone number with a Call button. People without the dialer get a plain link. */
 export function CallButton({ leadId, number, title, small = true }: { leadId?: string; number?: string; title?: string; small?: boolean }) { const [busy, act] = useAct(); if (!number || !can('dialer', 3)) return null; return <Button size={small ? 'small' : undefined} kind={small ? undefined : 'main'} className={small ? 'call-btn' : ''} icon={Phone} busy={busy} aria-label={`Call ${title ?? number}`} onClick={(e) => { e.stopPropagation(); void act(() => callNow({ leadId, number, title })) }}>Call</Button> }
 
@@ -43,7 +43,7 @@ function ZoomWindow({ shown }: { shown: boolean }) {
 export function PhoneDock() {
   const layer = useRef<HTMLDialogElement>(null), [raise, setRaise] = useState(0)
   const [pinned, setPinned] = useState<string | null>(null)
-  const may = can('dialer', 2), path = usePath(), d = useGet<any>(may ? '/api/call' : null, 15), [open, setOpen] = useState(false), [pad, setPad] = useState(false), [edit, setEdit] = useState<any>(null), [busy, act] = useAct(), x = d.data, live = x?.live, client = pinned ?? x?.rcClient, rc = client !== undefined, zoom = !rc && x?.provider === 'zoom', waiting: any[] = x?.waiting ?? [], need = waiting.filter((c) => !(x.ai && !c.proposal && !['failed'].includes(c.ai_state) && Date.now() - Date.parse(c.ended_at ?? c.started_at) < 20 * 60_000)), inDialer = path === '/sales/dialer', was = useRef(0); useTick(!!live)
+  const may = can('dialer', 2), d = useGet<any>(may ? '/api/call' : null, 15), [open, setOpen] = useState(false), [pad, setPad] = useState(false), [edit, setEdit] = useState<any>(null), [busy, act] = useAct(), x = d.data, live = x?.live, client = pinned ?? x?.rcClient, rc = client !== undefined, zoom = !rc && x?.provider === 'zoom', waiting: any[] = x?.waiting ?? [], need = waiting.filter((c) => !(x.ai && !c.proposal && !['failed'].includes(c.ai_state) && Date.now() - Date.parse(c.ended_at ?? c.started_at) < 20 * 60_000)), was = useRef(0); useTick(!!live)
   const step = (s: string, id = live?.id, providerId?: string) => act(async () => { if (zoom && s === 'cancel') cancelZoom(id); d.put(await api('POST', `/api/call/${id}/${s}`, { providerId })); stale('/api/call/recent', ...FRESH.slice(1)) })
   useEffect(()=>{
     const collapse=()=>{setPad(false); setOpen(false)}
@@ -52,7 +52,7 @@ export function PhoneDock() {
   },[])
   useEffect(() => { const f = (e: Event) => { setOpen(true); if ((e as CustomEvent).detail === 'zoom') setPad(true); if ((e as CustomEvent).detail === 'ringcentral') { setPad(true); setRaise(n => n + 1) }; void d.reload() }; addEventListener('call-open', f); return () => removeEventListener('call-open', f) })
   useEffect(() => { const f = (e: Event) => { const p = (e as CustomEvent<PhoneEvent>).detail; if (!live) return; if (p.event === 'connected' && !live.connected_at) void step('connected', live.id, p.id); if (p.event === 'missed' || (p.event === 'ended' && !live.connected_at)) void step('missed', live.id, p.id).then(() => toast(`${live.title}: no answer. Filed.`)); else if (p.event === 'ended') void step('ended', live.id, p.id) }; addEventListener('phone', f); return () => removeEventListener('phone', f) })
-  useEffect(() => { if (need.length > was.current) { setOpen(true); if (rc && pinned === null) setPad(false) } was.current = need.length }, [need.length, rc, pinned])
+  useEffect(() => { if (!zoom && need.length > was.current) { setOpen(true); if (rc && pinned === null) setPad(false) } was.current = need.length }, [need.length, rc, pinned, zoom])
   // Record drawers are native modal dialogs. Raise the same phone above one without
   // moving its iframe in the DOM, which would reload it and drop the call.
   useLayoutEffect(() => {
@@ -67,8 +67,8 @@ export function PhoneDock() {
   }, [rc, zoom, open, raise])
   if (!may || !x) return null; const showPhone = rc && open && (pad || (!live && !waiting.length)), shown = open && !showPhone && (!!live || waiting.length > 0 || pad) , secs = live ? (Date.now() - Date.parse(live.connected_at ?? live.started_at)) / 1000 : 0
   const file = (c: any, w: any) => act(async () => { await api('POST', `/api/calls/${c.id}/result`, w); stale(...FRESH); await d.reload(); setEdit(null) }, w.outcome === 'Meeting booked' ? 'Saved. The meeting is in the calendar.' : 'Saved')
-  const dock = <div className={`dock ${shown || showPhone ? 'open' : ''} ${zoom && ((shown && !inDialer) || (inDialer && pad)) ? 'with-zoom' : ''}`}>
-      {zoom && <ZoomWindow shown={shown && (!inDialer || pad)} />}
+  const dock = <div className={`dock ${shown || showPhone ? 'open' : ''} ${zoom && shown && pad ? 'with-zoom' : ''}`}>
+      {zoom && <ZoomWindow shown={shown && pad} />}
       {rc && <RingCentralWindow key={client} clientId={client} shown={showPhone} details={!!live || !!waiting.length}
         onActive={setPinned} minimize={() => setOpen(false)} showDetails={() => setPad(false)} />}
       {showPhone ? null : shown ? <section className="card" aria-label="Phone"><header><h2>{live ? live.connected_at ? 'On a call' : 'Calling' : waiting.length ? 'Calls to finish' : 'Phone'}</h2>{rc && <Button size="small" onClick={() => setPad(true)}>RingCentral</Button>}<Icon icon={ChevronDown} label="Make the phone small" onClick={() => { setOpen(false); setPad(false) }} /></header>
@@ -78,7 +78,7 @@ export function PhoneDock() {
       {!live && !waiting.length && <p className="soft">{zoom ? 'Sign in here and keep Zoom Workplace open for audio.' : 'Every call has a result.'}</p>}
       {zoom && !x.records && <p className="soft">Zoom recording sync is off. Calls won’t be scored automatically.</p>}
       {x.from?.account && <p className="faint">Calls go out from {x.from.number ? `${x.from.number} (${x.from.account})` : x.from.account}.</p>}{!zoom && !rc && live && <p className="faint">The call is in this device's phone app. Connect Zoom Phone in Connections to call inside OMIRA DATA.</p>}</section>
-      : live || waiting.length || zoom || rc ? <button className={`dock-pill ${live ? 'live' : ''}`} onClick={() => { setOpen(true); setPad(zoom || (rc && pinned !== null) || (!live && !waiting.length)) }}><Phone size={17} />{live ? `${live.connected_at ? 'On a call' : 'Calling'}, ${clock(secs)}` : waiting.length ? `${waiting.length} to finish` : rc ? 'RingCentral' : zoom ? 'Zoom Phone' : 'Phone'}<ChevronUp size={15} /></button> : null}</div>
+      : live || waiting.length || zoom || rc ? <button className={`dock-pill ${live ? 'live' : ''}`} onClick={() => { setOpen(true); setPad((rc && pinned !== null) || (!live && !waiting.length)) }}><Phone size={17} />{live ? `${live.connected_at ? 'On a call' : 'Calling'}, ${clock(secs)}` : waiting.length ? `${waiting.length} to finish` : rc ? 'RingCentral' : zoom ? 'Zoom Phone' : 'Phone'}<ChevronUp size={15} /></button> : null}</div>
   return <><ClockFirst />
     {rc || zoom ? <dialog ref={layer} className="rc-layer" aria-label="Phone dock" onCancel={e => { e.preventDefault(); setOpen(false) }}>{dock}</dialog> : dock}
     {edit && <Dialog side title={edit.title} text={`Called ${when(edit.started_at)}${edit.seconds ? `, ${clock(edit.seconds)}` : ''}`} onClose={() => setEdit(null)}><div className="stack">{edit.proposal ? <Alert>{edit.proposal.ask?.length ? edit.proposal.ask.join(' ') : 'This is what the AI heard. Check it and save.'}</Alert> : x.ai && edit.ai_state !== 'failed' ? <Alert>The AI fills this in once the recording arrives. You can also choose the result now.</Alert> : null}{edit.proposal?.summary && <p className="soft">{edit.proposal.summary}</p>}<WrapUp draftKey={'call:'+edit.id} key={edit.id} lead={edit.lead} leadId={edit.lead_id} closers={x.closers} busy={busy} yes="Save the result" start={heard(edit)} onSave={(w) => file(edit, w)} /></div></Dialog>}</>
