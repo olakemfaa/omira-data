@@ -44,10 +44,30 @@ test('B12: never calling a number again closes the callbacks on every sheet', as
   const p = phone(), a = lead('Yew Print', { phone: p, phone_norm: p }), b = lead('Yew Print Shop', { phone: p, phone_norm: p }), fa = promise(sam.id, a, 5000), fb = promise(sam.id, b, 5000)
   await call(sam, a, { outcome: 'Not interested', recontact: 'never' }); assert.equal(L(b).do_not_call, 1); assert.equal(F(fa).status, 'Canceled'); assert.equal(F(fb).status, 'Canceled')
 })
-test('M2 and M3: meetings are confirmed the day before, and a missed one goes back to the setter', async () => {
-  const l = lead('Bay Cleaning', { dm_name: 'Mike' }), start = local().plus({ days: 1 }).set({ hour: 15 }), m = uuid(), old = new Date(Date.now() - 864e5).toISOString(); insert('meetings', { id: m, title: 'Bay Cleaning', lead_id: l, contact_name: 'Mike', starts_at: start.toUTC().toISO()!, timezone: 'America/New_York', setter_id: sam.id, closer_id: boss.id, status: 'Scheduled', created_at: old, updated_at: old })
-  const t = one('SELECT * FROM meetings WHERE id=?', m)!, eve = start.minus({ days: 1 }).set({ hour: 10 }).toMillis(); assert.equal(chase.confirmDue(t, [1, 7].includes(start.weekday) ? start.minus({ days: start.weekday === 1 ? 3 : 2 }).set({ hour: 10 }).toMillis() : eve), true); assert.equal(chase.confirmDue(t, start.minus({ days: 6 }).toMillis()), false)
-  if (chase.confirmDue(t)) { chase.askToConfirm(); chase.askToConfirm(); assert.equal(one("SELECT COUNT(*) n FROM tasks WHERE meeting_id=? AND about='confirm'", m)!.n, 1, 'asked once') }
+test('M2: confirmations open at 9 on the previous workday, at least three hours after booking', () => {
+  // Dates are in the office timezone. A Saturday, Sunday or Monday meeting is due Friday.
+  const day = (day: number) => DateTime.fromObject({ year: 2026, month: 12, day }, { zone: local().zone })
+  for (const [meeting, reminder] of [[25,24], [26,25], [27,25], [28,25], [29,28]] as const) {
+    const start = day(meeting).set({ hour: 15 })
+    const due = day(reminder).set({ hour: 9 })
+    const row = { status: 'Scheduled', starts_at: start.toUTC().toISO(), created_at: due.minus({ days: 7 }).toUTC().toISO() }
+    assert.equal(chase.confirmDue(row, due.toMillis() - 1), false, 'before the workday opens')
+    assert.equal(chase.confirmDue(row, due.toMillis()), true, 'at the start of the workday')
+    assert.equal(chase.confirmDue(row, start.toMillis()), false, 'the meeting has started')
+    const booked = due.plus({ minutes: 30 })
+    const recent = { ...row, created_at: booked.toUTC().toISO() }
+    const eligible = booked.plus({ hours: 3 }).toMillis()
+    assert.equal(chase.confirmDue(recent, eligible - 1), false, 'still in the booking grace period')
+    assert.equal(chase.confirmDue(recent, eligible), true, 'grace period elapsed')
+  }
+})
+test('M2 and M3: meetings are confirmed once, and a missed one goes back to the setter', async () => {
+  // An upcoming meeting booked yesterday is due on any day, even across midnight.
+  const l = lead('Bay Cleaning', { dm_name: 'Mike' }), m = uuid(), old = at(-1440)
+  insert('meetings', { id: m, title: 'Bay Cleaning', lead_id: l, contact_name: 'Mike', starts_at: at(60), timezone: 'America/New_York', setter_id: sam.id, closer_id: boss.id, status: 'Scheduled', created_at: old, updated_at: old })
+  chase.askToConfirm()
+  chase.askToConfirm()
+  assert.equal(one("SELECT COUNT(*) n FROM tasks WHERE meeting_id=? AND about='confirm'", m)!.n, 1, 'asked once')
   const msg = ok(await req(sam, 'GET', `/api/meetings/${m}/message`)); assert.match(msg.text, /Hi Mike/); assert.match(msg.text, /Sam/); assert.doesNotMatch(msg.text, /[{}]/)
   ok(await req(sam, 'POST', `/api/meetings/${m}/confirm`, {})); assert.equal(one('SELECT status FROM meetings WHERE id=?', m)!.status, 'Confirmed'); assert.equal(one("SELECT COUNT(*) n FROM tasks WHERE meeting_id=? AND about='confirm' AND status<>'Done'", m)!.n, 0)
   run('UPDATE meetings SET starts_at=? WHERE id=?', at(-90), m); ok(await req(boss, 'POST', `/api/meetings/${m}/result`, { held: false })); const r = open(l); assert.equal(r.length, 1); assert.equal(r[0]!.kind, 'Rebook'); assert.equal(r[0]!.owner_id, sam.id); assert.ok(L(l).next_call_at)

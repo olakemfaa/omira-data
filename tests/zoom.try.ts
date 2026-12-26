@@ -12,14 +12,20 @@ const { build } = await import('../server/main.ts')
 const { closeDb, one, count, insert, now, uuid, saveSetting } = await import('../server/db.ts')
 const app = await build()
 const url = await app.listen({ host: '127.0.0.1', port: 0 })
-// Install the actual content script in an isolated browser profile scoped to this test server.
+// --fixture-only runs the exact controls script in the fake phone, without loading an extension.
+const fixtureOnly = process.argv.includes('--fixture-only')
+const controls = readFileSync('phone-controls/controls.js','utf8').replace('https://omiradata.com',url)
 const ext = join(dir,'controls')
-mkdirSync(ext)
-for (const file of ['manifest.json','focus.js']) copyFileSync('phone-controls/'+file,join(ext,file))
-writeFileSync(join(ext,'controls.js'),readFileSync('phone-controls/controls.js','utf8').replace('https://omiradata.com',url))
+if (!fixtureOnly) {
+  mkdirSync(ext)
+  for (const file of ['manifest.json','focus.js']) copyFileSync('phone-controls/'+file,join(ext,file))
+  writeFileSync(join(ext,'controls.js'),controls)
+}
 const browser = await chromium.launchPersistentContext(join(dir,'profile'), {
   executablePath: process.env.CHROME_PATH || chromium.executablePath(),
-  headless:true, args:['--disable-extensions-except='+ext,'--load-extension='+ext,'--disable-background-networking'],
+  headless:true, serviceWorkers:fixtureOnly ? 'block' : 'allow', args:['--disable-background-networking', ...(fixtureOnly
+    ? ['--disable-extensions']
+    : ['--disable-extensions-except='+ext,'--load-extension='+ext])],
   viewport:{width:1360,height:860}
 })
 try {
@@ -31,6 +37,7 @@ try {
     if(src.startsWith(origin+'/')) return route.fulfill({contentType:'text/html',body:`<section><p id="number"></p><button title="End call" onclick="window.hangs++">End call</button>
       <button onclick="document.getElementById('pad').hidden=false">Keypad</button>
       <div id="pad" hidden></div></section><script>
+      ${fixtureOnly ? controls : ''}
       window.logs=[];window.hangs=0;window.keys='';
       for(const n of '123456789*0#') {
         const b=document.createElement('button');b.textContent=n;b.onclick=()=>window.keys+=n;document.getElementById('pad').append(b)
@@ -86,7 +93,9 @@ try {
   const hangs = () => frame.evaluate(()=>(window as any).hangs)
   const keys = () => frame.evaluate(()=>(window as any).keys)
   const sendDigit = (n:string) => page.getByRole('button',{ name:'Send '+n, exact:true }).first().click()
-  console.log('Extension loaded:', browser.serviceWorkers().some(worker=>worker.url().endsWith('/focus.js')))
+  const extension = browser.serviceWorkers().some(worker=>worker.url().endsWith('/focus.js'))
+  if (fixtureOnly) assert.equal(extension,false)
+  console.log('Extension loaded:', extension)
   const displayed = (number:string) => frame.locator('#number').evaluate((e,s)=>{e.textContent=s},number)
   await displayed('2015550100')
   await sendDigit('1')
@@ -128,7 +137,7 @@ try {
   await until(()=>!one('SELECT id FROM dial_sessions WHERE ended_at IS NULL'))
   assert.equal(one("SELECT outcome FROM calls WHERE provider_id='check' AND lead_id IS NULL").outcome,'Other')
   assert.equal(count('SELECT COUNT(*) FROM leads'),1)
-  console.log('Owner check placed exactly one test call and stopped without touching leads.')
+  console.log('Owner check simulated one dial and stopped without touching the campaign.')
   Settings.now = () => Date.parse('2026-12-21T15:00:00Z')
   const sheet = uuid(), campaignId = uuid()
   insert('sheets', { id: sheet, name: 'Test list' })
