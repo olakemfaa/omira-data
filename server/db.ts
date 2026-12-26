@@ -11,6 +11,11 @@ const numeric = new Set<FieldType>(['int', 'num', 'usd', 'ngn', 'percent', 'bool
 const FIXED = `
 CREATE TABLE IF NOT EXISTS company_events(id TEXT PRIMARY KEY, workspace TEXT, category TEXT, title TEXT, color TEXT, starts TEXT, ends TEXT, series TEXT, pattern TEXT, until_day TEXT, notes TEXT, creator TEXT, shortlist TEXT);
 CREATE INDEX IF NOT EXISTS event_start ON company_events(workspace,category,starts);
+CREATE TABLE IF NOT EXISTS company_series(
+  id TEXT PRIMARY KEY, workspace TEXT NOT NULL, category TEXT NOT NULL, title TEXT, color TEXT, minutes INTEGER,
+  notes TEXT, creator TEXT, schedule TEXT NOT NULL, skipped TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS series_category ON company_series(workspace,category);
 CREATE TABLE IF NOT EXISTS care_checks(workspace TEXT,client_id TEXT,step TEXT,at TEXT,editor TEXT,rating INTEGER,note TEXT,PRIMARY KEY(workspace,client_id,step));
 CREATE TABLE IF NOT EXISTS objection_uses(workspace TEXT,call_id TEXT,lead_id TEXT,answer TEXT,at TEXT,PRIMARY KEY(workspace,call_id,answer));
 CREATE INDEX IF NOT EXISTS objection_lead ON objection_uses(workspace,lead_id,at);

@@ -1,4 +1,17 @@
 import { useState } from 'react'
+import {
+  dayNames,
+  dayNumber,
+  easternNow,
+  firstDate,
+  nextStart,
+  ordinals,
+  patterns,
+  validDate,
+  weekDay,
+  type Pattern,
+  type Schedule
+} from '../../shared/recurrence.ts'
 import { A, Button, Dialog, Head, Load, Seg, Text } from './ui.tsx'
 import { api, can, useAct, useGet } from './lib.ts'
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
@@ -12,12 +25,59 @@ function shift(day: string, n: number) {
   return iso(d)
 }
 const human = (day: string) => date(day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
-function repeatLabel(pattern: string, start: string) {
-  if (pattern === 'Weekdays') return 'Repeats on weekdays (Monday–Friday)'
-  if (!start || (pattern !== 'Weekly' && pattern !== 'Biweekly')) return pattern
-  // Use the calendar's Eastern date, independent of the viewer's time zone.
-  const weekday = date(start.slice(0, 10)).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
-  return pattern === 'Weekly' ? 'Every ' + weekday : 'Every other ' + weekday
+const choices: Record<Pattern, string> = {
+  Once: 'Does not repeat',
+  Daily: 'Daily',
+  Weekly: 'Weekly',
+  Biweekly: 'Bi-weekly',
+  Monthly: 'Monthly',
+  Weekdays: 'Weekdays (Mon - Fri)'
+}
+const frequencyOptions = patterns.map((p) => (
+  <option key={p} value={p}>
+    {choices[p]}
+  </option>
+))
+const dayOptions = dayNames.map((name, i) => (
+  <option key={name} value={i}>
+    {name}
+  </option>
+))
+function repeatLabel(x: any) {
+  const day = dayNames[x.weekday ?? weekDay(dayNumber(x.local.slice(0, 10)))]
+  if (x.pattern === 'Weekly') return 'Every ' + day
+  if (x.pattern === 'Biweekly') return 'Every other ' + day
+  if (x.pattern === 'Monthly') {
+    if (x.ordinal) return 'Every ' + ordinals[x.ordinal - 1].toLowerCase() + ' ' + day + ' of the month'
+    return 'Monthly on day ' + (x.monthDay ?? Number(x.origin.slice(8, 10)))
+  }
+  return choices[x.pattern as Pattern]
+}
+function scheduleFields(x: any, series: boolean) {
+  const start = series ? x.origin : x.local
+  return {
+    series,
+    pattern: series ? x.pattern : 'Once',
+    startDate: start.split('T')[0],
+    time: series && x.time ? x.time : start.split('T')[1],
+    weekday: series ? x.weekday : undefined,
+    ordinal: series ? x.ordinal || 0 : 0,
+    monthDay: series ? x.monthDay : undefined,
+    until: series ? x.until_day || '' : '',
+    indefinite: !series || !x.until_day
+  }
+}
+function preview(v: any): Schedule {
+  const startDate = v.startDate || nextStart(v.time, easternNow())
+  return {
+    pattern: v.pattern,
+    startDate,
+    time: v.time,
+    until: v.pattern === 'Once' || v.indefinite ? '' : v.until,
+    weekday: v.weekday ?? weekDay(dayNumber(startDate)),
+    ordinal: v.ordinal,
+    monthDay: v.monthDay ?? Number(startDate.slice(8))
+  }
 }
 function clock(x: any) {
   const d = new Date(x.local + ':00Z')
@@ -32,6 +92,8 @@ export function Calendar() {
   const [day, select] = useState(today),
     [mode, view] = useState('Month'),
     [filter, show] = useState(''),
+    [frequency, setFrequency] = useState(''),
+    [onDay, setOnDay] = useState(''),
     [v, edit] = useState<any>(),
     [busy, act] = useAct()
   const first = day.slice(0, 7) + '-01',
@@ -49,23 +111,38 @@ export function Calendar() {
     edit({
       id: x?.id,
       category: x?.category || writes.find((k) => k === filter) || writes[0],
-      start: x?.local || day + 'T09:00',
+      ...scheduleFields(x || { local: day + 'T09:00' }, false),
+      ...(!x && day === today ? { startDate: '' } : {}),
       title: x?.title || '',
       minutes: x?.minutes || 30,
       notes: x?.notes || '',
       color: x?.color || colors[0],
-      pattern: 'Once',
-      until: x?.until_day || shift(day, 90),
-      series: false,
       old: x
     })
+  const rule = v && preview(v)
+  const next = rule && rule.time && validDate(rule.startDate) && (v.indefinite || v.pattern === 'Once' || v.until) ? firstDate(rule) : ''
   const save = (remove = false) =>
     act(async () => {
-      const { old, ...data } = v
+      const { old, indefinite, ...data } = v
       if (remove && !confirm(data.series ? 'Delete this entire series?' : 'Delete this event?')) return
-      const result = await api('POST', '/api/company-calendar' + (remove ? '/delete' : ''), data)
+      const result = await api(
+        'POST',
+        '/api/company-calendar' + (remove ? '/delete' : ''),
+        remove
+          ? { id: data.id, series: data.series }
+          : {
+              ...data,
+              ...rule,
+              startDate: data.startDate
+            }
+      )
       edit(null)
-      select(result.firstDay ?? data.start.slice(0, 10))
+      if (result.firstDay) {
+        select(result.firstDay)
+        if (frequency && frequency !== data.pattern) setFrequency('')
+        if (onDay && Number(onDay) !== weekDay(dayNumber(result.firstDay))) setOnDay('')
+        if (filter && filter !== data.category) show('')
+      }
       d.reload()
     })
   if (!options.length) return <p>Ask an admin for calendar access.</p>
@@ -99,10 +176,29 @@ export function Calendar() {
             {names[k]}
           </button>
         ))}
+        <select
+          aria-label="Filter by repeat"
+          className="in"
+          style={{ width: 'auto' }}
+          value={frequency}
+          onChange={(e) => setFrequency(e.target.value)}
+        >
+          <option value="">All schedules</option>
+          {frequencyOptions}
+        </select>
+        <select aria-label="Filter by day" className="in" style={{ width: 'auto' }} value={onDay} onChange={(e) => setOnDay(e.target.value)}>
+          <option value="">All days</option>
+          {dayOptions}
+        </select>
       </div>
       <Load of={d}>
         {(data) => {
-          const rows = data.filter((x) => !filter || x.category === filter)
+          const rows = data.filter(
+            (x) =>
+              (!filter || x.category === filter) &&
+              (!frequency || (x.pattern || 'Once') === frequency) &&
+              (!onDay || weekDay(dayNumber(x.local.slice(0, 10))) === Number(onDay))
+          )
           const shown = rows.filter((x) => x.local.startsWith(mode === 'Month' ? day : first.slice(0, 7)))
           return (
             <>
@@ -148,7 +244,7 @@ export function Calendar() {
                         {human(x.local.slice(0, 10))} · {x.allDay ? 'All day' : clock(x)}
                       </span>
                       <small>
-                        {names[x.category as keyof typeof names]} {x.series ? ' · ' + repeatLabel(x.pattern, x.local) : ''}
+                        {names[x.category as keyof typeof names]} {x.series ? ' · ' + repeatLabel(x) + (!x.until_day ? ' · No end date' : '') : ''}
                       </small>
                       {x.source ? (
                         <A className="link" to={'/r/' + x.source + '/' + x.id}>
@@ -181,7 +277,7 @@ export function Calendar() {
                   Delete
                 </Button>
               )}
-              <Button kind="main" disabled={!v.title.trim()} busy={busy} onClick={() => save()}>
+              <Button kind="main" disabled={!v.title.trim() || !next || v.minutes < 1 || v.minutes > 1440} busy={busy} onClick={() => save()}>
                 Save event
               </Button>
             </>
@@ -201,22 +297,12 @@ export function Calendar() {
             </label>
             {v.old?.series && (
               <label>
-                <input
-                  type="checkbox"
-                  checked={v.series}
-                  onChange={(e) =>
-                    change({
-                      series: e.target.checked,
-                      pattern: e.target.checked ? v.old.pattern : 'Once',
-                      start: e.target.checked ? v.old.origin : v.old.local
-                    })
-                  }
-                />{' '}
-                Edit all occurrences from the original start date
+                <input type="checkbox" checked={v.series} onChange={(e) => change(scheduleFields(v.old, e.target.checked))} /> Edit all occurrences
+                from the original start date
               </label>
             )}
             <div className="grid2">
-              <Text type="datetime-local" label="Starts · Eastern" value={v.start} onChange={(start) => change({ start })} />
+              <Text type="time" label="Time · Eastern" value={v.time} onChange={(time) => change({ time })} />
               <Text label="Minutes" type="number" min={1} max={1440} value={String(v.minutes)} onChange={(m) => change({ minutes: +m })} />
             </div>
             <div className="row wrap">
@@ -233,23 +319,86 @@ export function Calendar() {
               ))}
             </div>
             {!v.old?.shortlist && (
-              <label>
-                Repeat
-                <select className="in" value={v.pattern} onChange={(e) => change({ pattern: e.target.value })}>
-                  {['Once', 'Daily', 'Weekdays', 'Weekly', 'Biweekly', 'Monthly'].map((p) => (
-                    <option key={p} value={p}>
-                      {repeatLabel(p, v.start)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="grid2">
+                <label>
+                  Repeats
+                  <select className="in" value={v.pattern} onChange={(e) => change({ pattern: e.target.value })}>
+                    {frequencyOptions}
+                  </select>
+                </label>
+                {v.pattern === 'Monthly' && (
+                  <label>
+                    On
+                    <select className="in" value={v.ordinal} onChange={(e) => change({ ordinal: Number(e.target.value) })}>
+                      <option value={0}>Day of the month</option>
+                      {ordinals.map((name, i) => (
+                        <option key={name} value={i + 1}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {(v.pattern === 'Weekly' || v.pattern === 'Biweekly' || (v.pattern === 'Monthly' && v.ordinal > 0)) && (
+                  <label>
+                    Day of the week
+                    <select className="in" value={rule.weekday} onChange={(e) => change({ weekday: Number(e.target.value) })}>
+                      {dayOptions}
+                    </select>
+                  </label>
+                )}
+                {v.pattern === 'Monthly' && !v.ordinal && (
+                  <label>
+                    Day of the month
+                    <select className="in" value={rule.monthDay} onChange={(e) => change({ monthDay: Number(e.target.value) })}>
+                      {Array.from({ length: 31 }, (_, i) => (
+                        <option key={i} value={i + 1}>
+                          {i + 1}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
             )}
-            {v.pattern === 'Weekdays' && v.start && [0, 6].includes(date(v.start.slice(0, 10)).getUTCDay()) && (
-              <small className="soft">This series starts on the following Monday.</small>
-            )}
-            {v.pattern !== 'Once' && (
-              <Text type="date" label="Repeat through · up to one year" value={v.until} onChange={(until) => change({ until })} />
-            )}
+            <div className="grid2">
+              <Text
+                type="date"
+                label="Start date (optional)"
+                value={v.startDate}
+                onChange={(startDate) => change({ startDate })}
+                help={!v.startDate ? 'Leave blank to start at the next matching time.' : undefined}
+              />
+              {v.pattern !== 'Once' && (
+                <div className="stack">
+                  <label className="check">
+                    <input type="checkbox" checked={v.indefinite} onChange={(e) => change({ indefinite: e.target.checked })} />
+                    No end date
+                  </label>
+                  {!v.indefinite && (
+                    <Text type="date" label="Repeat through" min={rule.startDate} value={v.until} onChange={(until) => change({ until })} />
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="soft" aria-live="polite">
+              {next ? (
+                <>
+                  {v.pattern !== 'Once' && <strong>{repeatLabel(rule)} · </strong>}
+                  {v.pattern === 'Once' ? 'Scheduled for ' : 'Starts '}
+                  {human(next)}, {next.slice(0, 4)} at {rule.time} Eastern
+                  {v.pattern !== 'Once' && (v.indefinite ? ' · No end date' : ' · Through ' + human(rule.until) + ', ' + rule.until.slice(0, 4))}
+                  {v.pattern === 'Monthly' && v.ordinal === 5 && ' · Skips months without a fifth ' + dayNames[rule.weekday]}
+                  {v.pattern === 'Monthly' && !v.ordinal && rule.monthDay > 28 && ' · Uses the last day in shorter months'}
+                </>
+              ) : !v.time ? (
+                'Choose a time.'
+              ) : !v.indefinite && !v.until ? (
+                'Choose an end date or select No end date.'
+              ) : (
+                'No matching dates. Change the schedule or end date.'
+              )}
+            </div>
             <Text long label="Details or meeting link" value={v.notes} onChange={(notes) => change({ notes })} />
           </div>
         </Dialog>

@@ -9,15 +9,16 @@ import { level, type Actor } from './auth.ts'
 import type { Route } from './http.ts'
 import { biz } from './senders.ts'
 
-const zone = 'America/New_York'
+import { dates, dayNumber, dayString, firstDate, nextStart, patterns, validDate, weekDay, type Schedule } from '../shared/recurrence.ts'
+import { zone, local, occurrences, findOccurrence, removeOccurrence, seriesConflict, type Series } from './calendar-series.ts'
 const categories = ['general', 'meetings', 'interviews'] as const
 type Category = (typeof categories)[number]
 const access = (a: Actor, k: Category) => level(a, `cal_${k}`)
-const local = (s: string) => DateTime.fromISO(s, { zone })
-const invalid = () => new AppError(422, 'time', 'Check the Eastern date and time. A repeating schedule can run up to one year.')
+const invalid = () => new AppError(422, 'time', 'Check the Eastern time and date range.')
 const conflict = () => new AppError(409, 'occupied', 'That interview overlaps another interview. Choose another time.')
-function busy(start: string, end: string) {
+function busy(start: string, end: string, includeSeries = true) {
   return [
+    ...(includeSeries ? occurrences('interviews', start, end) : []),
     ...all("SELECT starts,ends FROM company_events WHERE workspace=? AND category='interviews' AND starts<? AND ends>?", biz(), end, start),
     ...(biz() === 'omira'
       ? all(
@@ -62,15 +63,58 @@ const event = z.object({
   category: z.enum(categories),
   title: z.string().trim().min(1).max(160),
   color: z.string().regex(/^#[a-f0-9]{6}$/i),
-  start: z.string(),
+  start: z.string().optional(), // Older clients send a combined local date and time.
+  startDate: z.string().optional(),
+  time: z.string().optional(),
+  weekday: z.number().int().min(0).max(6).optional(),
+  ordinal: z.number().int().min(0).max(6).default(0),
+  monthDay: z.number().int().min(1).max(31).optional(),
   minutes: z.number().int().min(1).max(1440),
-  pattern: z.enum(['Once', 'Daily', 'Weekdays', 'Weekly', 'Biweekly', 'Monthly']),
-  until: z.string(),
+  pattern: z.enum(patterns),
+  until: z.string().default(''),
   notes: z.string().max(4000),
   series: z.boolean()
 })
+function schedule(b: z.infer<typeof event>): Schedule {
+  const time = b.time ?? b.start?.slice(11) ?? '09:00'
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw invalid()
+  const today = DateTime.now().setZone(zone).toFormat("yyyy-MM-dd'T'HH:mm")
+  const startDate = b.startDate || b.start?.slice(0, 10) || nextStart(time, today)
+  const until = b.pattern === 'Once' ? '' : b.until
+  if (!validDate(startDate) || (b.start && b.start !== startDate + 'T' + time) || (until && (!validDate(until) || until < startDate))) throw invalid()
+  return {
+    pattern: b.pattern,
+    startDate,
+    time,
+    until,
+    weekday: b.weekday ?? weekDay(dayNumber(startDate)),
+    ordinal: b.ordinal,
+    monthDay: b.monthDay ?? Number(startDate.slice(8))
+  }
+}
+
+function checkInterviews(s: Series, first: string) {
+  if (seriesConflict(s)) throw conflict()
+  // For existing one-off bookings, check only dates near the booked slots.
+  const end = s.schedule.until ? local(s.schedule.until).endOf('day').plus({ days: 2 }).toUTC().toISO()! : '9999-12-31T23:59:59.999Z'
+  for (const [start, finish] of busy(local(first).toUTC().toISO()!, end, false)) {
+    const n = dayNumber(DateTime.fromMillis(start, { zone }).toISODate()!)
+    for (const day of dates(s.schedule, n - 2, n + 2)) {
+      if (s.skipped.includes(day)) continue
+      const t = +local(dayString(day) + 'T' + s.schedule.time)
+      if (t < finish && t + s.minutes * 60000 > start) throw conflict()
+    }
+  }
+}
 export function calendarRoutes(route: Route) {
   function remove(a: Actor, id: string, series: boolean) {
+    if (id.includes('@')) {
+      const s = findOccurrence(id)
+      if (!s) throw notFound()
+      if (access(a, s.category as Category) < 3) throw denied()
+      removeOccurrence(s, id, series)
+      return series ? s : null
+    }
     const x = one('SELECT * FROM company_events WHERE workspace=? AND id=?', biz(), id)
     if (!x) throw notFound()
     if (access(a, x.category) < 3) throw denied()
@@ -108,6 +152,7 @@ export function calendarRoutes(route: Route) {
     for (const k of categories)
       if (access(a, k) >= 2)
         rows.push(
+          ...occurrences(k, start!, end!),
           ...all(
             'SELECT e.*,(SELECT min(h.starts) FROM company_events h WHERE h.series=e.series AND h.workspace=e.workspace AND h.category=e.category) origin FROM company_events e WHERE workspace=? AND category=? AND starts<? AND ends>?',
             biz(),
@@ -156,50 +201,48 @@ export function calendarRoutes(route: Route) {
         k = b.category
       if (access(a, k) < 3) throw denied()
       const old = b.id ? remove(a, b.id, b.series) : null
-      if (old?.shortlist && k !== 'interviews') throw invalid()
-      const first = local(b.start),
-        repeat = b.pattern !== 'Once',
-        last = repeat ? local(b.until).endOf('day') : first
-      if (
-        !first.isValid ||
-        first.toFormat("yyyy-MM-dd'T'HH:mm") !== b.start ||
-        !last.isValid ||
-        last < first ||
-        last > first.plus({ years: 1, days: 1 })
-      )
-        throw invalid()
-      const series = repeat ? uuid() : null
-      const stepDays = b.pattern === 'Weekly' ? 7 : b.pattern === 'Biweekly' ? 14 : 1
-      let count = 0
-      let firstDay: string | null = null
-      for (let i = 0; i < 368; i++) {
-        // Advance by Eastern calendar days so the wall time survives DST changes.
-        const d = first.plus(b.pattern === 'Monthly' ? { months: i } : { days: i * stepDays })
-        if (d > last) break
-        if (b.pattern === 'Weekdays' && d.weekday > 5) continue
-        firstDay ??= d.toISODate()
-        const starts = d.toUTC().toISO()!,
-          ends = d.plus({ minutes: b.minutes }).toUTC().toISO()!
-        if (k === 'interviews' && busy(starts, ends).some(([s, e]) => s < Date.parse(ends) && e > +d)) throw conflict()
-        insert('company_events', {
-          id: uuid(),
-          category: k,
-          workspace: biz(),
-          title: b.title,
-          notes: b.notes,
-          starts,
-          ends,
-          color: b.color,
-          creator: a.userId,
-          series,
-          pattern: b.pattern,
-          until_day: b.until,
-          shortlist: old?.shortlist || null
-        })
-        count++
+      if (old?.shortlist && (k !== 'interviews' || b.pattern !== 'Once')) throw invalid()
+      const rule = schedule(b)
+      const firstDay = firstDate(rule)
+      if (!firstDay) throw new AppError(422, 'empty', 'No matching dates. Change the repeat settings or end date.')
+      const stamp = firstDay + 'T' + rule.time
+      const first = local(stamp)
+      if (!first.isValid || first.toFormat("yyyy-MM-dd'T'HH:mm") !== stamp) throw invalid()
+      const fields = { id: uuid(), workspace: biz(), category: k, title: b.title, color: b.color, notes: b.notes, creator: a.userId }
+      if (b.pattern === 'Once') {
+        const starts = first.toUTC().toISO()!,
+          ends = first.plus({ minutes: b.minutes }).toUTC().toISO()!
+        if (k === 'interviews' && busy(starts, ends).some(([s, e]) => s < Date.parse(ends) && e > +first)) throw conflict()
+        insert('company_events', { ...fields, starts, ends, pattern: 'Once', shortlist: old?.shortlist || null })
+        return { count: 1, firstDay }
       }
-      if (!count) throw new AppError(422, 'weekdays', 'Include at least one weekday in the date range.')
-      return { count, firstDay }
+      // Anchor to the first real occurrence, keeping the chosen day for short months.
+      rule.startDate = firstDay
+      // An edited or deleted occurrence is an exception to the series. Keep
+      // that date excluded when updating the series title, timing or end date.
+      const skipped: number[] = (old?.skipped ?? []).filter((n: number) => !dates(rule, n, n).next().done)
+      const series = { ...fields, minutes: b.minutes, schedule: rule, skipped }
+      const skip = new Set(skipped)
+      let visibleDay = firstDay
+      if (skip.size) {
+        let next: number | undefined
+        for (const n of dates(rule, dayNumber(firstDay), Infinity)) {
+          if (!skip.has(n)) {
+            next = n
+            break
+          }
+        }
+        if (next === undefined) throw new AppError(422, 'empty', 'All matching dates were skipped. Choose another date range.')
+        visibleDay = dayString(next)
+      }
+      if (k === 'interviews') checkInterviews(series, firstDay)
+      insert('company_series', series)
+      let count: number | null = null
+      if (rule.until) {
+        count = -skipped.length
+        for (const _ of dates(rule, dayNumber(firstDay), dayNumber(rule.until))) count++
+      }
+      return { count, firstDay: visibleDay }
     })
   )
 }

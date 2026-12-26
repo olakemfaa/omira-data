@@ -263,6 +263,124 @@ test('weekday series skip weekends, preserve Eastern time and never replace a se
   assert.equal(ok(await req(boss, 'POST', url, { ...event, pattern: 'Daily', until: '2027-03-14' })).count, 3)
   ok(await req(boss, 'POST', url + '/delete', { id: (await read())[0].id, series: true }))
 })
+test('open-ended schedules choose the next Eastern time, support exceptions and stay editable years later', async () => {
+  const url = '/api/company-calendar'
+  const input = {
+    title: 'Recurring standup',
+    category: 'general',
+    color: '#4985d1',
+    notes: '',
+    minutes: 30,
+    time: '09:00',
+    pattern: 'Weekly',
+    weekday: 2,
+    series: false
+  }
+  const read = async (day: string) => (ok(await req(viewer, 'GET', url + '?day=' + day)) as any[]).filter((x) => x.title === input.title)
+  const remove = async (id: string, series: boolean) => ok(await req(boss, 'POST', url + '/delete', { id, series }))
+  // Today is Tuesday at 11 Eastern. The morning meeting should start next Tuesday.
+  assert.deepEqual(ok(await req(boss, 'POST', url, input)), { firstDay: '2027-03-23', count: null })
+  const rows = await read('2033-03-01')
+  assert.equal(rows.length, 6)
+  assert.ok(rows.every((x) => x.local.endsWith('T09:00') && !x.until_day))
+  assert.equal((await req(viewer, 'POST', url + '/delete', { id: rows[0].id, series: true })).s, 403)
+  assert.equal((await req(boss, 'POST', url + '/delete', { id: rows[0].series + '@2033-03-02', series: true })).s, 404)
+  await remove(rows[0].id, false)
+  assert.equal((await read('2033-03-01')).length, 5)
+  ok(await req(boss, 'POST', url, { ...input, id: rows[1].id, pattern: 'Once', startDate: rows[1].local.slice(0, 10), time: '10:00' }))
+  const changed = await read('2033-03-01')
+  assert.equal(changed[0].local, rows[1].local.slice(0, 10) + 'T10:00')
+  assert.equal(changed[1].id, rows[2].id)
+  await remove(changed[0].id, false)
+  const resaved = ok(await req(boss, 'POST', url, { ...input, id: changed[1].id, series: true, startDate: '2027-03-23', notes: 'New agenda' }))
+  assert.equal(resaved.firstDay, '2027-03-23')
+  const afterEdit = await read('2033-03-01')
+  assert.deepEqual(
+    afterEdit.map((x) => x.local),
+    rows.slice(2).map((x) => x.local)
+  )
+  await remove(afterEdit[0].id, true)
+  assert.equal((await read('2033-03-01')).length, 0)
+  assert.equal(ok(await req(boss, 'POST', url, { ...input, time: '11:45', pattern: 'Daily', startDate: '' })).firstDay, '2027-03-16')
+  await remove((await read('2027-03-16'))[0].id, true)
+})
+test('weekly, bi-weekly and monthly rules pick the right days and respect end dates', async () => {
+  const url = '/api/company-calendar'
+  const input = {
+    title: 'Planning calendar',
+    category: 'general',
+    color: '#4985d1',
+    notes: '',
+    minutes: 30,
+    time: '08:00',
+    weekday: 1,
+    series: false,
+    startDate: '2027-03-02'
+  }
+  const read = async (day: string) => (ok(await req(viewer, 'GET', url + '?day=' + day)) as any[]).filter((x) => x.title === input.title)
+  for (const [pattern, ordinal, expected] of [
+    ['Weekly', 0, ['03-08', '03-15', '03-22', '03-29', '04-05']],
+    ['Biweekly', 0, ['03-08', '03-22', '04-05']],
+    ['Monthly', 1, ['04-05']],
+    ['Monthly', 2, ['03-08', '04-12']],
+    ['Monthly', 5, ['03-29']],
+    ['Monthly', 6, ['03-29']]
+  ] as const) {
+    const payload = { ...input, pattern, ordinal, until: pattern === 'Monthly' ? '2027-04-30' : '2027-04-05' }
+    const result = ok(await req(boss, 'POST', url, payload))
+    const events = await read('2027-03-02')
+    assert.equal(result.firstDay, '2027-' + expected[0])
+    assert.deepEqual(
+      events.map((x) => x.local),
+      expected.map((d) => '2027-' + d + 'T08:00')
+    )
+    if (ordinal === 5) assert.equal(result.count, 1)
+    if (ordinal === 6) assert.equal(result.count, 2)
+    ok(await req(boss, 'POST', url + '/delete', { id: events[0].id, series: true }))
+  }
+  const rule = { ...input, pattern: 'Monthly', monthDay: 31, startDate: '2027-02-01', until: '2032-02-29' }
+  const result = ok(await req(boss, 'POST', url, rule))
+  assert.equal(result.firstDay, '2027-02-28')
+  assert.equal((await read('2027-03-01'))[0].local, '2027-03-31T08:00')
+  const feb = await read('2032-02-01')
+  assert.deepEqual(
+    feb.map((x) => x.local),
+    ['2032-02-29T08:00']
+  )
+  assert.equal((await req(boss, 'POST', url, { ...rule, weekday: 7 })).s, 422)
+  assert.equal((await req(boss, 'POST', url, { ...rule, ordinal: 5, until: '2027-02-28' })).s, 422)
+  ok(await req(boss, 'POST', url + '/delete', { id: feb[0].id, series: true }))
+})
+test('indefinite interview series reserve future slots and block intersecting one-off and repeating bookings', async () => {
+  const { slots } = await import('../server/calendar.ts')
+  const url = '/api/company-calendar'
+  const input = {
+    title: 'Long running interviews',
+    category: 'interviews',
+    color: '#aa2255',
+    notes: '',
+    minutes: 30,
+    time: '10:00',
+    startDate: '2031-03-01',
+    pattern: 'Monthly',
+    ordinal: 2,
+    weekday: 1,
+    series: false
+  }
+  const create = async (patch: object) => req(boss, 'POST', url, { ...input, ...patch })
+  const first = ok(await create({})).firstDay
+  assert.equal(first, '2031-03-10')
+  assert.ok(!slots(first).some((x) => x.label === '10:00 AM'))
+  assert.ok(slots(first).some((x) => x.label === '10:30 AM'))
+  assert.equal((await create({ pattern: 'Once', startDate: '2036-03-10' })).s, 409)
+  assert.equal((await create({ pattern: 'Weekly', time: '10:15' })).s, 409)
+  ok(await create({ pattern: 'Daily', time: '10:30' }))
+  const entries = (ok(await req(boss, 'GET', url + '?day=' + first)) as any[]).filter((x) => x.title === input.title)
+  assert.equal(new Set(entries.map((x) => x.series)).size, 2)
+  for (const pattern of ['Daily', 'Monthly'])
+    ok(await req(boss, 'POST', url + '/delete', { id: entries.find((x) => x.pattern === pattern).id, series: true }))
+  assert.ok(slots(first).some((x) => x.label === '10:00 AM'))
+})
 test('calendar defaults are read only, selective, live and omit birth years', async () => {
   const url = '/api/company-calendar?day=2026-12-20'
   const active = user('Sample Staff', 'member')
