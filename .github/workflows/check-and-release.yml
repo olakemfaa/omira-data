@@ -26,7 +26,7 @@ jobs:
         run: |
           $fx = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319"
           $target = "$env:RUNNER_TEMP\DialerHelperTests.exe"
-          & "$fx\csc.exe" /nologo /target:exe /main:DialerHelperTests /reference:"$fx\WPF\UIAutomationClient.dll" /reference:"$fx\WPF\UIAutomationTypes.dll" /reference:"$fx\WPF\WindowsBase.dll" /out:$target scripts/dialer-helper/Focus.cs scripts/dialer-helper/Tray.cs tests/DialerHelperTests.cs
+          & "$fx\csc.exe" /nologo /target:exe /main:DialerHelperTests /reference:"$fx\WPF\UIAutomationClient.dll" /reference:"$fx\WPF\UIAutomationTypes.dll" /reference:"$fx\WPF\WindowsBase.dll" /out:$target "$PWD\scripts\dialer-helper\Focus.cs" "$PWD\scripts\dialer-helper\Tray.cs" "$PWD\tests\DialerHelperTests.cs"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $target
           exit $LASTEXITCODE
