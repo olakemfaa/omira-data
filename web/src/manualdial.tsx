@@ -45,7 +45,7 @@ export default function ManualDial() {
           </div>
           <Button wide size="big" type="submit" kind="main" icon={Phone} disabled={!valid} busy={busy}>Call</Button>
         </form>
-        {provider === 'zoom' && <>{line.outdated && <small>Update Omira Call Controls to 1.0.2.</small>}<DialerHelper /></>}
+        {provider === 'zoom' && <>{line.outdated && <small>Use a compatible Omira Call Controls extension (1.0.2 or later in 1.0).</small>}<DialerHelper /></>}
       </Card>}
       <Card title="Your recent calls" text="Select a number to put it on the dial pad.">
         {recent.length ? <div className="list">{recent.map((c: Recent) =>

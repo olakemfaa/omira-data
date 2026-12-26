@@ -39,7 +39,7 @@ try {
     if(src.startsWith(origin+'/')) return route.fulfill({contentType:'text/html',body:`<section><p id="number"></p><button title="End call" onclick="window.hangs++">End call</button>
       <button onclick="document.getElementById('pad').hidden=false">Keypad</button>
       <div id="pad" hidden></div></section><script>
-      ${simulateControls ? controls : ''}
+      ${simulateControls ? controls.replace("version: '1.0.2'","version: '1.0.3'") : ''}
       window.logs=[];window.hangs=0;window.keys='';
       for(const n of '123456789*0#') {
         const b=document.createElement('button');b.textContent=n;b.onclick=()=>window.keys+=n;document.getElementById('pad').append(b)
@@ -353,6 +353,25 @@ try {
       assert.equal(one('SELECT outcome FROM calls WHERE id=?',id).outcome,null)
       console.log('Manual recovery passed:',mode)
     }
+    await repeatManual()
+    await page.locator('.dock-pill.live').click()
+    await btn('I did not place this call').click()
+    await btn('I confirmed the phone is idle').waitFor()
+    const pending=one("SELECT id FROM calls WHERE zoom_recovery='check'").id
+    const path=url+'/api/call/'+pending+'/evidence'
+    let saves=0
+    await page.route(path,async route=>{
+      saves++
+      if(saves<3) await route.fulfill({status:503,json:{error:{code:'test',message:'Synthetic outage'}}})
+      else await route.continue()
+    })
+    await event('ended','replayed-late',firstNumber)
+    await until(()=>saves===2)
+    frame=await open('/sales/manual')
+    await until(()=>!!one("SELECT id FROM calls WHERE id=? AND provider_id='replayed-late' AND zoom_recovery='resolved'",pending))
+    assert.equal(saves,3)
+    await page.unroute(path)
+    console.log('Cancelled late end survived two failed saves and page reload. Compatible controls 1.0.3 passed.')
   }
   frame=await open('/sales/dialer')
   await helper()

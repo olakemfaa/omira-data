@@ -16,6 +16,6 @@ export function callFirst(a: Actor, set: any | null, old: any | null) {
   const away = set === null || ('status' in set && set.status !== 'Open') || ('due_at' in set && !(Date.parse(set.due_at) <= Date.parse(old.due_at))) || ('owner_id' in set && set.owner_id !== old.owner_id) || ('lead_id' in set && set.lead_id !== old.lead_id)
   if (!away || !mustCall(a)) return
   const l = one('SELECT phone_norm, do_not_call FROM leads WHERE id=? AND deleted_at IS NULL', old.lead_id ?? '-'); if (!l?.phone_norm || l.do_not_call) return
-  if (one("SELECT 1 x FROM calls WHERE lead_id=? AND user_id=? AND direction='Outbound' AND deleted_at IS NULL AND started_at>=?", old.lead_id, a.userId, new Date(Date.parse(old.due_at) - 12 * 36e5).toISOString())) return
+  if (one("SELECT 1 x FROM calls WHERE lead_id=? AND user_id=? AND direction='Outbound' AND deleted_at IS NULL AND (zoom_recovery IS NULL OR zoom_recovery='resolved') AND started_at>=?", old.lead_id, a.userId, new Date(Date.parse(old.due_at) - 12 * 36e5).toISOString())) return
   throw new AppError(409, 'call_first', 'Make the call first. The callback finishes by itself when the call has a result.')
 }

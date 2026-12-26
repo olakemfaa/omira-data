@@ -14,7 +14,21 @@ Zoom provides the audio. Only the separate Windows helper (1.2.1) attempts to re
 
 Check the actual line in the embedded phone. If its status is unclear, check Zoom Workplace. A timeout never confirms a hang-up. Use **Already ended in Zoom?** only when you have verified the line ended. This pauses auto-dial and preserves the call for a result. A later matching Zoom end can correct timing. Use Resume deliberately. Check other connected lines individually.
 
-Canceling after dispatch keeps the attempt. After verifying idle you can dial other numbers. The same number stays blocked until a matching end is recorded. If Zoom never received the attempt, an administrator must reconcile its history before retrying. Ambiguous recording matches remain at Zoom for review and retry. Do not resolve by guessing the closest time.
+Canceling after dispatch keeps the attempt. Close pending prompts and verify idle before making other calls. To retry the same number, open **Review redial** in the phone dock. Check the number, start time and Zoom history. Select **Zoom never placed this** only if the call never went out. Select **It rang, then ended** only if you verified that happened. For an end confirmed earlier without an ID, verify the history before allowing redial. The caller and time of this decision are retained. This never selects another lead or files an outcome.
+
+A released attempt with no Zoom ID makes a later redial to this number uncertain. The embedded phone panel and explicit end confirmation are required in that case. Automatic controls stay restricted for that caller and destination while the old identity is unknown. A missing signal never proves a hang-up. Check older open calls individually.
+
+## Recording review
+
+Check Connections → Zoom for held counts, reasons, ages and expired signatures. A verified browser miss still files automatically. A cancellation or network connection alone needs a person to choose the result. Talk time can remain unknown. A recording's length is not talk time.
+
+For a recording found only by sync, verify the recording ID, caller, business, number and start time in the provider's history. As owner, open the exact completed outbound call in Calls and reviews and expand **Match a held Zoom recording**. Enter the recording ID and confirm only after verifying all details. Conflicting IDs, incompatible callers or possible matches in another workspace require separate investigation. Never clear these by deleting records. Additional recordings are playable on the same call. The first recording triggers scoring.
+
+Matching uses the provider ID and consistent metadata. Without an ID on the existing call, only one plausible attempt across both workspaces can qualify. The local ten-minute start window is a conservative filter, not a delivery deadline. Whole-second timestamps can cover the entire second. The recordings list's receipt time never identifies a call. No call-history permission is requested.
+
+## Release hold
+
+Keep dialers paused for any rollback. Preserve the database, media, queues and the additive recovery, evidence and recording tables. Older builds do not enforce these guards. Before resuming on any version, verify the deployed revision, backup recoverability, storage mounts, outstanding calls, held media and queue state. Never revert the database to clear a line.
 
 ## Pending live verification
 

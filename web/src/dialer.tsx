@@ -191,7 +191,7 @@ export default function Dialer() {
   const rc = x?.call?.provider === 'ringcentral', about = (x?.past?.length ?? 0) + (x?.comments?.length ?? 0) + (l?.notes ? 1 : 0), last = x?.last, mail = x?.mail, onCall = ['dialing', 'talking'].includes(s?.state)
   const strip: [string, string, string][] = t ? [['Dials', num(t.dials), x.goal ? `of ${num(x.goal)}` : ''], ['Spoke', num(t.spoken), t.connectRate !== null ? `${num(t.connectRate)}%` : ''], ['DMs', num(t.dms), ''], ['DM names', num(t.dm_names), ''], ['Emails got', num(t.emails), ''], ['Callbacks', num(t.callbacks), ''], ['Booked', num(t.bookings), x.bookingGoal ? `of ${num(x.bookingGoal)}` : ''], ['Emails sent', num(mail?.sent ?? 0), ''], ['Talk time', clock(t.talk), '']] : []
   const set2 = <><DialSettings mail={mail} auto={auto} onAuto={(v) => toggleAuto(v, true)} delay={delay} onDelay={changeDelay} saving={saving} />
-    {line.outdated && <small>Update Omira Call Controls to 1.0.2.</small>}
+    {line.outdated && <small>Use a compatible Omira Call Controls extension (1.0.2 or later in 1.0).</small>}
     {x?.provider === 'zoom' && <DialerHelper />}</>
   const numbers = <div className="stack">
       {t && <Figures items={[{ label: 'Dials', value: num(t.dials), note: x.goal ? `Campaign target · ${num(x.goal)}` : undefined }, { label: 'Spoke to someone', value: num(t.spoken), note: t.connectRate !== null ? `${num(t.connectRate)}% of dials` : undefined }, { label: 'Decision makers', value: num(t.dms) }, { label: 'Callbacks', value: num(t.callbacks) }, { label: 'Meetings booked', value: num(t.bookings), note: x.bookingGoal ? `Campaign target · ${num(x.bookingGoal)}` : undefined }, { label: 'Talk time', value: clock(t.talk) }]} />}

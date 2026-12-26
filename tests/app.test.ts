@@ -14,7 +14,7 @@ const dir = mkdtempSync(join(tmpdir(), 'omira-test-')); Object.assign(process.en
 // Keep the full integrations in the normal release suite.
 const integration = process.env.OMIRA_WORKSHOP_CHECK === '1' && process.permission ? test.skip : test
 // A stand-in for Zoom, so the connection can be checked without an account.
-const zoomCalls: string[] = []; const zoom = createServer((q, r) => { zoomCalls.push(`${q.method} ${q.url}`); const send = (o: any, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)) }; if (q.url!.startsWith('/oauth/token')) return q.headers.authorization === 'Basic ' + Buffer.from('client-1:secret-1').toString('base64') ? send({ access_token: 'tok', expires_in: 3600 }) : send({ reason: 'Invalid client_id or client_secret' }, 400); if (q.headers.authorization !== 'Bearer tok' && q.headers.authorization !== 'Bearer hooktok') return send({ message: 'Invalid access token' }, 401); if (q.url!.startsWith('/v2/phone/recordings')) return send({ recordings: [{ id: 'r9', call_id: 'zc-9', caller_number: '+12015550000', callee_number: '+12015550142', direction: 'outbound', duration: 61, date_time: new Date().toISOString(), download_url: `${base}/dl/9.mp3`, owner: { id: 'zu1' } }] }); if (q.url!.startsWith('/v2/accounts/me/recordings')) return send({ meetings: [] }); if (q.url!.startsWith('/dl/')) { r.writeHead(200); return r.end(Buffer.from('not really sound')) } send({}, 404) })
+const zoomCalls: string[] = []; const zoom = createServer((q, r) => { zoomCalls.push(`${q.method} ${q.url}`); const send = (o: any, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)) }; if (q.url!.startsWith('/oauth/token')) return q.headers.authorization === 'Basic ' + Buffer.from('client-1:secret-1').toString('base64') ? send({ access_token: 'tok', expires_in: 3600 }) : send({ reason: 'Invalid client_id or client_secret' }, 400); if (q.headers.authorization !== 'Bearer tok' && q.headers.authorization !== 'Bearer hooktok') return send({ message: 'Invalid access token' }, 401); if (q.url!.startsWith('/v2/phone/recordings')) return send({ recordings: [{id:'list-late',call_id:'future-hook',direction:'outbound',callee_number:'+12015550187',date_time:new Date().toISOString(),duration:20,download_url:base+'/dl/lag.mp3'},{id:'list-alone',call_id:'unbound',direction:'outbound',callee_number:'+12015550189',date_time:new Date().toISOString(),duration:35,download_url:base+'/dl/unknown.mp3'},{id:'r1',call_id:'zc-1',direction:'outbound',callee_number:'+19735550117',date_time:'2030-01-01T00:00:00Z',duration:1,download_url:base+'/dl/1.mp3'}, { id: 'r9', call_id: 'zc-9', caller_number: '+12015550000', callee_number: '+12015550142', direction: 'outbound', duration: 61, date_time: new Date().toISOString(), download_url: `${base}/dl/9.mp3`, owner: { id: 'zu1' } }] }); if (q.url!.startsWith('/v2/accounts/me/recordings')) return send({ meetings: [] }); if (q.url!.startsWith('/dl/')) { r.writeHead(200); return r.end(Buffer.from('not really sound')) } send({}, 404) })
 await new Promise<void>((ok) => zoom.listen(0, '127.0.0.1', ok)); const base = `http://127.0.0.1:${(zoom.address() as any).port}`; process.env.ZOOM_API = base + '/v2'; process.env.ZOOM_AUTH = base + '/oauth/token'
 
 // A stand-in for RingCentral: sign-in with a JWT, the company call log, users, and one recording.
@@ -159,7 +159,102 @@ test('visitors and Omira Watch: recorded for everyone, seen only by the main adm
 test('Zoom: wrong details refused, signed messages only, recordings filed once', async () => {
   assert.equal((await req(boss, 'PUT', '/api/zoom', { account: 'acc', client: 'client-1', secret: 'wrong' })).s, 422); ok(await req(boss, 'PUT', '/api/zoom', { account: 'acc', client: 'client-1', secret: 'secret-1', hook: 'hook-1' })); assert.ok(!JSON.stringify(ok(await req(boss, 'GET', '/api/zoom'))).includes('secret-1')); assert.equal((await req(setter, 'GET', '/api/zoom')).s, 403)
   const hook = (b: any, key = 'hook-1', ts = String(Math.floor(Date.now() / 1000))) => { const raw = JSON.stringify(b); return req(null, 'POST', '/hooks/zoom', undefined, { raw, headers: { 'content-type': 'application/json', 'x-zm-request-timestamp': ts, 'x-zm-signature': 'v0=' + createHmac('sha256', key).update(`v0:${ts}:${raw}`).digest('hex') } }) }; assert.equal((await hook({ event: 'x' }, 'bad')).s, 401); assert.equal((await hook({ event: 'x' }, 'hook-1', '1000')).s, 401); const val = ok(await hook({ event: 'endpoint.url_validation', payload: { plainToken: 'abc' } })); assert.equal(val.encryptedToken, createHmac('sha256', 'hook-1').update('abc').digest('hex'))
-  const ev = { event: 'phone.recording_completed', download_token: 'hooktok', payload: { object: { recordings: [{ id: 'r1', call_id: 'zc-1', caller_number: '+12015550000', callee_number: '+19735550117', direction: 'outbound', duration: 75, date_time: new Date().toISOString(), download_url: `${base}/dl/1.mp3`, owner: { id: 'zu1' } }] } } }; ok(await hook(ev)); ok(await hook(ev)); const { settle } = await import('../server/jobs.ts'); await settle(); const c = all("SELECT * FROM calls WHERE provider_id='zc-1'"); assert.equal(c.length, 1); assert.equal(c[0].title, 'Bright Test Co'); assert.ok(c[0].file_id); assert.ok(c[0].ended_at); assert.equal(c[0].ai_state, 'failed'); const y = ok(await req(boss, 'POST', '/api/zoom/sync', {})); assert.equal(y.phone, 1); await settle(); assert.equal(ok(await req(boss, 'POST', '/api/zoom/sync', {})).phone, 0); assert.equal(one("SELECT title t FROM calls WHERE provider_id='zc-9'")!.t, 'Acme Test Clean')
+  assert.ok(ok(await req(boss,'GET','/api/zoom')).staleSignature)
+  const ts=Math.floor(Date.now()/1000)
+  assert.equal((await hook({event:'expired'},'hook-1',String(ts-301))).s,401)
+  assert.equal((await hook({event:'future'},'hook-1',String(ts+302))).s,401)
+  assert.equal(count("SELECT COUNT(*) FROM zoom_events WHERE event IN ('expired','future')"),0)
+  assert.equal((await hook({event:'fresh'},'hook-1',String(ts-290))).s,200)
+  const rej=ok(await req(boss,'GET','/api/zoom')).rejections
+  assert.equal(rej.expired,2)
+  assert.equal(rej.future,1)
+  const start=new Date(Date.now()-75000).toISOString()
+  // These are distinct dials from the earlier manual campaign fixtures.
+  for(const [number,title] of [['2015550142','Acme Test Clean'],['9735550117','Bright Test Co']])
+    insert('calls',{id:uuid(),title,number,direction:'Outbound',provider:'zoom',started_at:start})
+  const redials=[uuid(),uuid()]
+  redials.forEach((id,i)=>insert('calls',{id,provider:'zoom',number:'2015550189',direction:'Outbound',started_at:new Date(Date.now()-(i?3000:1200000)).toISOString()}))
+  const ended={event:'phone.caller_ended',payload:{object:{call_id:'zc-9',call_correlation_id:'cor-9',
+    caller:{phone_number:'+12015550000'},callee:{phone_number:'+12015550142'},
+    ringing_start_time:start,connected_start_time:start,call_end_time:now()}}}
+  for(const event_ts of [1,2]) assert.equal((await hook({...ended,event_ts})).s,200)
+  const ev = { event: 'phone.recording_completed', download_token: 'hooktok', payload: { object: { recordings: [{ id: 'r1', call_id: 'zc-1', caller_number: '+12015550000', callee_number: '+19735550117', direction: 'outbound', duration: 75, date_time: start, end_time:now(), download_url: `${base}/dl/1.mp3`, owner: { id: 'zu1' } }] } } }; ok(await hook(ev)); ok(await hook(ev)); const { settle } = await import('../server/jobs.ts'); await settle(); const c = all("SELECT * FROM calls WHERE provider_id='zc-1'"); assert.equal(c.length, 1); assert.equal(c[0].title, 'Bright Test Co'); assert.ok(c[0].file_id); assert.ok(c[0].ended_at); assert.equal(c[0].ai_state, 'failed'); const y = ok(await req(boss, 'POST', '/api/zoom/sync', {})); assert.equal(y.phone, 1); await settle(); assert.equal(ok(await req(boss, 'POST', '/api/zoom/sync', {})).phone, 0); assert.equal(one("SELECT title t FROM calls WHERE provider_id='zc-9'")!.t, 'Acme Test Clean')
+  assert.equal(count("SELECT COUNT(*) FROM calls WHERE provider_id='zc-9'"),1)
+  for(const id of redials) assert.equal(one('SELECT provider_id FROM calls WHERE id=?',id).provider_id,null)
+  assert.equal(count("SELECT COUNT(*) FROM zoom_holds WHERE provider_id='unbound' AND media IS NOT NULL"),1)
+  assert.equal(count("SELECT COUNT(*) FROM calls WHERE provider_id='unbound'"),0)
+  ok(await req(boss,'POST','/api/zoom/sync',{}))
+  assert.equal(zoomCalls.filter(x=>x.includes('/dl/unknown.mp3')).length,1)
+  const age=new Date(Date.now()-4*86400000).toISOString()
+  run("UPDATE zoom_holds SET at=? WHERE provider_id='unbound'",age)
+  const panel=ok(await req(boss,'GET','/api/zoom'))
+  assert.equal(panel.held,2)
+  assert.ok(panel.pending.some((x:any)=>x.oldest===age))
+  const target=redials[0]!, link='/api/zoom/match/'+target, body={recording:'list-alone',verified:true}
+  assert.equal(count("SELECT COUNT(*) FROM jobs WHERE kind='call' AND ref=?",target),0)
+  assert.equal((await req(boss,'POST',link,body)).s,409)
+  run('UPDATE calls SET ended_at=?,outcome=?,confirmed_at=? WHERE id=?',now(),'Busy',now(),target)
+  assert.equal((await req(setter,'POST',link,body)).s,403)
+  assert.equal((await req(boss,'POST',link,{...body,verified:false})).s,422)
+  ok(await req(boss,'POST',link,body))
+  assert.equal((await req(boss,'POST',link,body)).s,409)
+  const assigned=one('SELECT * FROM calls WHERE id=?',target)
+  assert.equal(assigned.provider_id,'unbound')
+  assert.equal(assigned.outcome,'Busy')
+  assert.equal((await req(boss,'GET','/api/files/'+assigned.file_id)).s,200)
+  assert.equal(one('SELECT file_id FROM calls WHERE id=?',redials[1]).file_id,null)
+  const late=uuid()
+  insert('calls',{id:late,provider:'zoom',number:'2015550187',direction:'Outbound',started_at:start})
+  ok(await hook({...ev,payload:{object:{recordings:[{...ev.payload.object.recordings[0],id:'list-late',call_id:'future-hook',callee_number:'+12015550187'}]}}}))
+  await settle()
+  assert.equal(one('SELECT provider_id FROM calls WHERE id=?',late).provider_id,'future-hook')
+  assert.equal(ok(await req(boss,'GET','/api/zoom')).held,0)
+  assert.equal(zoomCalls.filter(x=>x.includes('/dl/lag.mp3')).length,1)
+  const completed=one("SELECT * FROM calls WHERE provider_id='zc-9'")
+  assert.equal(completed.seconds,null)
+  assert.equal(completed.outcome,null)
+  assert.equal(completed.zoom_correlation,'cor-9')
+  const realAnswer=new Date(Date.parse(ended.payload.object.call_end_time)-40000).toISOString()
+  ok(await hook({...ended,payload:{object:{...ended.payload.object,answer_start_time:realAnswer}}}))
+  await settle()
+  assert.equal(one("SELECT seconds FROM calls WHERE provider_id='zc-9'").seconds,40)
+  const cancelId=uuid()
+  insert('calls',{id:cancelId,user_id:boss.id,number:'2015550188',provider:'zoom',direction:'Outbound',started_at:start})
+  const canceled={...ended.payload.object,call_id:'cancel-control',callee:{phone_number:'+12015550188'},handup_result:'Call Cancel'}
+  ok(await hook({...ended,payload:{object:canceled}}))
+  await settle()
+  assert.equal(one("SELECT outcome FROM calls WHERE provider_id='cancel-control'").outcome,null)
+  const canceledRow=one("SELECT * FROM calls WHERE provider_id='cancel-control'")
+  assert.ok(canceledRow.ended_at)
+  assert.equal(canceledRow.seconds,null)
+  assert.equal(canceledRow.confirmed_at,null)
+  assert.equal(canceledRow.id,cancelId)
+  assert.ok(ok(await req(boss,'GET','/api/call')).waiting.some((x:any)=>x.id===cancelId))
+  ok(await req(boss,'POST','/api/calls/'+cancelId+'/result',{outcome:'Voicemail',notes:'Human choice'}))
+  ok(await hook({...ended,event_ts:500,payload:{object:canceled}}))
+  await settle()
+  assert.equal(one('SELECT outcome FROM calls WHERE id=?',cancelId).outcome,'Voicemail')
+  const part=ev.payload.object.recordings[0]!
+  ok(await hook({...ev,payload:{object:{recordings:[{...part,id:'r2',download_url:base+'/dl/2.mp3'}]}}}))
+  await settle()
+  assert.equal(count('SELECT COUNT(*) FROM zoom_media WHERE call_ref=?',c[0].id),2)
+  assert.equal(one('SELECT file_id FROM calls WHERE id=?',c[0].id).file_id,c[0].file_id)
+  assert.equal(count("SELECT COUNT(*) FROM zoom_media WHERE recording='r1'"),1)
+  const visible=ok(await req(boss,'GET','/api/calls/'+c[0].id))
+  assert.equal(visible.additional.length,1)
+  for(const f of [visible.file,...visible.additional]) {
+    const r=await req(boss,'GET','/api/files/'+f.id)
+    assert.equal(r.s,200)
+    assert.equal(r.r.rawPayload.toString(),'not really sound')
+  }
+  for(const table of ['calls','icl_calls']) insert(table,{id:uuid(),number:'2015550193',started_at:start,provider:'zoom',direction:'Outbound'})
+  const disputed={...ev,payload:{object:{recordings:[{...part,id:'dual',call_id:'dual-call',callee_number:'+12015550193'}]}}}
+  for(const event_ts of [3,4]) assert.equal((await hook({...disputed,event_ts})).s,200)
+  await settle()
+  assert.equal(count("SELECT COUNT(*) FROM zoom_holds WHERE provider_id='dual-call' AND media IS NOT NULL"),1)
+  const media=one("SELECT media FROM zoom_holds WHERE provider_id='dual-call' AND media IS NOT NULL").media
+  assert.equal((await req(boss,'GET','/api/files/'+media)).s,403)
+  for(const table of ['calls','icl_calls']) assert.equal(count("SELECT COUNT(*) FROM "+table+" WHERE number='2015550193' AND (file_id IS NOT NULL OR ai_state IS NOT NULL OR provider_id IS NOT NULL)"),0)
 })
 test('tasks, reports, chat, reminders, map, search and the brain\'s limits', async () => {
   const t = ok(await req(boss, 'POST', '/api/r/tasks', { title: 'Call Maple', assignee_id: va.id, due_on: time.today(), repeat: 'Every day' })).row; assert.ok(one("SELECT 1 x FROM notifications WHERE user_id=? AND title='New task'", va.id)); ok(await req(va, 'PATCH', `/api/r/tasks/${t.id}`, { status: 'Done' })); assert.equal(one("SELECT COUNT(*) n FROM tasks WHERE title='Call Maple'")!.n, 2); assert.equal(ok(await req(setter, 'GET', '/api/r/tasks')).total, 0); ok(await req(va, 'POST', '/api/r/daily_reports', { done: 'Quotes' })); assert.equal((await req(va, 'POST', '/api/r/daily_reports', { done: 'Again' })).s, 409)

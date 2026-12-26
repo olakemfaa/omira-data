@@ -1,6 +1,6 @@
 // Calling from anywhere in the app: the Call button on data sheets, leads and records. Each call belongs to whoever is signed in,
 // and stays on their list until it has a result. Nobody answering is filed at once. The AI files the rest from the recording.
-import { cancelAttempt, evidence, personEnd, recoveries, zoomIdentity } from './zoom-recovery.ts'
+import { priorLines, cancelAttempt, evidence, personEnd, recoveries, zoomIdentity } from './zoom-recovery.ts'
 import { z } from 'zod'
 import { AppError, log, notFound } from './config.ts'
 import { all, count, now, one, run, update } from './db.ts'
@@ -20,7 +20,7 @@ const brief = (a: Actor, c: any) => { const l = c.lead_id ? one('SELECT id, busi
 /** How long a call without a result stays on its caller's list. */
 const KEPT = 30 * 864e5
 /** Calls nobody gave a result, for the people who lead the callers. One that just ended is not late yet. */
-export const noResult = () => count("SELECT COUNT(*) n FROM calls WHERE deleted_at IS NULL AND confirmed_at IS NULL AND COALESCE(direction,'')<>'Meeting' AND (segments IS NOT NULL OR started_at<?)", new Date(Date.now() - 2 * 36e5).toISOString())
+export const noResult = () => count("SELECT COUNT(*) n FROM calls WHERE deleted_at IS NULL AND confirmed_at IS NULL AND (zoom_recovery IS NULL OR zoom_recovery='resolved') AND COALESCE(direction,'')<>'Meeting' AND (segments IS NOT NULL OR started_at<?)", new Date(Date.now() - 2 * 36e5).toISOString())
 /** Once each morning, to the people who lead the callers. */
 export function resultNews() { if (DateTime.now().setZone('America/New_York').hour !== 9) return; const n = noResult(); if (n) notify(peopleWith('calls', 3), { title: `${n} ${n === 1 ? 'call has' : 'calls have'} no result`, body: 'Whoever made the call can choose the result, or you can. Until then it is missing from the numbers.', link: '/sales/calls?outcome=(none)', kind: 'sales', once: `noresult:${today()}` }) }
 function state(a: Actor) {
@@ -48,16 +48,17 @@ export function callRoutes(route: Route) {
     const international = raw.startsWith('+') && !raw.startsWith('+1')
     const dial = international ? '+' + norm : (norm.length === 10 ? '+1' : '+') + norm
     const number = international ? dial : phoneNice(norm)
-    const c = newCall({ ...dialProvider(a, b.rcClient), user_id: a.userId, lead_id: lead?.id ?? null, number, ...(lead ? {} : { title: b.title || number }) }); q.note({ action: 'Called a business', target: c.title, link: lead ? `/r/leads/${lead.id}` : undefined }); return { ...state(a), dial }
+    const c = newCall({ ...dialProvider(a, b.rcClient), user_id: a.userId, lead_id: lead?.id ?? null, number, ...(lead ? {} : { title: b.title || number }) }); q.note({ action: 'Called a business', target: c.title, link: lead ? `/r/leads/${lead.id}` : undefined }); return { ...state(a), dial,priorLines:priorLines(c) }
   })
-  route('POST', '/api/call/:id/:step', { ...W, body: z.object({ person:z.boolean().optional(), evidence:z.enum(['ringing','connected','ended','idle']).optional(), providerId: z.string().max(200).optional() }) }, (a, q) => {
+  route('POST', '/api/call/:id/:step', { ...W, body: z.object({ person:z.boolean().optional(), eventId:z.string().max(200).optional(),eventType:z.string().max(80).optional(),dateTime:z.union([z.string().max(80),z.number()]).optional(),evidence:z.enum(['ringing','connected','ended','idle','not_placed','rang','reviewed','disputed']).optional(), providerId: z.string().max(200).optional() }) }, (a, q) => {
     const c = mine(a, q.params.id!), x = q.params.step!
     if (x==='evidence' && q.body.evidence) {
-      evidence(c,q.body.evidence,q.body.providerId)
+      evidence(c,q.body.evidence,q.body.providerId,q.body)
       return state(a)
     }
     const id=zoomIdentity(c,q.body.providerId)
     if (c.confirmed_at || c.ended_at || c.zoom_recovery) return state(a)
+    if (x==='missed' && (c.connected_at || c.file_id || c.media_url)) throw new AppError(409,'zoom_conflict','Review the connected call first.')
     if (x === 'connected') { if (!c.connected_at) update('calls', c.id, { connected_at: now(), ...id }) }
     else if (x === 'missed') { update('calls', c.id, { ended_at: now(), seconds: 0, connected_at: null, ...id }); finishCall(a, c.id, { outcome: 'No answer' }); update('calls', c.id, { ai_note: 'Filed on its own. Nobody answered' }) }
     else if (x === 'ended') { const t = now(); if (q.body.person) update('calls',c.id,{...id,...personEnd(c)})

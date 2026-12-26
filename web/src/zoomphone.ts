@@ -13,6 +13,8 @@ type Dial = {
   ending?: { done: (error?: unknown) => void; result: Promise<void> }
   person?: boolean
   interference?: boolean
+  previous?:string[]
+  caution?: boolean
   lostControls?: boolean
   keypadFailed?: boolean
   terminal?: 'ended' | 'missed'
@@ -21,9 +23,10 @@ type Dial = {
 }
 let frame: Window | null = null
 let current: Dial | undefined
+const seenEvents=new Set<string>()
 const ended = new Set<string>()
 const otherLines = new Map<string,string>()
-type Recovery = {id:string;number:string;provider_id?:string;zoom_recovery?:string;end_source?:string}
+type Recovery = {started_at?:string;can_clear?:number;id:string;number:string;provider_id?:string;zoom_recovery?:string;end_source?:string}
 const recovery=new Map<string,Recovery>()
 let writing=0
 const waiting=(c:Recovery)=>!!c.zoom_recovery && c.zoom_recovery!=='idle'
@@ -31,16 +34,31 @@ const blocked=()=>otherLines.size>0 || [...recovery.values()].some(waiting)
 export function syncZoom(rows:Recovery[]) {
   if (writing || current?.person) return
   recovery.clear()
-  for (const c of rows) recovery.set(c.id,c)
+  for (const c of rows) {
+    recovery.set(c.id,c)
+    // Only replay for an attempt on this caller's current recovery list.
+    let pending:string|null=null
+    try { pending=sessionStorage.getItem('omira-end:'+c.id) } catch {}
+    if(pending && (!c.provider_id || pending===c.provider_id)) evidence(c,'ended',pending)
+  }
   publish()
 }
 function pause() { window.dispatchEvent(new Event('zoom-pause')) }
 // Only explicit confirmation can release a missing end. Serialize late
 // evidence behind any in-flight confirmation.
 function evidence(c:Recovery,kind:string,providerId?:string) {
+  const key='omira-end:'+c.id
+  const retry=kind==='ended' && providerId
+  let failed=false
+  if(retry) try { sessionStorage.setItem(key,providerId) } catch {}
   writing++
   changes=changes.then(async()=>{
-    const r=await api('POST','/api/call/'+c.id+'/evidence',{evidence:kind,providerId})
+    const send=()=>api('POST','/api/call/'+c.id+'/evidence',{evidence:kind,providerId})
+    const r=await send().catch(err=>{
+      if(!retry || (err.status && err.status<500)) throw err
+      return send()
+    })
+    if(retry) try { sessionStorage.removeItem(key) } catch {}
     const latest=r.recovery.find((x:Recovery)=>x.id===c.id)
     if (latest) recovery.set(c.id,latest)
     else {
@@ -48,7 +66,18 @@ function evidence(c:Recovery,kind:string,providerId?:string) {
       if(providerId) rememberEnd(providerId)
     }
     if (!current && !blocked() && writing===1) window.dispatchEvent(new Event('zoom-collapse'))
-  }).catch(error=>{pause();oops(error)}).finally(()=>{writing--;publish();refresh()})
+  }).catch(error=>{
+    pause()
+    oops(error)
+    if(retry) {
+      if(error.status && error.status<500 && error.status!==429) {
+        try { sessionStorage.removeItem(key) } catch {}
+      } else {
+        failed=true
+        window.setTimeout(refresh,5000)
+      }
+    }
+  }).finally(()=>{writing--;publish();if(!failed) refresh()})
 }
 function rememberEnd(id:string) {
   ended.add(id)
@@ -67,6 +96,13 @@ export function confirmZoomIdle(id:string,providerId?:string) {
   evidence(c,'idle',providerId)
   publish()
 }
+export function releaseNumber(id:string,kind:'not_placed'|'rang'|'reviewed') {
+  const c=recovery.get(id)
+  if(!c || writing || current) return
+  pause()
+  evidence(c,kind,c.provider_id || undefined)
+  publish()
+}
 export function confirmOther(id:string) {
   if(!otherLines.has(id)) return
   pause()
@@ -81,6 +117,7 @@ let port: MessagePort | undefined, ready = false, seq = 0
 const listeners = new Set<() => void>()
 let outdated=false
 const details=()=>({outdated, campaign:!!current?.campaign, number:current?.number, verifying:!!writing,
+  reviews:[...recovery.values()].filter(c=>c.zoom_recovery==='idle' || (!c.zoom_recovery && !c.provider_id && c.end_source==='person')),
   checks:[...recovery.values()].filter(waiting), others:[...otherLines.entries()]})
 let status = { ...details(), ready, id: '', bound: false, connected: false, ending: false, blocked:false, retry:false, saving:false, keypadFailed:false }
 function publish() {
@@ -137,7 +174,7 @@ export function zoomLoaded(source:Window) {
   port = channel.port1
   port.onmessage = ({ data }) => {
     if (channel.port1 !== port) return
-    if (data?.ready === true) { outdated=data.version!=='1.0.2'; ready=!outdated; publish(); return }
+    if (data?.ready === true) { outdated=!/^1\.0\.([2-9]|[1-9]\d+)$/.test(String(data.version)); ready=!outdated; publish(); return }
     if (current?.zoomId && data?.id === current.zoomId) pending.get(data.seq)?.(data.ok === true)
   }
   publish()
@@ -152,6 +189,7 @@ export function clearZoom() {
   frame=null
   if(current) clearTimeout(current.timeout)
   current=undefined
+  seenEvents.clear()
   ended.clear()
   otherLines.clear()
   recovery.clear()
@@ -181,12 +219,17 @@ function markLaunch(call: Dial) {
     call.clearTitle = undefined
   }
 }
-export function startZoom(id:string,number:string,campaign:boolean) {
+export function startZoom(id:string,number:string,campaign:boolean,caution=false,previous:string[]=[]) {
   zoomReadyToDial()
   if ([...recovery.values()].some(c=>(!c.provider_id || c.zoom_recovery==='idle') && digits(c.number)===digits(number)))
     throw new Error('The earlier call to this number is still unresolved.')
   window.dispatchEvent(new Event('zoom-collapse'))
-  const call:Dial={id,number,campaign,connected:false}
+  const call:Dial={id,number,campaign,connected:false,lostControls:caution,caution,previous}
+  if(caution) {
+    pause()
+    toast('Check this redial in the Omira phone panel. Earlier Zoom signals may still arrive.',{bad:true})
+    showZoom()
+  }
   if (document.hasFocus()) markLaunch(call)
   current=call
   publish()
@@ -283,6 +326,12 @@ export function zoomMessage(event:MessageEvent) {
   const type=event.data?.type, data=event.data?.data
   if(!['zp-call-ringing-event','zp-call-connected-event','zp-call-ended-event'].includes(type) ||
      !data?.callId) return
+  const eventId=event.data.id
+  if(typeof eventId==='string' && eventId) {
+    if(seenEvents.has(eventId)) return
+    seenEvents.add(eventId)
+    if(seenEvents.size>512) seenEvents.delete(seenEvents.values().next().value!)
+  }
   const providerId=String(data.callId)
   if(ended.has(providerId)) return
   const dest=digits(String(data.callee?.phoneNumber || ''))
@@ -312,6 +361,7 @@ export function zoomMessage(event:MessageEvent) {
     publish()
     return
   }
+  if(outbound && current?.previous?.includes(providerId)) return
   if(!current || !outbound || otherLines.has(providerId) ||
       (current.zoomId ? current.zoomId!==providerId : dest!==digits(current.number))) {
     if(type==='zp-call-ended-event') {
@@ -328,6 +378,10 @@ export function zoomMessage(event:MessageEvent) {
   }
   const call=current
   if(call.terminal) return
+  if(call.caution) {
+    void api('POST','/api/call/'+call.id+'/evidence',{evidence:'disputed',providerId,eventType:type,eventId,dateTime:data.dateTime}).catch(oops)
+    return
+  }
   clearTimeout(call.timeout)
   if(!call.zoomId && !call.interference && !call.lostControls) port?.postMessage({ action:'bind', number:call.number, id:providerId })
   call.zoomId=providerId
@@ -346,7 +400,7 @@ export function zoomMessage(event:MessageEvent) {
     window.dispatchEvent(new Event('zoom-collapse'))
     rememberEnd(providerId)
     port?.postMessage({ action:'clear', id:providerId })
-    call.terminal=call.connected || call.ending || data.result==='ended'?'ended':'missed'
+    call.terminal=!call.connected && !call.ending && data.result==='missed'?'missed':'ended'
     void saveEnd(call).catch(error=>{
       if (call.ending) call.ending.done(error)
       else oops(error)
