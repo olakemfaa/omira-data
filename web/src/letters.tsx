@@ -1,14 +1,15 @@
 import { useState, useEffect } from 'react'
 import { Mail, RefreshCw, Send } from 'lucide-react'
 import { Button, Dialog, Head, Load, Seg, Text, A } from './ui.tsx'
-import { api, can, get, stale, useAct, useGet, when } from './lib.ts'
+import { api, can, get, ngn, stale, useAct, useGet, when } from './lib.ts'
 import { Attachment, type Pdf } from './attachment.tsx'
 import { connectEmail } from './senders.tsx'
 import { monthHours, price } from '../../shared/desk.ts'
 
 export const write = (key: 'inbox' | 'outbox' | 'proposals') =>
   can(key, 3) || (can(key, 1) && !can(key, 2) && !(get().session?.user?.grants as any)?.['view:' + key])
-export function Price({ hours, set }: { hours: number; set: (h: number) => void }) {
+/** With `naira` (naira for one dollar) every amount also shows in naira. Only used on our own pricing page. */
+export function Price({ hours, set, naira }: { hours: number; set: (h: number) => void; naira?: number | null }) {
   const [mode, modeTo] = useState('Month'),
     [days, daysTo] = useState('5'),
     [qty, qtyTo] = useState(String(Number(hours.toFixed(2))))
@@ -46,8 +47,10 @@ export function Price({ hours, set }: { hours: number; set: (h: number) => void 
         {p.valid ? (
           <>
             <h2>${p.total.toFixed(2)} / month</h2>
+            {naira && <strong style={{ display: 'block', marginBottom: 4 }}>{ngn(p.total * naira)} / month</strong>}
             <span>
-              {Number(hours.toFixed(2))} hours × ${p.rate.toFixed(2)} · {hours >= 160 ? 'Full time' : 'Part time'}
+              {Number(hours.toFixed(2))} hours × ${p.rate.toFixed(2)}
+              {naira ? ' (' + ngn(p.rate * naira) + ')' : ''} · {hours >= 160 ? 'Full time' : 'Part time'}
             </span>
           </>
         ) : (
@@ -55,7 +58,8 @@ export function Price({ hours, set }: { hours: number; set: (h: number) => void 
         )}
       </div>
       <small className="soft">
-        {mode !== 'Month' ? 'Monthly average = weekly hours × 52 ÷ 12. ' : ''}$4.75/hour from 80 hours. $3.75/hour from 160 hours.
+        {mode !== 'Month' ? 'Monthly average = weekly hours × 52 ÷ 12. ' : ''}$4.75/hour{naira ? ' (' + ngn(4.75 * naira) + ')' : ''} from 80 hours. $3.75/hour
+        {naira ? ' (' + ngn(3.75 * naira) + ')' : ''} from 160 hours.
       </small>
     </div>
   )

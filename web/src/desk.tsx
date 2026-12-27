@@ -5,6 +5,7 @@ import { Calendar } from './company-calendar.tsx'
 import { Tags } from './briefs.tsx'
 import { Inbox, Letter, Pitches, Price, write } from './letters.tsx'
 import { CallButton } from './phone.tsx'
+import { RateLine, useRate, VaPay } from './vapay.tsx'
 
 function JobCost({ snippet }: { snippet: string }) {
   const match = snippet?.match(/\$([\d,.]+)\s*(?:per |\/)(hour|hr|year|yr)/i)
@@ -137,17 +138,22 @@ function Prospects() {
 }
 function Pricing() {
   const [hours, set] = useState(160),
-    [show, open] = useState(false)
+    [show, open] = useState(false),
+    fx = useRate()
   return (
     <div className="stack">
       <Head title="VA pricing" text="Build a monthly quote while you talk." />
-      <div className="card stack" style={{ maxWidth: 620 }}>
-        <Price hours={hours} set={set} />
+      <div className="va-price">
+      <div className="card stack">
+        <Price hours={hours} set={set} naira={fx.data?.rate} />
+        <RateLine fx={fx} />
         {write('proposals') && (
           <Button kind="main" disabled={hours < 80} onClick={() => open(true)}>
             Use in proposal
           </Button>
         )}
+      </div>
+      <VaPay hours={hours} fx={fx} />
       </div>
       {show && <Letter pitch initial={hours} close={() => open(false)} />}
     </div>

@@ -117,3 +117,62 @@
     gap: 2px;
   }
 }
+.va-price {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+  align-items: start;
+  max-width: 1240px;
+}
+.va-price > :only-child {
+  max-width: 620px;
+}
+.va-split {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.va-split th,
+.va-split td {
+  padding: 10px 4px;
+  text-align: right;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: normal;
+}
+.va-split th {
+  background: none;
+  white-space: normal;
+}
+.va-split th:first-child {
+  width: 17%;
+  text-align: left;
+}
+.va-split small {
+  display: block;
+  color: var(--soft);
+}
+.va-bar {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--brand);
+  overflow: hidden;
+}
+.va-bar i {
+  display: block;
+  height: 100%;
+  background: var(--c2);
+  border-right: 2px solid var(--surface);
+}
+.va-key::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 6px;
+  background: var(--brand);
+}
+.va-key.pay::before {
+  background: var(--c2);
+}

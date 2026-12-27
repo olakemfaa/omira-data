@@ -1,12 +1,12 @@
 import { z } from 'zod'
-import { level, type Actor } from './auth.ts'
+import { level, part, type Actor } from './auth.ts'
 import { AppError, denied, notFound } from './config.ts'
-import { all, one, json, now, run, insert, uuid, update, tx } from './db.ts'
+import { all, one, json, now, run, insert, uuid, update, tx, saveSetting, setting } from './db.ts'
 import { keepHistory, phoneNorm } from './crud.ts'
-import { biz } from './senders.ts'
+import { biz, own } from './senders.ts'
 import { notify } from './notify.ts'
 import type { Route } from './http.ts'
-import { signals } from '../shared/desk.ts'
+import { signals, USUAL_WAGE } from '../shared/desk.ts'
 import { DateTime } from 'luxon'
 
 const live = (a: Actor, id: string) =>
@@ -98,6 +98,21 @@ function warm(a: Actor, q: Record<string, string>) {
   }))
 }
 export function deskRoutes(route: Route) {
+  // What assistants usually earn, in naira an hour. Only for people who may see salaries.
+  const wages = () => ({ ...USUAL_WAGE, ...setting<Partial<typeof USUAL_WAGE>>(own('va_wage'), {}) })
+  route('GET', '/api/desk/wage', { quiet: true }, (a) => {
+    if (part(a, 'staff.pay') < 2) throw denied()
+    return { ...wages(), edit: part(a, 'staff.pay') >= 3 }
+  })
+  const naira = z.number().positive().max(1_000_000).optional()
+  route('PUT', '/api/desk/wage', { about: 'Changed the usual assistant wage', body: z.object({ full: naira, part: naira }) }, (a, q) => {
+    if (part(a, 'staff.pay') < 3) throw denied()
+    const was = wages(),
+      next = { full: q.body.full ?? was.full, part: q.body.part ?? was.part }
+    saveSetting(own('va_wage'), next)
+    q.note({ detail: { was, now: next } })
+    return next
+  })
   route('GET', '/api/desk/leads', { needs: ['leads', 2] }, (a, q) => warm(a, q.query))
   route(
     'POST',

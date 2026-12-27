@@ -395,3 +395,10 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - `catchUp()` runs every ten minutes: recorded calls nobody read, then readings that failed because the AI was away (no credit, limit, key). While Claude has a problem it tries one every half hour; when that works the rest follow five at a time. A damaged recording is not tried again.
 - `proposal_calls` keeps calls with a proposal. Attaching needs the right to open the call; taking it off never deletes the call; nothing is ever sent to the client.
 - Tests: `tests/meetremind.test.ts`, `tests/recordings.test.ts`, and `tests/talks.try.ts` in a browser. `server/config.ts` now refuses to open the real data from anything in the `tests` folder: a browser check must set OMIRA_DATA before it imports from `server`.
+
+## Pricing in dollars and naira (December 27, 2026)
+
+- `/sales/pricing` shows the client price in both currencies to everybody who opens it. The card "What the assistant earns" (`web/src/vapay.tsx`) takes an hourly wage in naira and shows what the client pays, the assistant earns and Omira keeps, by hour, week, month and year. The math is `split()` in `shared/desk.ts`.
+- Wage and margin follow the permission for salaries (`staff.pay`): hidden, can see, can edit. The server refuses `/api/desk/wage` without it. The naira rate is the one the whole app uses (`/api/rate`); changing it needs `staff_payments` 3.
+- The usual wage is kept per workspace in the setting `va_wage` (full time and part time). A typed wage is only a try until somebody presses Save as usual. Proposals never show naira, wage or margin.
+- Tests: `tests/pricing.test.ts` and `tests/pricing.try.ts` (browser).
