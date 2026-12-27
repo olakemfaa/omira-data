@@ -2,12 +2,12 @@
 import { useEffect, useState } from 'react'
 import { Sparkles, X } from 'lucide-react'
 import { NEWS, type News } from '../../shared/whatsnew.ts'
-import { api, can, day, get, isIcl, num, set, useApp, useGet, usePage } from './lib.ts'
+import { api, can, day, get, isOmira, num, set, useApp, useGet, usePage } from './lib.ts'
 import { A, Card, Empty, Head, Icon, Tag } from './ui.tsx'
 
 const FRESH = 45 * 864e5, mine = (n: News) => can(n.needs[0], n.needs[1]), seen = (): string[] => get().session?.user?.prefs?.seenNew ?? []
 /** Notes this person has not seen: about pages they can open, and newer than their account. */
-export const unseen = (): News[] => { const u: any = get().session?.user; if (!u || isIcl()) return []; const had = seen(), since = String(u.created_at ?? '').slice(0, 10); return NEWS.filter((n) => !had.includes(n.id) && mine(n) && n.on > since && Date.now() - Date.parse(n.on) < FRESH) }
+export const unseen = (): News[] => { const u: any = get().session?.user; if (!u || !isOmira()) return []; const had = seen(), since = String(u.created_at ?? '').slice(0, 10); return NEWS.filter((n) => !had.includes(n.id) && mine(n) && n.on > since && Date.now() - Date.parse(n.on) < FRESH) }
 export const isNew = (page: string) => unseen().some((n) => n.page === page)
 function markSeen(id: string) { const s = get().session, u = s?.user; if (!s || !u || seen().includes(id)) return; const seenNew = [...seen(), id].slice(-60); set({ session: { ...s, user: { ...u, prefs: { ...u.prefs, seenNew } } } } as any); void api('PATCH', '/api/me', { prefs: { seenNew } }).catch(() => undefined) }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { get, isIcl } from './lib.ts'
+import { get, isIcl, isNaijomi } from './lib.ts'
 
-export const personalKey = (key: string) => ['omira', isIcl() ? 'icl' : 'main', get().session!.user!.id, key].join(':')
+export const personalKey = (key: string) => ['omira', isIcl() ? 'icl' : isNaijomi() ? 'naijomi' : 'main', get().session!.user!.id, key].join(':')
 function read(key: string) {
   try {
     for (const k of Object.keys(sessionStorage)) if (k.includes(':draft:') && k.startsWith('omira:')) {

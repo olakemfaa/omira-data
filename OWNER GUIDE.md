@@ -82,6 +82,20 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 - **Usual wage:** a typed wage is only a try. Press Save as usual to keep it. Full time and part time each have their own.
 - **Who sees it:** wages and what Omira keeps follow the salary permission. Others see only the client price. Proposals stay in dollars.
 
+## Running Naijomi from here
+
+Press the business name at the top and choose **Naijomi**. Only you see it until you add people.
+
+1. **Connect it once.** When Naijomi is online, choose **Who can use Naijomi, and its address** in the same menu and type its web address. OMIRA DATA checks that Naijomi answers there.
+2. **Sign in** with your own Naijomi email or username and password. It must be an admin account on Naijomi. The first time, you set up an authenticator app; after that Naijomi asks for its 6-digit code.
+3. **Add people** in the same place, or with the Naijomi switch on their permissions. Each person also needs their own Naijomi admin account, so Naijomi always shows who did what.
+
+From here you can see every statistic, write and publish news, post gigs and jobs, check work members send in, answer reports, put a member on hold, change the Naijomi team, pause parts of the app and change the Follow us links. Changes happen on Naijomi straight away.
+
+**Done on Naijomi itself:** paying withdrawals, bank details, adding gig budget, private chats, interview times, news sources and AI writing. The buttons open the right page there.
+
+Your Naijomi password is never kept here. You stay signed in for 7 days, or until you sign out of OMIRA DATA. Somebody who stops being a Naijomi admin loses this profile within two minutes.
+
 ## Omira Brain
 Talk to it the way you talk. It reads the records you are allowed to see, notices problems by itself, and prepares things for you to approve. It never saves a change until you press the button.
 

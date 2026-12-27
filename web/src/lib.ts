@@ -23,16 +23,20 @@ export const isAdmin = () => ['owner', 'admin'].includes(get().session?.user?.ro
 export class ApiError extends Error { code: string; status: number; constructor(m: string, code: string, status: number) { super(m); this.code = code; this.status = status } }
 const profileKey = 'omira:workspace'
 const requested = new URLSearchParams(location.search).get('workspace')
-if (requested === 'icl' || requested === 'omira') {
+if (requested === 'icl' || requested === 'omira' || requested === 'naijomi') {
   sessionStorage.setItem(profileKey, requested)
   const clean = new URL(location.href); clean.searchParams.delete('workspace'); history.replaceState(history.state, '', clean)
 }
+export type Profile = 'omira' | 'icl' | 'naijomi'
 export const isIcl = () => sessionStorage.getItem(profileKey) === 'icl'
-export const hasTab = (path: string) => !isIcl() || path === '/' || !!get().session?.workspace?.tabs.includes(path)
+/** Naijomi is an app of its own. In its profile only the Naijomi pages show, and nothing of Omira's is asked for or changed. */
+export const isNaijomi = () => sessionStorage.getItem(profileKey) === 'naijomi'
+export const isOmira = () => !isIcl() && !isNaijomi()
+export const hasTab = (path: string) => path === '/' || (isNaijomi() ? path.startsWith('/naijomi') : !isIcl() || !!get().session?.workspace?.tabs.includes(path))
 export const profileUrl = (url: string) => isIcl() && url?.startsWith('/api/') ? url + (url.includes('?') ? '&' : '?') + 'workspace=icl' : url
-export const switchProfile = (next: 'omira' | 'icl') => {
+export const switchProfile = (next: Profile, to = '/') => {
   sessionStorage.setItem(profileKey, next)
-  location.replace('/')
+  location.replace(to)
 }
 const profileHeaders = (): Record<string,string> => isIcl() ? { 'x-workspace': 'icl' } : {}
 const head = (): Record<string, string> => ({ ...profileHeaders(), 'x-csrf': get().session?.csrf ?? '' })
@@ -43,7 +47,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown):
     // A saved call or meeting may have a message ready. A booked meeting always does, so the next call waits for its box.
     if (!isIcl() && method !== 'GET' && /^\/api\/(calls|dialer|r\/meetings|meetings)\b/.test(url)) { const b = body as any; if ((b?.outcome ?? b?.wrap?.outcome) === 'Meeting booked') set({ hold: true }); dispatchEvent(new Event('outbox')) }
     const p = get().session?.user?.prefs?.personal
-    if (p && !isIcl() && method !== 'GET') {
+    if (p && isOmira() && method !== 'GET') {
       try { savedMoment(p,method,url,body) } catch { /* Cosmetic feedback must never interrupt a save. */ }
     }
     return j
@@ -105,7 +109,7 @@ export const ngPage = (p: string) => /^\/(forms|apply|f)(\/|$|\?)/.test(p) || /^
 /** The app's colours on this device: the standard red and black, or Nigerian green and white everywhere. */
 export const palette = (): 'standard' | 'ng' => { try { return localStorage.getItem('omira.palette') === 'ng' ? 'ng' : 'standard' } catch { return 'standard' } }
 let teamOn = false
-export const teamLook = (on: boolean) => { teamOn = on; const ng = palette() === 'ng' && !isIcl(); document.documentElement.toggleAttribute('data-nigerian', ng); if ((on || ng) && !isIcl()) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
+export const teamLook = (on: boolean) => { teamOn = on; const ng = palette() === 'ng' && isOmira(); document.documentElement.toggleAttribute('data-nigerian', ng); if ((on || ng) && isOmira()) document.documentElement.dataset.team = 'ng'; else delete document.documentElement.dataset.team }
 export const setPalette = (v: 'standard' | 'ng') => { try { localStorage.setItem('omira.palette', v) } catch { /* private browsing */ } setPreview(null) }
 /** The page above this one, for when the app was opened straight here from a link or a notification. */
 const above = () => { const p = location.pathname.split('/').filter(Boolean); return p[0] === 'data' && p.length > 1 ? (p.length > 2 ? '/' + p.slice(0, -1).join('/') : '/data') : p.length > 2 || ['chat', 'forms', 'stats'].includes(p[0]!) && p.length > 1 ? '/' + p.slice(0, -1).join('/') : '/' }
@@ -117,10 +121,10 @@ export const usePath = () => useUrl().split('?')[0]!
 /** The settings of a page (filters, period, open record) live in the address, so Back works and links can be shared. */
 export function useParams(): [Record<string, string>, (o: Record<string, string | null | undefined>, push?: boolean) => void] { const u = useUrl(), q = Object.fromEntries(new URLSearchParams(u.split('?')[1] ?? '')); return [q, (o, push) => { const n = new URLSearchParams(location.search); for (const [k, v] of Object.entries(o)) if (v === null || v === undefined || v === '') n.delete(k); else n.set(k, v); const s = n.toString(); go(location.pathname + (s ? '?' + s : ''), { replace: !push, keep: true }) }] }
 /** Tells the Brain, the title bar and Omira Watch what is on screen. */
-export function usePage(title: string, ctx: { resource?: string; id?: string } = {}) { useEffect(() => { document.title = `${title} | ${isIcl() ? 'icL Digital Services' : 'OMIRA DATA'}`; set({ ctx: { ...ctx, page: title, title } }) }, [title, ctx.resource, ctx.id]) }
+export function usePage(title: string, ctx: { resource?: string; id?: string } = {}) { useEffect(() => { document.title = `${title} | ${isIcl() ? 'icL Digital Services' : isNaijomi() ? 'Naijomi' : 'OMIRA DATA'}`; set({ ctx: { ...ctx, page: title, title } }) }, [title, ctx.resource, ctx.id]) }
 
 // ---------- look ----------
-export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; teamLook(teamOn); d.dataset.workspace = isIcl() ? 'icl' : 'omira'; applyHoliday(); document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color && !isIcl() && palette() !== 'ng' && !d.dataset.holiday) d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
+export function paint() { const d = document.documentElement, want = localStorage.getItem('look') ?? 'dark', theme = want === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (want as 'light' | 'dark'); d.dataset.theme = theme; teamLook(teamOn); d.dataset.workspace = isIcl() ? 'icl' : isNaijomi() ? 'naijomi' : 'omira'; applyHoliday(); document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff'); if (look.color && isOmira() && palette() !== 'ng' && !d.dataset.holiday) d.style.setProperty('--brand', look.color); else d.style.removeProperty('--brand'); set({ theme }) }
 export const setLook = (v: 'auto' | 'light' | 'dark') => { localStorage.setItem('look', v); paint() }
 window.addEventListener('omira-holiday', paint)
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint)

@@ -5,13 +5,14 @@ import type { Route } from './http.ts'
 import { AppError } from './config.ts'
 import { defaultTabs, type ProfileSettings, type ProfileInfo } from '../shared/workspaces.ts'
 import { inIcl } from './workspace-db.ts'
+import { hasNaijomi } from './naijomi.ts'
 
 const key = 'workspace:icl'
 const settings = () => setting<ProfileSettings>(key, { members: [], tabs: defaultTabs, version: 0 })
 export const hasIcl = (id: string) => settings().members.includes(id) || !!one("SELECT 1 FROM users WHERE id=? AND role='owner'", id)
 export function profileInfo(a: Actor): ProfileInfo {
   const s = settings(), access = a.role === 'owner' || s.members.includes(a.userId)
-  return { access, active: inIcl() ? 'icl' : 'omira', tabs: access ? s.tabs : [] }
+  return { access, active: inIcl() ? 'icl' : 'omira', tabs: access ? s.tabs : [], naijomi: hasNaijomi(a) }
 }
 export function workspaceRoutes(route: Route) {
   route('GET', '/api/workspaces/icl', { owner: true }, () => ({

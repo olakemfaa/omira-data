@@ -4,5 +4,5 @@ export const defaultTabs = [
   '/r/proposals','/sales/playbook','/data','/data/finder','/r/clients','/r/complaints',
   '/r/quality','/r/ops_calls','/r/tasks','/map','/stats','/chat',
 ]
-export type ProfileInfo = { active: 'omira' | 'icl'; access: boolean; tabs: string[] }
+export type ProfileInfo = { active: 'omira' | 'icl'; access: boolean; tabs: string[]; /** May open the Naijomi profile. */ naijomi: boolean }
 export type ProfileSettings = { tabs: string[]; members: string[]; version: number }

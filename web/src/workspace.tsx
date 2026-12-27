@@ -3,18 +3,22 @@ import { Festive } from './holidays.tsx'
 import { ArrowRight, CalendarDays, Check, ChevronDown, Database, PhoneCall, Radar, Settings2, UserRoundCheck } from 'lucide-react'
 import { ROLES, type Role } from '../../shared/schema.ts'
 import { defaultTabs, type ProfileSettings } from '../../shared/workspaces.ts'
-import { can, get, isIcl, hasTab, isOwner, api, num, refresh, switchProfile, useAct, useGet, usePage } from './lib.ts'
-import { A, Button, Dialog, Figures, Head, Load, Pop, Switch } from './ui.tsx'
+import type { NaijomiSettings } from '../../shared/naijomi.ts'
+import { can, get, isIcl, isNaijomi, hasTab, stale, type Profile, isOwner, api, num, refresh, switchProfile, useAct, useGet, usePage } from './lib.ts'
+import { A, Button, Dialog, Figures, Head, Load, Pop, Switch, Text } from './ui.tsx'
 import { PARTS } from './dashboard.tsx'
 
 type Group = { title: string; links: {to:string; text:string; tabs?: {to:string; text:string}[]}[] }
 type Member = { id:string; name:string; email:string; role:Role; status:string }
 type Settings = ProfileSettings & { people:Member[] }
+type NjSettings = NaijomiSettings & { people:Member[] }
+const NAMES: Record<Profile,[full:string,short:string,badge:string]> = { omira:['Omira Data','Omira','O'], icl:['icL Digital Services','icL Digital','icL'], naijomi:['Naijomi','Naijomi','N'] }
 
 export function WorkspaceMenu({nav}:{nav:Group[]}) {
-  const [edit, setEdit] = useState(false), [busy, act] = useAct()
-  if (!get().session?.workspace?.access) return null
-  const change = (next:'omira'|'icl') => act(async () => {
+  const [edit, setEdit] = useState<''|'icl'|'naijomi'>(''), [busy, act] = useAct(), mine = get().session?.workspace
+  if (!mine?.access && !mine?.naijomi) return null
+  const at: Profile = isNaijomi() ? 'naijomi' : isIcl() ? 'icl' : 'omira', open = (['omira','icl','naijomi'] as const).filter(id => id === 'omira' || (id === 'icl' ? mine.access : mine.naijomi))
+  const change = (next:Profile) => act(async () => {
     if (can('dialer', 2)) {
       const [phone,dialer] = await Promise.all([api('GET','/api/call'),api('GET','/api/dialer')])
       if (phone.live || ['dialing','talking','wrapping'].includes(dialer.session?.state)) throw Error('Finish your call and save its result before switching profiles.')
@@ -22,19 +26,46 @@ export function WorkspaceMenu({nav}:{nav:Group[]}) {
     switchProfile(next)
   })
   return <><Pop label="Business profiles" button={o => <button className="business-picker" aria-label="Switch business profile" disabled={busy} {...o}>
-    <span className="biz-dot" /><span>{isIcl() ? 'icL Digital' : 'Omira'}</span><ChevronDown size={15}/>
+    <span className="biz-dot" /><span>{NAMES[at][1]}</span><ChevronDown size={15}/>
   </button>}>{close => <div className="business-list">
     <p>Business profiles</p>
-    {(['omira','icl'] as const).map(id => {
-      const active = (id === 'icl') === isIcl()
+    {open.map(id => {
+      const active = id === at
       return <button key={id} className="item" aria-pressed={active} onClick={() => {close(); if (!active) change(id)}}>
-        <span aria-hidden="true" className={'business-badge ' + id}>{id === 'icl' ? 'icL' : 'O'}</span>
-        <b className="grow">{id === 'icl' ? 'icL Digital Services' : 'Omira Data'}</b>{active && <Check size={17}/>}
+        <span aria-hidden="true" className={'business-badge ' + id}>{NAMES[id][2]}</span>
+        <b className="grow">{NAMES[id][0]}</b>{active && <Check size={17}/>}
       </button>
     })}
-    {isOwner() && <button className="item manage-icl" onClick={() => {close();setEdit(true)}}><Settings2 size={17}/> Who can use icL, and its pages</button>}
+    {isOwner() && <button className="item manage-icl" onClick={() => {close();setEdit('icl')}}><Settings2 size={17}/> Who can use icL, and its pages</button>}
+    {isOwner() && <button className="item" onClick={() => {close();setEdit('naijomi')}}><Settings2 size={17}/> Who can use Naijomi, and its address</button>}
   </div>}</Pop>
-  {edit && <Manage nav={nav} close={() => setEdit(false)} />}</>
+  {edit === 'icl' && <Manage nav={nav} close={() => setEdit('')} />}{edit === 'naijomi' && <ManageNaijomi close={() => setEdit('')} />}</>
+}
+
+/** The main admin says where Naijomi is online, and who besides them may open this profile. */
+export function ManageNaijomi({close}:{close:()=>void}) {
+  const info = useGet<NjSettings>('/api/naijomi/settings'), [draft,set] = useState<NjSettings|null>(null), [query,search] = useState(''), [busy,act] = useAct(), form = draft ?? info.data
+  const save = () => act(async () => { if (!draft) return; const {version,members,address} = draft; await api('PUT','/api/naijomi/settings',{version,members,address}); await refresh(); stale('/api/naijomi'); close() }, 'Naijomi profile updated')
+  return <Dialog title="Manage the Naijomi profile" text="For Naijomi admins only. Each person still signs in with their own Naijomi admin account." onClose={close} foot={<><Button onClick={close}>Cancel</Button><Button kind="main" busy={busy} disabled={!draft} onClick={save}>Save changes</Button></>}>
+    <Load of={info}>{data => { const f = form ?? data, people = data.people.filter(p=>(p.name+' '+p.email+' '+ROLES[p.role]).toLowerCase().includes(query.trim().toLowerCase()))
+      return <div className="business-settings">
+        <Text label="Naijomi's web address" value={f.address} onChange={v=>set({...f,address:v})} placeholder="https://" inputMode="url" autoCapitalize="none" autoComplete="off" help="The address members open the app on. We check that Naijomi answers there before saving." />
+        <h3>Team access</h3><p className="soft">You always have access. Turn it on only for people who help run Naijomi.</p>
+        {data.people.length > 6 && <input type="search" aria-label="Search team members" value={query} placeholder="Search team members" onChange={e=>search(e.target.value)}/>}
+        {people.map(p=><Switch key={p.id} value={f.members.includes(p.id)} disabled={p.status!=='active'&&!f.members.includes(p.id)} onChange={v=>set({...f,members:v?[...f.members,p.id]:f.members.filter(x=>x!==p.id)})} label={<><b>{p.name}</b><small>{ROLES[p.role]}, {p.email}{p.status!=='active'?`, ${p.status}`:''}</small></>}/>)}
+        {!people.length && <p className="soft">{query?'No matching team members.':'Add accounts in Omira’s Team section first.'}</p>}
+      </div> }}</Load>
+  </Dialog>
+}
+
+/** Both business switches on one person's permissions. */
+export const BusinessAccess = (p:{id:string;name:string;role:string}) => <><IclAccess {...p}/><NaijomiAccess {...p}/></>
+function NaijomiAccess({id,name,role}:{id:string;name:string;role:string}) {
+  const on = isOwner() && role !== 'owner', info = useGet<NjSettings>(on ? '/api/naijomi/settings' : null), [busy,act] = useAct()
+  if (!on) return null
+  return <div className="icl-access"><Load of={info}>{d => <Switch value={d.members.includes(id)} disabled={busy} label={<><b>Naijomi</b><small>{`Lets ${name} open the Naijomi profile. They also need their own Naijomi admin account.`}</small></>} onChange={v => act(async () => {
+    await api('PUT','/api/naijomi/settings',{version:d.version,address:d.address,members:v?[...new Set([...d.members,id])]:d.members.filter(x=>x!==id)}); await info.reload()
+  }, v ? `${name} can open the Naijomi profile now` : `${name} no longer sees Naijomi`)}/>}</Load></div>
 }
 
 /** The icL switch on one person's permissions, so access is given where every other permission is. Only the main admin sees it. */

@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS closing_notes(workspace TEXT, entity TEXT, note TEXT,
 
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, username TEXT UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', grants TEXT, brain_off TEXT, phone TEXT, timezone TEXT, avatar TEXT, prefs TEXT, mfa_secret TEXT, mfa_on INTEGER DEFAULT 0, recovery TEXT, zoom_email TEXT, created_at TEXT NOT NULL, last_login_at TEXT);
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, csrf TEXT NOT NULL, created_at TEXT, expires_at TEXT, last_seen TEXT, ip TEXT, agent TEXT);
+CREATE TABLE IF NOT EXISTS naijomi_logins (session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, user_id TEXT NOT NULL, token TEXT NOT NULL, cookie TEXT NOT NULL, me TEXT, checked_at INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, kind TEXT, token_hash TEXT UNIQUE, email TEXT, name TEXT, role TEXT, user_id TEXT, staff_id TEXT, created_by TEXT, created_at TEXT, expires_at TEXT, used_at TEXT);
 CREATE TABLE IF NOT EXISTS account_requests (id TEXT PRIMARY KEY, name TEXT, email TEXT, username TEXT, phone TEXT, note TEXT, password_hash TEXT, status TEXT DEFAULT 'pending', ip TEXT, device TEXT, visitor_id TEXT, created_at TEXT, decided_by TEXT, decided_at TEXT);
 CREATE TABLE IF NOT EXISTS usage_limits (key TEXT PRIMARY KEY, count INTEGER, reset_at TEXT);

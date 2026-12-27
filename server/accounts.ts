@@ -3,6 +3,7 @@ import { personal } from '../shared/personal.ts'
 import QRCode from 'qrcode'
 import { executiveId, joining, leadershipRoutes } from './leadership.ts'
 import { workspaceRoutes, profileInfo } from './workspaces.ts'
+import { leaveNaijomi } from './naijomi.ts'
 import { z } from 'zod'
 import { AppError, config, denied, log, notFound, same } from './config.ts'
 import { all, count, insert, json, now, one, run, saveSetting, setting, tx, update, uuid } from './db.ts'
@@ -119,7 +120,7 @@ export function accountRoutes(route: Route) {
     if (u.mfa_on) { if (!q.body.code) throw new AppError(401, 'mfa', 'Enter the 6-digit code from your authenticator app.'); if (!secondStep(u, q.body.code)) throw bad('That code is not correct.', 'mfa') }
     clearLimit(k); const r = begin(q, u.id); q.note({ target: u.name, detail: { email: u.email, place: placeOf(q.req.ip).text } }); run("UPDATE watch_events SET user_id=user_id WHERE id=0"); return { ...r, userId: u.id }
   })
-  route('POST', '/api/logout', { about: 'Signed out', kind: 'signin' }, (a, q) => { closeSession(a.sessionId); q.reply.clearCookie(COOKIE, { path: '/' }) })
+  route('POST', '/api/logout', { about: 'Signed out', kind: 'signin' }, (a, q) => { void leaveNaijomi(a); closeSession(a.sessionId); q.reply.clearCookie(COOKIE, { path: '/' }) })
 
   // Requests for an account
   route('POST', '/api/request-account', { open: true, limit: 8, about: 'Asked for an account', kind: 'public', body: z.object({ name: Name, email: Email, username: z.string().trim().regex(/^[\w.-]{3,30}$/, 'A username needs 3 to 30 letters or numbers, with no spaces.'), phone: z.string().trim().max(40).optional(), job_title: z.string().trim().max(80).optional(), city: z.string().trim().max(80).optional(), state: z.string().trim().max(80).optional(), address: z.string().trim().max(300).optional(), pin: z.object({ lat: z.number().nullable(), lon: z.number().nullable() }).nullish(), emergency_name: z.string().trim().max(120).optional(), emergency_phone: z.string().trim().max(40).optional(), emergency_relation: z.string().max(40).optional(), birthday: z.string().max(10).optional(), whatsapp: z.string().trim().max(40).optional(), telegram: z.string().trim().max(80).optional(), emergency2_name: z.string().trim().max(120).optional(), emergency2_phone: z.string().trim().max(40).optional(), emergency2_relation: z.string().max(40).optional(), note: z.string().trim().max(1000).optional(), password: Pass, photo: z.string().max(8_500_000).optional(), website: z.string().max(0).optional() }) }, async (_a, q) => {

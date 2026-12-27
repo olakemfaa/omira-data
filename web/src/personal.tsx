@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { CalendarDays, Crown, Diamond, Sparkles } from 'lucide-react'
 import { accents, occasions, personal, type Personal } from '../../shared/personal.ts'
-import { get, isIcl, useUser } from './lib.ts'
+import { get, isOmira, useUser } from './lib.ts'
 import { Avatar } from './ui.tsx'
 import { Artwork, Ambience } from './personal-art.tsx'
 import { armSound, win } from './personal-events.ts'
@@ -9,7 +9,7 @@ import './personal.css'
 
 export function mine() {
   const s = get().session, u = s?.user
-  return personal(isIcl() ? undefined : u?.prefs?.personal, !!u && (u.role === 'owner' || u.id === s?.executiveId))
+  return personal(!isOmira() ? undefined : u?.prefs?.personal, !!u && (u.role === 'owner' || u.id === s?.executiveId))
 }
 const collections: Record<string,string[]> = {
   Motivational: ['A single good call can turn a day around.', 'Make the next step small enough to take today.', 'Start where you are. Leave it better.'],

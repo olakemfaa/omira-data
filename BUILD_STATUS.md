@@ -2,6 +2,16 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Naijomi profile · December 27, 2026 (Claude)
+
+- A third choice in the business picker. It is not a workspace in our database like icL: nothing of Naijomi is stored here. The browser keeps `naijomi` in the same per-tab setting, sends no x-workspace header (the server accepts only omira and icl there), and shows only `/` and `/naijomi/*`. An Omira page opened in a Naijomi tab switches the tab back, and the other way round.
+- `shared/naijomi.ts` is the allow-list. `server/naijomi.ts` signs in to Naijomi's own `/api/auth/login`, refuses anybody without the `admin` role, keeps Naijomi's session cookie sealed in `naijomi_logins` (one row per OMIRA DATA session, 7 days, gone at sign-out), and forwards only listed requests to `/api/staff/*`. The role is checked again every 2 minutes. Money, payouts, bank details, chats, Naijomi Watch, AI writing and handing over the main admin are left out on purpose.
+- Two gates: the owner or people the owner picks (setting `workspace:naijomi`), and their own Naijomi admin account. Omira Watch writes down what was changed, never the contents or a password.
+- Pages: `web/src/naijomi.tsx` (sign-in, overview, statistics, money), `naijomiposts.tsx` (news, gigs, review, jobs), `naijomiadmin.tsx` (members, reports, team, links), `naijomikit.tsx` (shared). Naijomi times are in ms and typed in Nigeria time; its money is in kobo, but gig pay is posted in naira.
+- If Naijomi changes an address or a field under `/api/staff`, change it here too. Its code is in icL AI\Naijomi.
+- Checks: `tests/naijomi.test.ts` (a stand-in Naijomi; runs on GitHub) and `tests/naijomi.try.ts` (a practice copy of Naijomi, parts 1 to 4). A real-mode copy with a made-up admin was also tried: member refused, authenticator set-up, second sign-in with a code.
+- Not yet checked: the real Naijomi, which is not online yet.
+
 ## Emails after calls, shortlists, hiring signals, replies, handbooks, what is new, company money · December 23, 2026 (Claude)
 
 - **After a call** (`server/outbox.ts`, `web/src/outbox.tsx`): Meeting booked opens a written thank-you email and text; the dialer waits for that box. A missed call leaves a line (above the business card on the dialer) with a written email: send, read first, or not. "Send them by themselves" is off until somebody turns it on; then they go after 5 minutes, at most 40 a day, one per business in 14 days, never after a no, a stop, or a meeting. Every missed-call email has the business address and a stop link (`/stop/<id>`).
