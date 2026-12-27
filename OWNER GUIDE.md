@@ -82,6 +82,16 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 - **Usual wage:** a typed wage is only a try. Press Save as usual to keep it. Full time and part time each have their own.
 - **Who sees it:** wages and what Omira keeps follow the salary permission. Others see only the client price. Proposals stay in dollars.
 
+## Expenses, revenue and projections
+
+Open Money, Business numbers. It has three tabs.
+
+- **Numbers** starts with Money this month. Revenue comes from the monthly fees of active clients, and labor cost from everybody's salary. To add an expense, type what it is and the dollars, choose Every month or Just this month, and press Add. Leave salaries out, because they are already counted. Press an expense to change or remove it.
+- **Expenses** is the full list, with filters.
+- **Projections** starts from today's numbers and shows three ways it could go: your current pace, 3 new clients a month and 4 new clients a month. Change any number to see what happens. Nothing there changes your records. Press Save this projection to compare it with real results later.
+
+Projections are estimates. Until a client has a fee, they use your price list and usual wage.
+
 ## Running Naijomi from here
 
 Press the business name at the top and choose **Naijomi**. Only you see it until you add people.

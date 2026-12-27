@@ -2,6 +2,16 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Business numbers: expenses and projections · December 27, 2026 (Claude)
+
+- One place in the menu with three tabs: Numbers (`/stats/business`), Expenses (`/r/expenses`, same address, records and permission as before) and Projections (`/stats/projections`).
+- Numbers starts with Money this month (`web/src/monthmoney.tsx`): a normal month beside what really moved so far. Revenue is the fees of active clients; labor cost is every salary, split into office team, assistants with clients and assistants waiting. `business().thisMonth` in `server/stats.ts` feeds it. An expense is added right there, every month or just this month.
+- `shared/projection.ts` holds the sums (used by the page and the server) and the goal, now 40 clients by December 2027. `server/projections.ts` works out the starting numbers, each with a note saying where it came from. With no clients it uses the price list (160 hours) and the usual naira wage, and says so.
+- Projections need Business numbers, Client payments and the Payment tracker, because they show fees and pay. The part `business.projections` can hide them for one person. Saving needs Business numbers at change level. At most 20 saved, in the setting `projections` (icL keeps its own).
+- A saved projection keeps its rows, so real results show beside them. Real results reach back 12 months.
+- Line charts now draw zero as its own line when something goes below it.
+- Checks: `tests/projections.test.ts` and `tests/projections.try.ts` (PART=empty or full; computer, phone 390 and 320).
+
 ## Naijomi profile · December 27, 2026 (Claude)
 
 - A third choice in the business picker. It is not a workspace in our database like icL: nothing of Naijomi is stored here. The browser keeps `naijomi` in the same per-tab setting, sends no x-workspace header (the server accepts only omira and icl there), and shows only `/` and `/naijomi/*`. An Omira page opened in a Naijomi tab switches the tab back, and the other way round.

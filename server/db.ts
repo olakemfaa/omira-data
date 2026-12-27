@@ -266,6 +266,6 @@ export function update(table: string, id: string, set: Record<string, V>) { cons
 let depth = 0
 export function tx<T>(f: () => T): T { if (depth) return f(); const d = database(); d.exec('BEGIN IMMEDIATE'); depth++; try { const r = f(); d.exec('COMMIT'); return r } catch (e) { d.exec('ROLLBACK'); throw e } finally { depth-- } }
 export const json = <T = any>(v: unknown, fallback: T): T => { if (typeof v !== 'string' || !v) return fallback; try { return JSON.parse(v) as T } catch { return fallback } }
-const settingKey = (key:string) => inIcl() && ['rubric','review_rules','auto_review'].includes(key) ? 'icl:'+key : key
+const settingKey = (key:string) => inIcl() && ['rubric','review_rules','auto_review','projections'].includes(key) ? 'icl:'+key : key
 export const setting = <T = any>(key: string, fallback: T): T => json(one('SELECT value FROM settings WHERE key=?', settingKey(key))?.value, fallback)
 export const saveSetting = (key: string, value: unknown) => { run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', settingKey(key), JSON.stringify(value)) }
