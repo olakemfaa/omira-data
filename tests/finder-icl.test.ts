@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { matchCity, ZIP_LIMIT } from '../shared/postal-cities.ts'
+import { citySelection, matchCity, ZIP_LIMIT } from '../shared/postal-cities.ts'
 import { US_STATES } from '../shared/schema.ts'
 import { postalCities, withinZips, zipAreas } from '../server/finder-zips.ts'
 
@@ -31,6 +31,8 @@ test('the whole postal directory round-trips through city search, including larg
   for(const state of Object.keys(US_STATES)){
     const cities=postalCities(state)
     assert.ok(cities.length,state)
+    assert.deepEqual(cities.map(t=>t.city),cities.map(t=>t.city).sort((a,b)=>a.localeCompare(b,'en')))
+    assert.ok(citySelection(cities,cities,'').codes.length<=ZIP_LIMIT,state)
     for(const town of cities){
       assert.ok(town.codes.length && town.codes.length<=ZIP_LIMIT,town.city)
       assert.deepEqual(town.codes,[...new Set(town.codes)].sort())
@@ -61,6 +63,21 @@ test('city lookup is scoped to icL and suggests without submitting partial or wr
   await req('/city-zips?state=ZZ',undefined,422)
   await req('/city-zips',undefined,422)
   await req('/zip-areas',{codes:Array(ZIP_LIMIT+1).fill('07102')},422)
+})
+test('combine typed and picked cities once, and flag incomplete lists',()=>{
+  const cities=postalCities('NJ')
+  const {towns,codes}=citySelection(cities,[],'Newark, Princeton; NEWARK')
+  assert.deepEqual(towns.map(t=>t.city),['Newark','Princeton'])
+  assert.equal(codes.length,25)
+  assert.equal(new Set(codes).size,25)
+  const mixed=citySelection(cities,[towns[0]!],'Princeton')
+  assert.deepEqual(mixed.codes,codes)
+  assert.ok(!mixed.incomplete && !mixed.unknown.length)
+  assert.deepEqual(citySelection(cities,towns,'').codes,codes)
+  assert.deepEqual(citySelection(cities,towns.slice(1),'').codes,towns[1]!.codes)
+  assert.deepEqual(citySelection(cities,towns,'Bad name, Trenton').unknown,['Bad name'])
+  assert.equal(citySelection(cities,towns,'Tren').incomplete,true)
+  assert.ok(citySelection(cities,towns,'Tren').suggestions.some(t=>t.city==='Trenton'))
 })
 const target={kinds:['plumbing'],states:['NJ'],zipCodes:['07102','08540','07102'],preparedFor:'Example Company'}
 test('icL preview resolves towns and rejects malformed, unknown, wrong-state or conflicting requests',async()=>{
@@ -126,6 +143,15 @@ test('offline scraper, rerun, filtered PDF, CSV and profile isolation',async()=>
   assert.match(directory,/Newark, New Jersey/)
   for(const code of town.codes)assert.ok(directory.includes(code),code)
   assert.doesNotMatch(directory,/Hill Plumbing|Outside Plumbing/)
+  const multiple=citySelection(postalCities('NJ'),[town],'Princeton')
+  const combined=await finished((await req('',{...target,zipCodes:multiple.codes})).id)
+  assert.deepEqual(combined.rows.map((r:any)=>r.zip_code).sort(),['07102','08540'])
+  assert.deepEqual(combined.find.areas.map((a:any)=>a.zip),multiple.codes)
+  const list=await app.inject({method:'GET',headers,url:'/api/finder/'+combined.find.id+'/export.pdf?workspace=icl&show=all'})
+  const grouped=(await extractText(new Uint8Array(list.rawPayload))).text.join(' ')
+  assert.match(grouped,/Newark\s+\/\s+07101, 07102/)
+  assert.match(grouped,/Princeton\s+\/\s+08540, 08541/)
+  assert.doesNotMatch(grouped,/08608|Outside Plumbing/)
   const normal=await finished((await req('',{kinds:['plumbing'],states:['NJ']},200,false)).id)
   assert.equal(normal.total,3)
   const limited=await finished((await req('',{kinds:['plumbing'],states:['NJ'],zipCodes:['07102']})).id)

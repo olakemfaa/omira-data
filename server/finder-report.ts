@@ -74,10 +74,17 @@ export async function finderReport({client,kinds,region,areas,rows,part}:Report)
   start(true)
   if(client)section('PREPARED FOR',client)
   section('BUSINESS TYPES',kinds.join('  /  '))
-  const town=areas[0]?.city && areas.every(a=>a.city===areas[0].city && a.state===areas[0].state) ? areas[0].city : ''
+  const groups=new Map<string,string[]>()
+  for(const area of areas){
+    const key=area.city || 'Other'
+    if(!groups.has(key))groups.set(key,[])
+    groups.get(key)!.push(area.zip)
+  }
+  const town=groups.size===1 ? areas[0]?.city : ''
   section('SEARCH AREA',town && !region.includes(',') ? town+', '+region : region)
-  if(areas.length)section('REQUESTED ZIPS',town ? areas.map(a=>a.zip).join(', ') :
-    areas.map(a=>a.zip+(a.city?' · '+a.city+', '+a.state:'')).join('   /   '))
+  for(const [city,codes] of [...groups].sort(([a],[b])=>a.localeCompare(b,'en'))){
+    section('REQUESTED ZIPS',(town?'':city+'  /  ')+codes.join(', '))
+  }
   if(y+52>733)start()
   const zips=new Set(rows.map(r=>r.zip_code).filter(Boolean))
   box(36,y+3,540,43,pale)
