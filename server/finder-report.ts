@@ -39,14 +39,14 @@ export async function finderReport({client,kinds,region,areas,rows}:Report) {
   }
   let page!:PDFPage, y=0
   const box=(x:number,top:number,width:number,height:number,color=white)=>
-    page.drawRectangle({x,y:792-top-height,width,height,color})
+    page.drawRectangle({x,y:H-top-height,width,height,color})
   // Keep the thousands of text operators for a large export in compressed
   // page streams. Each page reuses the same two font entries.
   const zero=degrees(0)
   const commands:string[]=[]
   const text=(value:string,x:number,top:number,size=10,font=regular,color=ink)=>{
     const ops=drawText(font.encodeText(clean(value)),{
-      x,y:792-top-size,font:font===bold?'Bold':'Regular',size,color,rotate:zero,xSkew:zero,ySkew:zero
+      x,y:H-top-size,font:font===bold?'Bold':'Regular',size,color,rotate:zero,xSkew:zero,ySkew:zero
     })
     commands.push(ops.join('\n'))
   }
@@ -56,40 +56,63 @@ export async function finderReport({client,kinds,region,areas,rows}:Report) {
     page.node.addContentStream(doc.context.register(stream))
     commands.length=0
   }
-  function start(first=false) {
+  const columns = [
+    ['No.',40],['Business name',250],['Location',112],['Phone number',100],['Email',220],
+    ['DM name',138],['Website',228],['Job title',110],['Street address',205],['State',45],['ZIP',60],
+    ['Industry',130],['Confidence',90]
+  ] as const
+  const values=(r:Listing,i:number)=>[String(i+1),r.business_name||'Unnamed business',r.town,r.phone,r.email,
+    r.person,r.website,r.dm_title,r.address,r.state,r.zip_code,r.industry,r.level==='Check'?'Needs verification':r.level]
+  const {csv}=await import('./http.ts')
+  await doc.attach(csv([columns.map(([label])=>label),...rows.map(values)]),'icL-directory.csv',{
+    mimeType:'text/csv',description:'All directory rows in table order'
+  })
+  const left=36, width=columns.reduce((n,c)=>n+c[1],0), W=width+2*left, H=1440
+  const metrics=[
+    [rows.length,'BUSINESSES'],[rows.filter(r=>r.phone).length,'WITH PHONE'],
+    [rows.filter(r=>r.email).length,'WITH EMAIL'],[new Set(rows.map(r=>r.zip_code).filter(Boolean)).size,'ZIP CODES']
+  ] as const
+  let count=0
+  function start() {
     finishText()
-    page=doc.addPage([612,792])
+    page=doc.addPage([W,H])
     page.node.setFontDictionary(PDFName.of('Regular'),regular.ref)
     page.node.setFontDictionary(PDFName.of('Bold'),bold.ref)
-    const h=first?112:66
-    box(0,0,612,h,black)
-    page.drawImage(logo,{x:30,y:792-h,width:h,height:h})
-    box(0,h,612,3,blue)
-    text(first?'BUSINESS DIRECTORY':'icL DIGITAL SERVICES     /     BUSINESS DIRECTORY',first?161:112,first?22:15,9,bold,rgb(.45,.72,1))
-    const title=lines(kinds.join(' / '),first?410:455,bold,first?19:12)
-    text(title.length>1?'Business leads':title[0] || 'Business leads',first?161:112,first?40:33,first?19:12,bold,white)
-    if(first)text('Prepared on '+date,161,78,10,regular,white)
-    y=h+21
+    box(0,0,W,80,black)
+    page.drawImage(logo,{x:left,y:H-80,width:80,height:80})
+    box(0,80,W,3,blue)
+    text('icL DIGITAL SERVICES     /     BUSINESS DIRECTORY',140,14,10,bold,rgb(.45,.72,1))
+    const title=lines(kinds.join(' / '),850,bold,22)
+    text(title.length===1?title[0]:'Business directory',140,33,22,bold,white)
+    metrics.forEach(([n,label],i)=>{
+      const x=W-left-560+140*i
+      text(n.toLocaleString('en-US'),x,15,22,bold,white)
+      text(label,x,47,9,bold,rgb(.59,.77,1))
+    })
+    count=0
+    y=95
   }
   function section(label:string,value:string) {
-    const wrap=lines(value,409,regular,10)
+    const wrap=lines(value,width-150,regular,11)
     for(let i=0;i<wrap.length;i++){
-      if(y+16>733)start()
-      if(i===0)text(label,36,y,9,bold,blue)
-      text(wrap[i]!,157,y,10)
-      y+=14
+      if(y+16>H-40)start()
+      if(i===0)text(label,left,y,10,bold,blue)
+      text(wrap[i]!,left+150,y,11)
+      y+=15
     }
-    y+=7
+    y+=3
   }
   const bookmarks:{title:string;page:PDFPage;top:number}[]=[]
   function header(){
-    box(36,y,540,25,ink)
-    text('BUSINESS  /  TYPE',46,y+8,8,bold,white)
-    text('LOCATION',214,y+8,8,bold,white)
-    text('CONTACT DETAILS',384,y+8,8,bold,white)
-    y+=25
+    box(left,y,width,23,ink)
+    let x=left
+    for(const [name,w] of columns){
+      text(name.toUpperCase(),x+5,y+6,9,bold,white)
+      x+=w
+    }
+    y+=23
   }
-  start(true)
+  start()
   if(client)section('PREPARED FOR',client)
   section('BUSINESS TYPES',kinds.join('  /  '))
   const groups=new Map<string,string[]>()
@@ -100,59 +123,45 @@ export async function finderReport({client,kinds,region,areas,rows}:Report) {
   }
   const town=groups.size===1 ? areas[0]?.city : ''
   section('SEARCH AREA',town && !region.includes(',') ? town+', '+region : region)
-  for(const [city,codes] of [...groups].sort(([a],[b])=>a.localeCompare(b,'en'))){
-    section('REQUESTED ZIPS',(town?'':city+'  /  ')+codes.join(', '))
-  }
-  if(y+52>733)start()
-  const zips=new Set(rows.map(r=>r.zip_code).filter(Boolean))
-  box(36,y+3,540,43,pale)
-  const metrics = [[rows.length,rows.length===1?'business':'businesses'],[rows.filter(r=>r.phone).length,'with phone'],[rows.filter(r=>r.email).length,'with email'],[zips.size,zips.size===1?'ZIP code':'ZIP codes']] as const
-  metrics.forEach(([n,label],i)=>{
-    text(n.toLocaleString('en-US'),48+135*i,y+8,14,bold,blue)
-    text(label,48+135*i,y+26,8,regular,muted)
-  })
-  y+=60
-  let current='', table=false
+  if(groups.size)section('REQUESTED ZIPS',[...groups].sort(([a],[b])=>a.localeCompare(b,'en'))
+    .map(([city,codes])=>(town?'':city+'  /  ')+codes.join(', ')).join('    •    '))
+  y+=5
+  let current=''
   for(const [index,r] of rows.entries()){
     if(index%75===74)await new Promise<void>(resolve=>setImmediate(resolve))
-    const column=(s:string,w:number,strong=false)=>lines(s,w,strong?bold:regular,strong?10:9).map(value=>({value,strong}))
-    const cols=[
-      [...column(r.business_name||'Unnamed business',156,true),...column(r.industry||'',156),...column(r.level==='Check'?'Needs verification':r.level||'',156)],
-      [...column([r.town,r.state].filter(Boolean).join(', '),156,true),...column(r.zip_code||'',156),...column(r.address||'',156)],
-      [...column(r.phone||'',182,true),...column([r.person,r.dm_title].filter(Boolean).join(', '),182),...column(r.email||'',182),...column(r.website||'',182)]
-    ]
+    const cells=values(r,index).map((value,i)=>{
+      const font=i===1?bold:regular
+      const space=columns[i][1]-10
+      const content=clean(value||'')
+      const size=Math.max(7.5,Math.min(9,space/Math.max(.01,font.widthOfTextAtSize(content,1))))
+      return {font,size,parts:lines(content,space,font,size)}
+    })
     const area=[r.town,r.state].filter(Boolean).join(', ') || 'Location unavailable'
     const key=area.toLowerCase()
-    let offset=0
-    const n=Math.max(...cols.map(c=>c.length))
-    while(offset<n){
-      // Keep headings with their first row, including after a page break.
-      const changed=key!==current
-      const end=Math.min(n,offset+44)
-      const needed=18+(end-offset)*13+(table?0:25)+(changed?22:0)
-      if(y+needed>740){start();table=false}
-      const firstOnPage=!table
-      if(firstOnPage){header();table=true}
-      if(changed || firstOnPage){
-        if(changed)bookmarks.push({title:area,page,top:792-y+25})
-        const label=lines(area,435,bold,9)
-        box(36,y,540,22,pale)
-        text(label[0]+(label.length>1?'…':''),46,y+5,9,bold,blue)
-        if(!changed)text('CONTINUED',504,y+6,8,bold,muted)
-        y+=22
+    const n=Math.max(...cells.map(c=>c.parts.length))
+    for(let offset=0;offset<n;offset+=120){
+      const height=12+10*(Math.min(120,n-offset)-1)
+      if(count>=100 || y+height+(count?0:23)>H-40)start()
+      if(!count)header()
+      if(key!==current){
+        bookmarks.push({title:area,page,top:H-y+23})
         current=key
       }
-      const height=18+(end-offset)*13
-      if(index%2===0)box(36,y,540,height,rgb(.966,.978,.995))
-      cols.forEach((col,i)=>col.slice(offset,end).forEach(({value,strong},j)=>
-        text(value,[46,214,384][i]!,y+8+j*13,strong?10:9,strong?bold:regular,strong?ink:muted)))
+      if(index%2===0)box(left,y,width,height,pale)
+      if(index%10===0 && count)box(left,y,width,.55,rgb(.71,.8,.93))
+      let x=left
+      cells.forEach(({parts,font,size},i)=>{
+        parts.slice(offset,offset+120).forEach((line,j)=>
+          text(line,x+5,y+1+10*j,size,font,i===0?blue:i===1?ink:muted))
+        x+=columns[i][1]
+      })
       y+=height
-      offset=end
+      count++
     }
   }
   finishText()
   // A PDF outline lets readers jump straight to each city, even in a
-  // directory hundreds of pages long. Destinations point to the city band.
+  // directory hundreds of pages long. Destinations point to the first listing in each city.
   if(bookmarks.length>1){
     const ctx=doc.context, root=ctx.nextRef(), refs=bookmarks.map(()=>ctx.nextRef())
     ctx.assign(root,ctx.obj({Type:'Outlines',Count:refs.length,First:refs[0],Last:refs.at(-1)}))
@@ -168,11 +177,12 @@ export async function finderReport({client,kinds,region,areas,rows}:Report) {
   const pages=doc.getPages()
   pages.forEach((p,i)=>{
     page=p
-    box(36,752,540,1,pale)
-    text('icL Digital Services   /   Business directory',36,763,8,bold,muted)
-    text(date,301,763,8,regular,muted)
+    box(left,H-33,width,1,pale)
+    text('icL Digital Services   /   Business directory',left,H-24,10,bold,muted)
+    text('Spreadsheet included in PDF attachments   /   icL-directory.csv',left+330,H-24,10,regular,muted)
+    text(date,W-left-300,H-24,10,regular,muted)
     const number='Page '+(i+1)+' of '+pages.length
-    text(number,576-bold.widthOfTextAtSize(number,8),763,8,bold,blue)
+    text(number,W-left-bold.widthOfTextAtSize(number,10),H-24,10,bold,blue)
     finishText()
   })
   return doc.save()

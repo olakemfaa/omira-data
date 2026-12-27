@@ -35,8 +35,8 @@ test('one 2,400-business PDF with every filtered row exactly once, continuous pa
   tx(()=>{
     for(let k=2401;k>0;k--){
       const first=k<=1200
-      run(`INSERT INTO found (find_id,k,business_name,town,state,zip_code,industry,phone,email,address,level,chain)
-        VALUES (?,?,?,?,'NJ',?,'Plumbing','2015550101',?,?,'Confirmed','')`,
+      run(`INSERT INTO found (find_id,k,business_name,town,state,zip_code,industry,phone,email,address,level,chain,person,dm_title,website)
+        VALUES (?,?,?,?,'NJ',?,'Plumbing','2015550101',?,?,'Confirmed','','Jordan Lee','Owner','www.example.test')`,
         id,k,'Sample '+String(k).padStart(4,'0'),first?'Newark':'Princeton',first?'07102':'08540',
         k===2401?'':'team'+k+'@example.test',k+' Example Street')
     }
@@ -52,11 +52,26 @@ test('one 2,400-business PDF with every filtered row exactly once, continuous pa
     assert.deepEqual(marks.map(m=>m.title),['Newark, NJ','Princeton, NJ'])
     const second=await doc.getPageIndex((marks[1].dest as any[])[0])
     const {text}=await extractText(doc)
+    assert.equal(text.length,24)
+    assert.equal(second,12)
     assert.ok(text[second].includes('Sample 1201'))
+    const files=await doc.getAttachments()
+    const sheet=files?.get('icL-directory.csv')
+    assert.ok(sheet)
+    const content=sheet.content ?? await doc.getAttachmentContent('icL-directory.csv')
+    assert.ok(content)
+    const csvRows=new TextDecoder().decode(content).split('\r\n')
+    assert.equal(csvRows.length,2401)
+    assert.equal(csvRows[0],'No.,Business name,Location,Phone number,Email,DM name,Website,Job title,Street address,State,ZIP,Industry,Confidence')
+    assert.equal(csvRows[1].split(',')[2],'Newark')
+    assert.match(csvRows[1],/team1@example.test,Jordan Lee,www.example.test,Owner,1 Example Street,NJ,07102,Plumbing,Confirmed$/)
+    assert.match(csvRows[2400],/^2400,Sample 2400,/)
+    assert.ok(!csvRows.some(line=>line.includes('Sample 2401')))
     assert.ok(text[0].includes('2,400'))
     for(const [index,page] of text.entries()){
       assert.ok(page.includes('Page '+(index+1)+' of '+text.length))
-      assert.match(page,/CONTACT DETAILS/)
+      for(const label of ['BUSINESS NAME','LOCATION','PHONE NUMBER','EMAIL','DM NAME','WEBSITE','STREET ADDRESS'])assert.ok(page.includes(label),label)
+      assert.equal(page.match(/Sample \d{4}/g)?.length,100)
       assert.doesNotMatch(page,/Part \d+ of/)
     }
     const numbers=Array.from(text.join(' ').matchAll(/Sample (\d{4})/g),m=>Number(m[1]))
