@@ -331,7 +331,7 @@ export function finderRoutes(route: Route) {
     const states=json<string[]>(f.states,[]).filter(st=>!q.query.st || q.query.st===st).map(st=>STATES[st] || st).join(', ')
     const region=q.query.town ? q.query.town+', '+states : f.town ? `Within ${f.miles} miles of ${f.town}, ${states}` : states
     const areas=zipAreas(json<string[]>(f.zip_codes,[])).filter(a=>!q.query.zip || q.query.zip===a.zip)
-    const data=await finderReport({ client:f.prepared_for, kinds:kindsOf(f).map(k=>k.label),region,areas,
+    const data=await finderReport({ compact:q.query.layout==='compact', client:f.prepared_for, kinds:kindsOf(f).map(k=>k.label),region,areas,
       rows:rows.map(r=>({...r,business_name:r.business_name,phone:r.phone?phoneNice(r.phone):'',email:wrongEmail(r)?'':r.email})) })
     q.note({ target:f.title,detail:{rows:rows.length} })
     return sendFile(q.reply,data,'application/pdf',{download:'icL - '+tidyName([f.prepared_for,f.title].filter(Boolean).join(' - '))+'.pdf'})

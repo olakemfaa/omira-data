@@ -6,9 +6,9 @@ import { config } from './config.ts'
 import type { ZipArea } from './finder-zips.ts'
 
 export type Listing = { business_name: string; industry?: string; address?: string; town?: string; state?: string; zip_code?: string; phone?: string; website?: string; person?: string; dm_title?: string; email?: string; level?: string }
-type Report = { client?: string; kinds: string[]; region: string; areas: ZipArea[]; rows: Listing[] }
+type Report = { client?: string; kinds: string[]; region: string; areas: ZipArea[]; rows: Listing[]; compact?:boolean }
 
-export async function finderReport({client,kinds,region,areas,rows}:Report) {
+export async function finderReport({client,kinds,region,areas,rows,compact=false}:Report) {
   const doc = await PDFDocument.create()
   doc.setTitle('Business directory · ' + (client || region))
   doc.setAuthor('icL Digital Services')
@@ -56,7 +56,7 @@ export async function finderReport({client,kinds,region,areas,rows}:Report) {
     page.node.addContentStream(doc.context.register(stream))
     commands.length=0
   }
-  const columns = [
+  const fields = [
     ['No.',40],['Business name',250],['Location',112],['Phone number',100],['Email',220],
     ['DM name',138],['Website',228],['Job title',110],['Street address',205],['State',45],['ZIP',60],
     ['Industry',130],['Confidence',90]
@@ -64,10 +64,17 @@ export async function finderReport({client,kinds,region,areas,rows}:Report) {
   const values=(r:Listing,i:number)=>[String(i+1),r.business_name||'Unnamed business',r.town,r.phone,r.email,
     r.person,r.website,r.dm_title,r.address,r.state,r.zip_code,r.industry,r.level==='Check'?'Needs verification':r.level]
   const {csv}=await import('./http.ts')
-  await doc.attach(csv([columns.map(([label])=>label),...rows.map(values)]),'icL-directory.csv',{
+  await doc.attach(csv([fields.map(([label])=>label),...rows.map(values)]),'icL-directory.csv',{
     mimeType:'text/csv',description:'All directory rows in table order'
   })
-  const left=36, width=columns.reduce((n,c)=>n+c[1],0), W=width+2*left, H=1440
+  // The reading layout gives the main contact fields more space. Both
+  // layouts attach the same complete spreadsheet in the same order.
+  const visible=compact ? fields.map((_,i)=>i) : [0,1,2,10,3,4,5,6]
+  const widths=[48,178,120,63,125,200,122,182]
+  const columns=visible.map((i,k)=>[fields[i][0],compact?fields[i][1]:widths[k]] as const)
+  const left=compact?36:20, width=columns.reduce((n,c)=>n+c[1],0), W=width+2*left, H=compact?1440:875
+  const rowHeight=compact?12:24, leading=compact?10:16, headHeight=compact?23:29
+  const pageRows=compact?100:25, maxLines=compact?120:42
   const metrics=[
     [rows.length,'BUSINESSES'],[rows.filter(r=>r.phone).length,'WITH PHONE'],
     [rows.filter(r=>r.email).length,'WITH EMAIL'],[new Set(rows.map(r=>r.zip_code).filter(Boolean)).size,'ZIP CODES']
@@ -82,35 +89,35 @@ export async function finderReport({client,kinds,region,areas,rows}:Report) {
     page.drawImage(logo,{x:left,y:H-80,width:80,height:80})
     box(0,80,W,3,blue)
     text('icL DIGITAL SERVICES     /     BUSINESS DIRECTORY',140,14,10,bold,rgb(.45,.72,1))
-    const title=lines(kinds.join(' / '),850,bold,22)
+    const title=lines(kinds.join(' / '),W-left-710,bold,22)
     text(title.length===1?title[0]:'Business directory',140,33,22,bold,white)
     metrics.forEach(([n,label],i)=>{
       const x=W-left-560+140*i
       text(n.toLocaleString('en-US'),x,15,22,bold,white)
-      text(label,x,47,9,bold,rgb(.59,.77,1))
+      text(label,x,47,compact?9:11,bold,rgb(.59,.77,1))
     })
     count=0
     y=95
   }
   function section(label:string,value:string) {
-    const wrap=lines(value,width-150,regular,11)
+    const wrap=lines(value,width-150,regular,compact?11:13)
     for(let i=0;i<wrap.length;i++){
-      if(y+16>H-40)start()
-      if(i===0)text(label,left,y,10,bold,blue)
-      text(wrap[i]!,left+150,y,11)
-      y+=15
+      if(y+19>H-40)start()
+      if(i===0)text(label,left,y,compact?10:11,bold,blue)
+      text(wrap[i]!,left+150,y,compact?11:13)
+      y+=compact?15:17
     }
     y+=3
   }
   const bookmarks:{title:string;page:PDFPage;top:number}[]=[]
   function header(){
-    box(left,y,width,23,ink)
+    box(left,y,width,headHeight,ink)
     let x=left
     for(const [name,w] of columns){
-      text(name.toUpperCase(),x+5,y+6,9,bold,white)
+      text(name.toUpperCase(),x+5,y+(compact?6:7),compact?9:11,bold,white)
       x+=w
     }
-    y+=23
+    y+=headHeight
   }
   start()
   if(client)section('PREPARED FOR',client)
@@ -129,30 +136,33 @@ export async function finderReport({client,kinds,region,areas,rows}:Report) {
   let current=''
   for(const [index,r] of rows.entries()){
     if(index%75===74)await new Promise<void>(resolve=>setImmediate(resolve))
-    const cells=values(r,index).map((value,i)=>{
+    const data=values(r,index)
+    if(!compact)data[2]=[r.town,r.state].filter(Boolean).join(', ')
+    const cells=visible.map((field,i)=>{
+      const value=data[field]
       const font=i===1?bold:regular
       const space=columns[i][1]-10
       const content=clean(value||'')
-      const size=Math.max(7.5,Math.min(9,space/Math.max(.01,font.widthOfTextAtSize(content,1))))
+      const size=compact?Math.max(7.5,Math.min(9,space/Math.max(.01,font.widthOfTextAtSize(content,1)))):13.5
       return {font,size,parts:lines(content,space,font,size)}
     })
     const area=[r.town,r.state].filter(Boolean).join(', ') || 'Location unavailable'
     const key=area.toLowerCase()
     const n=Math.max(...cells.map(c=>c.parts.length))
-    for(let offset=0;offset<n;offset+=120){
-      const height=12+10*(Math.min(120,n-offset)-1)
-      if(count>=100 || y+height+(count?0:23)>H-40)start()
+    for(let offset=0;offset<n;offset+=maxLines){
+      const height=rowHeight+leading*(Math.min(maxLines,n-offset)-1)
+      if(count>=pageRows || y+height+(count?0:headHeight)>H-40)start()
       if(!count)header()
       if(key!==current){
-        bookmarks.push({title:area,page,top:H-y+23})
+        bookmarks.push({title:area,page,top:H-y+headHeight})
         current=key
       }
       if(index%2===0)box(left,y,width,height,pale)
       if(index%10===0 && count)box(left,y,width,.55,rgb(.71,.8,.93))
       let x=left
       cells.forEach(({parts,font,size},i)=>{
-        parts.slice(offset,offset+120).forEach((line,j)=>
-          text(line,x+5,y+1+10*j,size,font,i===0?blue:i===1?ink:muted))
+        parts.slice(offset,offset+maxLines).forEach((line,j)=>
+          text(line,x+5,y+(compact?1:4)+leading*j,size,font,i===0?blue:i===1 || !compact?ink:muted))
         x+=columns[i][1]
       })
       y+=height
@@ -179,7 +189,7 @@ export async function finderReport({client,kinds,region,areas,rows}:Report) {
     page=p
     box(left,H-33,width,1,pale)
     text('icL Digital Services   /   Business directory',left,H-24,10,bold,muted)
-    text('Spreadsheet included in PDF attachments   /   icL-directory.csv',left+330,H-24,10,regular,muted)
+    text('Full details in attached CSV   /   icL-directory.csv',left+295,H-24,10,regular,muted)
     text(date,W-left-300,H-24,10,regular,muted)
     const number='Page '+(i+1)+' of '+pages.length
     text(number,W-left-bold.widthOfTextAtSize(number,10),H-24,10,bold,blue)

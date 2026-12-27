@@ -132,12 +132,12 @@ export function DirectoryInfo({find}:{find:any}){
       <details><summary>{cities.length<=4?cities.join(', '):cities.length+' cities'}, {find.areas[0].state} · {find.areas.length} ZIP codes</summary>
         <div className="chips" style={{maxHeight:180,overflowY:'auto'}}>{find.areas.map((a:Area)=><Tag key={a.zip} tone="info">{cities.length===1?a.zip:location(a)}</Tag>)}</div></details> :
       find.areas?.length>0 && <div className="row wrap"><MapPin size={16}/>{find.areas.map((a:Area)=><Tag key={a.zip} tone="info">{location(a)}</Tag>)}</div>}
-    {find.prepared_for && <small>Client list · Includes matching businesses already in your sheets. Download the current view as a compact PDF with a CSV attached.</small>}
+    {find.prepared_for && <small>Client list · Includes matching businesses already in your sheets. Download the current view as a large-text PDF with the full CSV attached.</small>}
   </div></Alert>
 }
 
 export function DirectoryPDF({id,filters,total,client}:{id:string;filters:Record<string,string>;total:number;client?:string}){
   return <Button icon={FileText} kind={client?'main':undefined}
-    title={'Download '+num(total)+' matching '+(total===1?'business':'businesses')+' in one compact PDF with CSV attached'}
+    title={'Download '+num(total)+' matching '+(total===1?'business':'businesses')+' in one large-text PDF with CSV attached'}
     onClick={()=>download('/api/finder/'+id+'/export.pdf'+qs(filters))}>Download PDF</Button>
 }

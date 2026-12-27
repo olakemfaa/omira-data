@@ -42,7 +42,7 @@ test('one 2,400-business PDF with every filtered row exactly once, continuous pa
     }
   })
   const url='/api/finder/'+id+'/export.pdf?workspace=icl&show=all&has=email'
-  const pdf=await app.inject({method:'GET',headers,url})
+  const pdf=await app.inject({method:'GET',headers,url:url+'&layout=compact'})
   assert.equal(pdf.statusCode,200)
   assert.match(String(pdf.headers['content-disposition']),/Example Company - Sample plumbers\.pdf/)
   const {getDocumentProxy,extractText}=await import('unpdf')
@@ -77,6 +77,22 @@ test('one 2,400-business PDF with every filtered row exactly once, continuous pa
     const numbers=Array.from(text.join(' ').matchAll(/Sample (\d{4})/g),m=>Number(m[1]))
     assert.deepEqual(numbers,Array.from({length:2400},(_,i)=>i+1))
   }finally{await doc.loadingTask.destroy()}
+  const large=await app.inject({method:'GET',headers,url})
+  const readable=await getDocumentProxy(new Uint8Array(large.rawPayload))
+  try {
+    const first=await readable.getPage(1)
+    const {items}=await first.getTextContent()
+    const entry=items.find(i=>'str' in i && i.str.includes('Sample 0001'))
+    assert.ok(entry && 'height' in entry && entry.height>=13)
+    const {text}=await extractText(readable)
+    assert.ok(text[1].includes('07102') && text[1].includes('ZIP'))
+    assert.equal(text.length,96)
+    assert.equal(text[0].match(/Sample \d{4}/g)?.length,25)
+    assert.ok(text.at(-1)?.includes('Sample 2400'))
+    for(const label of ['BUSINESS NAME','LOCATION','PHONE NUMBER','EMAIL','DM NAME','WEBSITE'])assert.ok(text[0].includes(label))
+    const data=await readable.getAttachmentContent('icL-directory.csv')
+    assert.ok(data && new TextDecoder().decode(data).includes('Jordan Lee,www.example.test,Owner,1 Example Street'))
+  }finally{await readable.loadingTask.destroy()}
   const empty=await app.inject({method:'GET',headers,url:url+'&zip=00000'})
   assert.equal(empty.statusCode,422)
 })
