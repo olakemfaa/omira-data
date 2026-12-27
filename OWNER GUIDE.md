@@ -76,6 +76,12 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 - Open a proposal to attach a recorded call or a recording file. Only your team sees it.
 - Every recording is written out for free. The summary needs credit on the Claude account; recordings that had to wait are read automatically once there is credit.
 
+## Pricing in dollars and naira
+- **Where:** Sales, Sales desk, Pricing. Set the hours, then type the assistant's hourly wage in naira.
+- **What it shows:** what the client pays, what the assistant earns and what Omira keeps, by hour, week, month and year, in dollars and naira.
+- **Usual wage:** a typed wage is only a try. Press Save as usual to keep it. Full time and part time each have their own.
+- **Who sees it:** wages and what Omira keeps follow the salary permission. Others see only the client price. Proposals stay in dollars.
+
 ## Omira Brain
 Talk to it the way you talk. It reads the records you are allowed to see, notices problems by itself, and prepares things for you to approve. It never saves a change until you press the button.
 
