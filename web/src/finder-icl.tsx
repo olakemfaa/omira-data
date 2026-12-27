@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, FileText, MapPin, X } from 'lucide-react'
+import { FileText, MapPin, X } from 'lucide-react'
 import { citySelection, completesCity, ZIP_LIMIT, type PostalCity } from '../../shared/postal-cities.ts'
 import { api, download, num, qs, useGet } from './lib.ts'
-import { Alert, Button, Dialog, Seg, Switch, Tag } from './ui.tsx'
+import { Alert, Button, Seg, Switch, Tag } from './ui.tsx'
 
 type Area = {zip:string;city:string;state:string}
 const location = (a:Area) => a.city ? [a.zip,a.city+', '+a.state].join(' · ') : a.zip+' · Unknown ZIP'
@@ -137,13 +137,7 @@ export function DirectoryInfo({find}:{find:any}){
 }
 
 export function DirectoryPDF({id,filters,total,client}:{id:string;filters:Record<string,string>;total:number;client?:string}){
-  const [open,setOpen]=useState(false), parts=Math.ceil(total/1200)
-  const save=(part:number)=>download('/api/finder/'+id+'/export.pdf'+qs({...filters,part}))
-  return <>
-    <Button icon={FileText} kind={client?'main':undefined} title="Download all businesses matching the current filters" onClick={()=>parts===1?save(1):setOpen(true)}>Download PDF</Button>
-    {open && <Dialog title="Download directory" text={num(total)+' businesses across '+parts+' PDF files. Each includes the icL logo and search area.'} onClose={()=>setOpen(false)}>
-      <div className="stack">{Array.from({length:parts},(_,i)=>
-        <Button key={i} icon={Download} onClick={()=>save(i+1)}>Part {i+1} · {num(i*1200+1)}–{num(Math.min(total,(i+1)*1200))}</Button>)}</div>
-    </Dialog>}
-  </>
+  return <Button icon={FileText} kind={client?'main':undefined}
+    title={'Download '+num(total)+' matching '+(total===1?'business':'businesses')+' in one PDF'}
+    onClick={()=>download('/api/finder/'+id+'/export.pdf'+qs(filters))}>Download PDF</Button>
 }

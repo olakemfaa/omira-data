@@ -324,21 +324,17 @@ export function finderRoutes(route: Route) {
   route('POST', '/api/finder/:id/take', { ...W, about: 'Chose to add an unsure email or name', body: z.object({ ks: z.array(z.number().int()).min(1).max(50_000), take: z.boolean() }) }, (_a, q) => { const f = row(q.params.id!); tx(() => { for (const k of q.body.ks) run('UPDATE found SET take=? WHERE find_id=? AND k=?', q.body.take ? 1 : 0, f.id, k) }); return { ok: true } })
   route('GET', '/api/finder/:id/export.pdf', { needs: ['finder', 4], about: 'Downloaded a business directory', kind: 'download' }, async (_a,q) => {
     if (!inIcl()) throw notFound('Business directory')
-    const f=row(q.params.id!), {where,p}=filter(f,q.query), part=Number(q.query.part ?? 1), limit=1200
-    if (!Number.isSafeInteger(part) || part<1 || part>100000) throw new AppError(422,'part','Choose a valid part.')
-    const total=Number(one(`SELECT count(*) n FROM found f WHERE ${where}`,...p)!.n)
-    const parts=Math.ceil(total/limit)
-    if (part>parts) throw new AppError(422,'empty','No businesses match these filters.')
+    const f=row(q.params.id!), {where,p}=filter(f,q.query)
     const rows=all(`SELECT business_name,industry,address,town,state,zip_code,phone,website,person,dm_title,email,email_check,level
-      FROM found f WHERE ${where} ORDER BY f.state,f.zip_code,f.town,f.business_name COLLATE NOCASE,f.k LIMIT ? OFFSET ?`,...p,limit,(part-1)*limit)
+      FROM found f WHERE ${where} ORDER BY f.state, f.town COLLATE NOCASE, f.zip_code, f.business_name COLLATE NOCASE, f.k`,...p)
+    if (!rows.length) throw new AppError(422,'empty','No businesses match these filters.')
     const states=json<string[]>(f.states,[]).filter(st=>!q.query.st || q.query.st===st).map(st=>STATES[st] || st).join(', ')
     const region=q.query.town ? q.query.town+', '+states : f.town ? `Within ${f.miles} miles of ${f.town}, ${states}` : states
     const areas=zipAreas(json<string[]>(f.zip_codes,[])).filter(a=>!q.query.zip || q.query.zip===a.zip)
     const data=await finderReport({ client:f.prepared_for, kinds:kindsOf(f).map(k=>k.label),region,areas,
-      part:parts>1 ? `Part ${part} of ${parts}` : undefined,
       rows:rows.map(r=>({...r,business_name:r.business_name,phone:r.phone?phoneNice(r.phone):'',email:wrongEmail(r)?'':r.email})) })
-    q.note({ target:f.title,detail:{rows:rows.length,part} })
-    return sendFile(q.reply,data,'application/pdf',{download:'icL - '+tidyName([f.prepared_for,f.title].filter(Boolean).join(' - '))+(parts>1?' - '+part:'')+'.pdf'})
+    q.note({ target:f.title,detail:{rows:rows.length} })
+    return sendFile(q.reply,data,'application/pdf',{download:'icL - '+tidyName([f.prepared_for,f.title].filter(Boolean).join(' - '))+'.pdf'})
   })
   route('GET', '/api/finder/:id/export.csv', { needs: ['finder', 4], about: 'Downloaded a lead search', kind: 'download' }, (_a, q) => { const f = row(q.params.id!), { where, p } = filter(f, q.query), rows = all(`SELECT * FROM found f WHERE ${where} ORDER BY ${SORT.business_name}`, ...p), C = ['business_name', 'phone', 'town', 'state', 'zip_code', 'address', 'email', 'email_score', 'email_check', 'email_from', 'person', 'person_score', 'dm_title', 'person_from', 'email_others', 'dm_others', 'phone_others', 'website', 'facebook', 'instagram', 'linkedin', 'industry', 'level', 'why', 'chain']; q.note({ target: f.title, detail: { rows: rows.length } }); return sendFile(q.reply, csv([C, ...rows.map((r) => { const o: any = { ...r, email_check: statusOf(r.email_check), ...others(r, { email: r.email, person: r.person, phone: r.phone }) }; return C.map((c) => (c === 'phone' && r.phone ? phoneNice(r.phone) : o[c])) })]), 'text/csv', { download: `${tidyName(f.prepared_for ? f.prepared_for+' - '+f.title : f.title)}.csv` }) })
   route('DELETE', '/api/finder-saved', { needs: ['finder', 4], about: 'Cleared the saved state directories' }, () => { if (jobs.size) throw new AppError(409, 'busy', 'Wait for the searches that are running.'); rmSync(join(config.home, 'finder'), { recursive: true, force: true }) })

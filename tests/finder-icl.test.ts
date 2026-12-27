@@ -27,6 +27,44 @@ test('ZIPs retain leading zeros, support ZIP+4 and never infer matches from a to
   assert.deepEqual(withinZips([...rows,{...rows[0]!,state:'NY'}],['07102']).map(r=>[r.town,r.zip]),[['Newark','07102'],['Newark','07102']])
   assert.equal(zipAreas(['07102','07102']).length,1)
 })
+
+test('one 2,400-business PDF with every filtered row exactly once, continuous pages and city bookmarks',async()=>{
+  const {insert,tx}=await import('../server/db.ts')
+  const id='sample-directory'
+  insert('finds',{id,state:'Done',title:'Sample plumbers',states:'["NJ"]',kinds:'["plumbing"]',prepared_for:'Example Company',zip_codes:'["07102","08540"]',total:2400})
+  tx(()=>{
+    for(let k=2401;k>0;k--){
+      const first=k<=1200
+      run(`INSERT INTO found (find_id,k,business_name,town,state,zip_code,industry,phone,email,address,level,chain)
+        VALUES (?,?,?,?,'NJ',?,'Plumbing','2015550101',?,?,'Confirmed','')`,
+        id,k,'Sample '+String(k).padStart(4,'0'),first?'Newark':'Princeton',first?'07102':'08540',
+        k===2401?'':'team'+k+'@example.test',k+' Example Street')
+    }
+  })
+  const url='/api/finder/'+id+'/export.pdf?workspace=icl&show=all&has=email'
+  const pdf=await app.inject({method:'GET',headers,url})
+  assert.equal(pdf.statusCode,200)
+  assert.match(String(pdf.headers['content-disposition']),/Example Company - Sample plumbers\.pdf/)
+  const {getDocumentProxy,extractText}=await import('unpdf')
+  const doc=await getDocumentProxy(new Uint8Array(pdf.rawPayload))
+  try {
+    const marks=await doc.getOutline()
+    assert.deepEqual(marks.map(m=>m.title),['Newark, NJ','Princeton, NJ'])
+    const second=await doc.getPageIndex((marks[1].dest as any[])[0])
+    const {text}=await extractText(doc)
+    assert.ok(text[second].includes('Sample 1201'))
+    assert.ok(text[0].includes('2,400'))
+    for(const [index,page] of text.entries()){
+      assert.ok(page.includes('Page '+(index+1)+' of '+text.length))
+      assert.match(page,/CONTACT DETAILS/)
+      assert.doesNotMatch(page,/Part \d+ of/)
+    }
+    const numbers=Array.from(text.join(' ').matchAll(/Sample (\d{4})/g),m=>Number(m[1]))
+    assert.deepEqual(numbers,Array.from({length:2400},(_,i)=>i+1))
+  }finally{await doc.loadingTask.destroy()}
+  const empty=await app.inject({method:'GET',headers,url:url+'&zip=00000'})
+  assert.equal(empty.statusCode,422)
+})
 test('the whole postal directory round-trips through city search, including large cities',()=>{
   for(const state of Object.keys(US_STATES)){
     const cities=postalCities(state)
