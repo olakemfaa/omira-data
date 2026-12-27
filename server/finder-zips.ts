@@ -2,6 +2,18 @@ import { createRequire } from 'node:module'
 import type { Raw } from './finder-worker.ts'
 
 const directory = createRequire(import.meta.url)('zipcodes')
+export function postalCities(state: string) {
+  const towns = new Map<string, Set<string>>()
+  for (const place of directory.lookupByState(state)) {
+    if (place.country !== 'US' || place.state !== state || !place.city) continue
+    const codes = towns.get(place.city) ?? new Set<string>()
+    codes.add(place.zip)
+    towns.set(place.city, codes)
+  }
+  return [...towns].map(([city, codes]) => ({ city, codes: [...codes].sort() }))
+    .sort((a, b) => a.city.localeCompare(b.city, 'en'))
+}
+
 export type ZipArea = { zip: string; city: string; state: string }
 export function zipAreas(codes: string[]): ZipArea[] {
   return [...new Set(codes)].map(zip => {

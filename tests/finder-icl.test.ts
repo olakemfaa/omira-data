@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { withinZips, zipAreas } from '../server/finder-zips.ts'
+import { matchCity, ZIP_LIMIT } from '../shared/postal-cities.ts'
+import { US_STATES } from '../shared/schema.ts'
+import { postalCities, withinZips, zipAreas } from '../server/finder-zips.ts'
 
 const dir=mkdtempSync(join(tmpdir(),'icl-directory-'))
 Object.assign(process.env,{OMIRA_DATA:dir,NODE_ENV:'test',PUBLIC_URL:'',SETUP_CODE:'',LOG_LEVEL:'error'})
@@ -24,6 +26,41 @@ test('ZIPs retain leading zeros, support ZIP+4 and never infer matches from a to
   assert.equal(withinZips(rows),rows)
   assert.deepEqual(withinZips([...rows,{...rows[0]!,state:'NY'}],['07102']).map(r=>[r.town,r.zip]),[['Newark','07102'],['Newark','07102']])
   assert.equal(zipAreas(['07102','07102']).length,1)
+})
+test('the whole postal directory round-trips through city search, including large cities',()=>{
+  for(const state of Object.keys(US_STATES)){
+    const cities=postalCities(state)
+    assert.ok(cities.length,state)
+    for(const town of cities){
+      assert.ok(town.codes.length && town.codes.length<=ZIP_LIMIT,town.city)
+      assert.deepEqual(town.codes,[...new Set(town.codes)].sort())
+      for(const area of zipAreas(town.codes)){
+        assert.equal(area.state,state)
+        assert.equal(area.city,town.city)
+      }
+    }
+  }
+  assert.equal(matchCity(postalCities('MO'),'St. Louis').match?.city,'Saint Louis')
+})
+test('city lookup is scoped to icL and suggests without submitting partial or wrong-state matches',async()=>{
+  const {cities}=await req('/city-zips?state=NJ')
+  const partial=matchCity(cities,'Newar')
+  assert.equal(partial.match,undefined)
+  assert.ok(partial.suggestions.some(t=>t.city==='Newark'))
+  const newark=matchCity(cities,'  neWarK ').match!
+  assert.ok(newark.codes.includes('07102') && newark.codes.includes('07199'))
+  assert.equal(newark.codes.length,20)
+  assert.ok(!newark.codes.includes('08540'))
+  assert.equal(matchCity(cities,'Zzzz').match,undefined)
+  const de=matchCity((await req('/city-zips?state=DE')).cities,'Newark').match!
+  assert.ok(de.codes.every(code=>!newark.codes.includes(code)))
+  const dc=matchCity((await req('/city-zips?state=DC')).cities,'Washington').match!
+  assert.ok(dc.codes.length>200)
+  assert.equal((await req('/zip-areas',{codes:dc.codes})).areas.length,dc.codes.length)
+  await req('/city-zips?state=NJ',undefined,404,false)
+  await req('/city-zips?state=ZZ',undefined,422)
+  await req('/city-zips',undefined,422)
+  await req('/zip-areas',{codes:Array(ZIP_LIMIT+1).fill('07102')},422)
 })
 const target={kinds:['plumbing'],states:['NJ'],zipCodes:['07102','08540','07102'],preparedFor:'Example Company'}
 test('icL preview resolves towns and rejects malformed, unknown, wrong-state or conflicting requests',async()=>{
@@ -79,6 +116,16 @@ test('offline scraper, rerun, filtered PDF, CSV and profile isolation',async()=>
   const csv=await file('csv')
   assert.match(csv.body,/Hill Plumbing/);assert.doesNotMatch(csv.body,/Outside Plumbing/)
   await req('/'+id+'/export.pdf',undefined,404,false)
+  const town=matchCity((await req('/city-zips?state=NJ')).cities,'Newark').match!
+  const cityResult=await finished((await req('',{...target,zipCodes:town.codes})).id)
+  assert.deepEqual(cityResult.rows.map((r:any)=>r.zip_code),['07102'])
+  assert.deepEqual(cityResult.find.areas.map((a:any)=>a.zip),town.codes)
+  const townFile=await app.inject({method:'GET',headers,url:'/api/finder/'+cityResult.find.id+'/export.pdf?workspace=icl&show=all'})
+  assert.equal(townFile.statusCode,200)
+  const directory=(await extractText(new Uint8Array(townFile.rawPayload))).text.join(' ')
+  assert.match(directory,/Newark, New Jersey/)
+  for(const code of town.codes)assert.ok(directory.includes(code),code)
+  assert.doesNotMatch(directory,/Hill Plumbing|Outside Plumbing/)
   const normal=await finished((await req('',{kinds:['plumbing'],states:['NJ']},200,false)).id)
   assert.equal(normal.total,3)
   const limited=await finished((await req('',{kinds:['plumbing'],states:['NJ'],zipCodes:['07102']})).id)

@@ -74,8 +74,11 @@ export async function finderReport({client,kinds,region,areas,rows,part}:Report)
   start(true)
   if(client)section('PREPARED FOR',client)
   section('BUSINESS TYPES',kinds.join('  /  '))
-  section('SEARCH AREA',region)
-  if(areas.length)section('REQUESTED ZIPS',areas.map(a=>a.zip+(a.city?' · '+a.city+', '+a.state:'')).join('   /   '))
+  const town=areas[0]?.city && areas.every(a=>a.city===areas[0].city && a.state===areas[0].state) ? areas[0].city : ''
+  section('SEARCH AREA',town && !region.includes(',') ? town+', '+region : region)
+  if(areas.length)section('REQUESTED ZIPS',town ? areas.map(a=>a.zip).join(', ') :
+    areas.map(a=>a.zip+(a.city?' · '+a.city+', '+a.state:'')).join('   /   '))
+  if(y+52>733)start()
   const zips=new Set(rows.map(r=>r.zip_code).filter(Boolean))
   box(36,y+3,540,43,pale)
   const metrics = [[rows.length,rows.length===1?'business':'businesses'],[rows.filter(r=>r.phone).length,'with phone'],[rows.filter(r=>r.email).length,'with email'],[zips.size,zips.size===1?'ZIP code':'ZIP codes']] as const

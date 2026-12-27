@@ -1,5 +1,6 @@
 import { inIcl } from './workspace-db.ts'
-import { zipAreas } from './finder-zips.ts'
+import { ZIP_LIMIT } from '../shared/postal-cities.ts'
+import { postalCities, zipAreas } from './finder-zips.ts'
 import { finderReport } from './finder-report.ts'
 // The lead scraper: ask for a type of business and a state, watch it search, then move the results into a data sheet.
 import { fork, type ChildProcess } from 'node:child_process'
@@ -267,7 +268,13 @@ const MOST = 200
 export function finderRoutes(route: Route) {
   if (!config.test) { promoteLater(); keysLater(); haveLater(); readAhead() }
   const N = { needs: ['finder', 2] as ['finder', 2] }, W = { needs: ['finder', 3] as ['finder', 3] }; closing = false
-  const Zips = z.array(z.string().regex(/^\d{5}$/, 'Use five digits for each ZIP code.')).min(1).max(200)
+  const Zips = z.array(z.string().regex(/^\d{5}$/, 'Use five digits for each ZIP code.')).min(1).max(ZIP_LIMIT)
+  route('GET', '/api/finder/city-zips', { ...W, quiet: true }, (_a,q) => {
+    if (!inIcl()) throw notFound('City search')
+    const state = q.query.state
+    if (!state || !Object.hasOwn(STATES, state)) throw new AppError(422, 'state', 'Choose a U.S. state.')
+    return { cities: postalCities(state) }
+  })
   route('POST', '/api/finder/zip-areas', { ...W, quiet: true, body: z.object({ codes: Zips }) }, (_a,q) => {
     if (!inIcl()) throw notFound('ZIP search')
     return { areas: zipAreas(q.body.codes) }
