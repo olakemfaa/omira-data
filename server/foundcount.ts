@@ -6,7 +6,7 @@ import { config } from './config.ts'
 import { all, database } from './db.ts'
 import { inIcl } from './workspace-db.ts'
 
-type Part = { state: string; industry: string; level: string; n: number; phone: number; email: number; person: number; sites: number; moved: number; ready: number; ready_small: number }
+type Part = { state: string; industry: string; level: string; n: number; phone: number; email: number; person: number; sites: number; moved: number; ready: number; ready_small: number; independent: number }
 const kept = new Map<string, Part[]>()
 type Zones = Map<string, any[]>
 let sheets: Zones | null = null; const stale = new Set<string>()
@@ -51,16 +51,16 @@ export function keptZones(read: (id?: string) => Zones, id?: string): Zones {
   return sheets
 }
 function parts(id: string): Part[] {
-  let p = kept.get(id); if (!p) { p = all<Part>("SELECT COALESCE(state,'') state, COALESCE(industry,'') industry, COALESCE(level,'') level, COUNT(*) n, SUM(phone<>'') phone, SUM(email<>'') email, SUM(person<>'') person, SUM(web='open') sites, SUM(moved IS NOT NULL) moved, SUM(level<>'Check' AND have IS NULL AND moved IS NULL) ready, SUM(level<>'Check' AND have IS NULL AND moved IS NULL AND chain='') ready_small FROM found WHERE find_id=? GROUP BY 1,2,3", id); if (settled()) kept.set(id, p) }
+  let p = kept.get(id); if (!p) { p = all<Part>("SELECT COALESCE(state,'') state, COALESCE(industry,'') industry, COALESCE(level,'') level, COUNT(*) n, SUM(phone<>'') phone, SUM(email<>'') email, SUM(person<>'') person, SUM(web='open') sites, SUM(moved IS NOT NULL) moved, SUM(level<>'Check' AND have IS NULL AND moved IS NULL) ready, SUM(level<>'Check' AND have IS NULL AND moved IS NULL AND chain='') ready_small, SUM(level<>'Check' AND chain='') independent FROM found WHERE find_id=? GROUP BY 1,2,3", id); if (settled()) kept.set(id, p) }
   return p
 }
 const sum = (p: Part[], k: keyof Part) => p.reduce((n, x) => n + Number(x[k] ?? 0), 0)
 /** What one search found. */
-export function countsOf(id: string, big = false) { const p = parts(id); return { total: sum(p, 'n'), moved: sum(p, 'moved'), confirmed: sum(p.filter((x) => x.level === 'Confirmed'), 'n'), ready: sum(p, big ? 'ready' : 'ready_small') } }
+export function countsOf(id: string, big = false, client = false) { const p = parts(id); return { total: sum(p, 'n'), moved: sum(p, 'moved'), confirmed: sum(p.filter((x) => x.level === 'Confirmed'), 'n'), ready: client ? (big ? sum(p.filter(x=>x.level!=='Check'),'n') : sum(p,'independent')) : sum(p, big ? 'ready' : 'ready_small') } }
 /** What all searches found together, for the totals and the charts. */
-export function countsOfAll() {
+export function countsOfAll(includePrivate = true) {
   const found = { n: 0, phone: 0, email: 0, person: 0, confirmed: 0, moved: 0, sites: 0 }, by = { state: new Map<string, number>(), industry: new Map<string, number>(), level: new Map<string, number>(), day: new Map<string, number>() }, add = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n)
-  for (const f of all('SELECT id, substr(created_at,1,10) day FROM finds')) for (const x of parts(f.id)) { const n = Number(x.n); found.n += n; for (const k of ['phone', 'email', 'person', 'moved', 'sites'] as const) found[k] += Number(x[k] ?? 0); if (x.level === 'Confirmed') found.confirmed += n; if (x.state) add(by.state, x.state, n); add(by.industry, x.industry, n); add(by.level, x.level, n); add(by.day, f.day, n) }
+  for (const f of all('SELECT id, substr(created_at,1,10) day FROM finds WHERE ?=1 OR (zip_codes IS NULL AND prepared_for IS NULL)',includePrivate?1:0)) for (const x of parts(f.id)) { const n = Number(x.n); found.n += n; for (const k of ['phone', 'email', 'person', 'moved', 'sites'] as const) found[k] += Number(x[k] ?? 0); if (x.level === 'Confirmed') found.confirmed += n; if (x.state) add(by.state, x.state, n); add(by.industry, x.industry, n); add(by.level, x.level, n); add(by.day, f.day, n) }
   const list = (m: Map<string, number>) => [...m].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n)
   return { found, states: list(by.state), kinds: list(by.industry), levels: list(by.level), days: [...by.day].map(([k, n]) => ({ k, n })).sort((a, b) => (a.k < b.k ? -1 : 1)).slice(-30) }
 }

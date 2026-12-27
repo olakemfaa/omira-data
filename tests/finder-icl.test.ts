@@ -1,0 +1,96 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { withinZips, zipAreas } from '../server/finder-zips.ts'
+
+const dir=mkdtempSync(join(tmpdir(),'icl-directory-'))
+Object.assign(process.env,{OMIRA_DATA:dir,NODE_ENV:'test',PUBLIC_URL:'',SETUP_CODE:'',LOG_LEVEL:'error'})
+const {build}=await import('../server/main.ts')
+const {createUser,openSession}=await import('../server/auth.ts')
+const {closeDb,one,run}=await import('../server/db.ts')
+const app=await build()
+after(async()=>{await app.close();closeDb();rmSync(dir,{recursive:true,force:true})})
+const session=openSession(createUser({name:'Sample owner',role:'owner',email:'owner@example.test',hash:'unused'}))
+const headers={cookie:'omira_session='+session.token,host:'127.0.0.1:4780','x-csrf':session.csrf}
+async function req(path:string,body?:any,expected=200,icl=true) {
+  const r=await app.inject({method:body?'POST':'GET',url:'/api/finder'+path,headers:{...headers,...(icl?{'x-workspace':'icl'}:{})},payload:body})
+  assert.equal(r.statusCode,expected,path+' '+r.body.slice(0,150))
+  return r.json()
+}
+test('ZIPs retain leading zeros, support ZIP+4 and never infer matches from a town alone',()=>{
+  const rows=['07102-1234','071021234','07102X','08608',''].map(zip=>({zip,name:'Oak Plumbing',state:'NJ',src:'map',fit:'type' as const,kind:0}))
+  assert.equal(withinZips(rows),rows)
+  assert.deepEqual(withinZips([...rows,{...rows[0]!,state:'NY'}],['07102']).map(r=>[r.town,r.zip]),[['Newark','07102'],['Newark','07102']])
+  assert.equal(zipAreas(['07102','07102']).length,1)
+})
+const target={kinds:['plumbing'],states:['NJ'],zipCodes:['07102','08540','07102'],preparedFor:'Example Company'}
+test('icL preview resolves towns and rejects malformed, unknown, wrong-state or conflicting requests',async()=>{
+  const r=await req('/zip-areas',{codes:['07102','08540','10001','00000']})
+  assert.deepEqual(r.areas.map((a:any)=>[a.city,a.state]),[['Newark','NJ'],['Princeton','NJ'],['New York','NY'],['','']])
+  for(const invalid of [{zipCodes:['10001']},{zipCodes:['00000']},{zipCodes:['7102']},{zipCodes:[]},{states:['NJ','NY']},{spot:[40,-74]},{add:true}])
+    await req('',{...target,...invalid},422)
+  await req('',target,404,false)
+  await req('/zip-areas',{codes:['07102']},404,false)
+})
+async function finished(id:string){
+  for(let i=0;i<240;i++){
+    const r=await req('/'+id+'?show=all')
+    if(r.find.state==='Done') return r
+    assert.notEqual(r.find.state,'Failed',r.find.error)
+    await new Promise(resolve=>setTimeout(resolve,100))
+  }
+  throw Error('Timed out waiting for local directory')
+}
+test('offline scraper, rerun, filtered PDF, CSV and profile isolation',async()=>{
+  const {DuckDBInstance}=await import('@duckdb/node-api')
+  const box=join(dir,'finder'); mkdirSync(box,{recursive:true})
+  const db=await DuckDBInstance.create(':memory:'),c=await db.connect()
+  const path=join(box,'map_NJ.parquet').replaceAll('\\','/').replaceAll("'","''")
+  await c.run(`COPY (SELECT * FROM (VALUES
+    ('Oak Plumbing','plumbing',['drain_cleaning'],0.9,'open',['oak.example.test'],['+12015550110'],['oak@example.test'],[''],NULL,'1 Main St','Newark','07102',-74.17,40.73),
+    ('Hill Plumbing','plumbing',NULL,0.9,'open',NULL,['+12015550111'],NULL,NULL,NULL,'2 Main St',NULL,'08540',-74.65,40.36),
+    ('Outside Plumbing','plumbing',NULL,0.9,'open',NULL,['+12015550112'],NULL,NULL,NULL,'3 Main St','Trenton','08608',-74.76,40.22))
+    t(name,cat,alt,sure,open,websites,phones,emails,socials,brand,address,town,zip,lon,lat)) TO '${path}' (FORMAT parquet)`)
+  c.closeSync();db.closeSync()
+  const {id}=await req('',target), result=await finished(id)
+  assert.deepEqual(result.rows.map((x:any)=>x.zip_code).sort(),['07102','08540'])
+  assert.equal(result.rows.find((x:any)=>x.zip_code==='08540').town,'Princeton')
+  assert.equal(result.find.prepared_for,target.preparedFor)
+  assert.equal((await req('')).unsent.length,0)
+  assert.equal((await req('',undefined,200,false)).rows.length,0)
+  await req('/'+id,undefined,404,false)
+  assert.equal(one('SELECT COUNT(*) n FROM sheets').n,0)
+  const rerun=await finished((await req('/'+id+'/again',{})).id)
+  assert.equal(rerun.total,2)
+  assert.deepEqual(rerun.find.areas,result.find.areas)
+  assert.equal(rerun.find.prepared_for,target.preparedFor)
+  run("UPDATE found SET have='-',level='Likely' WHERE find_id=?",id)
+  assert.equal((await req('/'+id)).total,2)
+  const file=(ext:string,query='')=>app.inject({method:'GET',headers,url:'/api/finder/'+id+'/export.'+ext+'?workspace=icl&show=all'+query})
+  const pdf=await file('pdf','&zip=07102')
+  assert.equal(pdf.statusCode,200)
+  assert.match(pdf.headers['content-type'] as string,/application\/pdf/)
+  const {extractText}=await import('unpdf')
+  const text=(await extractText(new Uint8Array(pdf.rawPayload))).text.join(' ')
+  for (const label of ['Example Company','New Jersey','Plumb','Newark','07102','Oak Plumbing','icL Digital Services']) assert.ok(text.includes(label),label+' missing')
+  assert.doesNotMatch(text,/Outside Plumbing|Hill Plumbing|Princeton/)
+  const csv=await file('csv')
+  assert.match(csv.body,/Hill Plumbing/);assert.doesNotMatch(csv.body,/Outside Plumbing/)
+  await req('/'+id+'/export.pdf',undefined,404,false)
+  const normal=await finished((await req('',{kinds:['plumbing'],states:['NJ']},200,false)).id)
+  assert.equal(normal.total,3)
+  const limited=await finished((await req('',{kinds:['plumbing'],states:['NJ'],zipCodes:['07102']})).id)
+  assert.equal(limited.total,1)
+  assert.equal(limited.find.prepared_for,null)
+  assert.equal(limited.rows[0].zip_code,'07102')
+  const other=await req('',undefined,200,false)
+  assert.deepEqual(other.rows.map((r:any)=>r.id),[normal.find.id])
+  assert.equal(other.stats.found.n,3)
+  const regular=await app.inject({method:'GET',headers,url:'/api/finder/'+normal.find.id+'/export.pdf?workspace=icl&show=all'})
+  assert.equal(regular.statusCode,200)
+  const denied=await app.inject({method:'GET',url:'/api/finder/'+normal.find.id+'/export.pdf?workspace=icl'})
+  assert.ok([401,403].includes(denied.statusCode))
+  assert.equal(normal.find.prepared_for,null)
+})
