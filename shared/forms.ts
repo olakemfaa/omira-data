@@ -27,7 +27,7 @@ export type Item = {
   rows?: string[]; oneEach?: boolean; min?: number; max?: number; step?: number; low?: string; high?: string; icon?: 'star' | 'heart' | 'thumb'
   files?: number; mb?: number; kinds?: (keyof typeof FILE_KINDS)[]; rule?: Rule; show?: Show
   points?: number; correct?: string[]; right?: string; wrong?: string; url?: string; /** On a video: one uploaded to this form, in place of YouTube. */ film?: string; next?: string; maps?: string
-  /** On a section: people only find out about this part once everything before it is answered. */ after?: boolean; /** On a file question: the longest video, in seconds. */ secs?: number
+  /** On a section: people only find out about this part once everything before it is answered. */ after?: boolean; /** On a file question: the longest video, in seconds. */ secs?: number; /** Set by the server: when this question became one people must answer. */ since?: string
 }
 export type Settings = {
   color?: string; header?: string; thanks?: string; another?: boolean; edit?: boolean; summary?: boolean; progress?: boolean; /** Everything on one page, instead of one question at a time. */ onePage?: boolean; shuffle?: boolean; email?: boolean; once?: boolean; team?: boolean
