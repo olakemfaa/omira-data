@@ -1,7 +1,7 @@
 // Stored files. Each one is kept once, named by its own fingerprint, and can only be opened by someone who may see the record it belongs to.
 // With R2 set up (r2.ts), R2 holds every file and this folder is a cache that fills itself again when a file is opened.
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, createReadStream, existsSync, linkSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { AppError, config, denied, notFound } from './config.ts'
 import { insert, now, one, uuid } from './db.ts'
@@ -17,6 +17,12 @@ export function store(f: { name: string; data: Buffer }, o: { resource?: string;
   const ext = /\.([\w]{1,5})$/.exec(f.name)?.[1]?.toLowerCase() ?? ''; if (BAD.test(f.name) || !TYPES[ext]) throw new AppError(415, 'file_type', `"${f.name}" is not a kind of file that can be kept here. Use a document, picture, spreadsheet, audio or video file.`)
   const h = sha(f.data), p = pathOf(h); if (!existsSync(p)) { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, f.data) } if (r2On()) pushSoon(h); const id = uuid(); insert('files', { id, name: f.name, type: TYPES[ext], size: f.data.length, sha: h, resource: o.resource ?? null, record_id: o.recordId ?? null, created_by: o.by ?? null, created_at: now() }); return { id, name: f.name, type: TYPES[ext]!, size: f.data.length }
 }
+/** The kind of a file by its name. Refuses what cannot be kept here. */
+export function typeOf(name: string) { const ext = /\.([\w]{1,5})$/.exec(name)?.[1]?.toLowerCase() ?? ''; if (BAD.test(name) || !TYPES[ext]) throw new AppError(415, 'file_type', `"${name}" is not a kind of file that can be kept here.`); return TYPES[ext]! }
+/** A file that already waits on this disk, with its fingerprint: linked into place, so nothing is lost if saving the record fails. */
+export function adopt(f: { path: string; name: string; sha: string; size: number }, o: { resource: string; recordId: string; type?: string }) {
+  if (storagePaused()) throw pausedError(); const type = o.type ?? typeOf(f.name), p = pathOf(f.sha); if (!existsSync(p)) { mkdirSync(dirname(p), { recursive: true }); try { linkSync(f.path, p) } catch { copyFileSync(f.path, p) } } if (r2On()) pushSoon(f.sha); const id = uuid(); insert('files', { id, name: f.name, type, size: f.size, sha: f.sha, resource: o.resource, record_id: o.recordId, created_by: null, created_at: now() }); return { id, name: f.name, type, size: f.size }
+}
 /** Files that came in pieces: moved into place without reading all of it into memory. The temporary file is used up. */
 export async function storeFrom(tmp: string, name: string, o: { resource: string; recordId: string; by?: string | null }) {
   if (storagePaused()) { rmSync(tmp, { force: true }); throw pausedError() }
@@ -30,7 +36,8 @@ export const kept = (h: string) => existsSync(pathOf(h)) || inR2(h)
 export async function local(h: string) { const p = pathOf(h); if (existsSync(p)) return p; if (r2On()) { await pullFile(h); return p } throw notFound('That file') }
 export const fileRow = (id: string) => { const f = one('SELECT * FROM files WHERE id=? AND deleted_at IS NULL', id); if (!f || !kept(f.sha)) throw notFound('That file'); return f }
 /** Sends a file, or the part of it a player asks for, so long recordings can be skipped through. */
-export async function stream(f: any, range: string | undefined): Promise<{ body: NodeJS.ReadableStream; headers: Record<string, string>; status: number }> { const p = await local(f.sha), size = statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(range ?? ''); if (m && (m[1] || m[2])) { const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), end = m[1] && m[2] ? Math.min(size - 1, Number(m[2])) : size - 1; if (start <= end && start < size) return { body: createReadStream(p, { start, end }), status: 206, headers: { 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': String(end - start + 1) } } } return { body: createReadStream(p), status: 200, headers: { 'accept-ranges': 'bytes', 'content-length': String(size) } } }
+export async function stream(f: any, range: string | undefined): Promise<{ body: NodeJS.ReadableStream; headers: Record<string, string>; status: number }> { return streamPath(await local(f.sha), range) }
+export function streamPath(p: string, range: string | undefined): { body: NodeJS.ReadableStream; headers: Record<string, string>; status: number } { const size = statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(range ?? ''); if (m && (m[1] || m[2])) { const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), end = m[1] && m[2] ? Math.min(size - 1, Number(m[2])) : size - 1; if (start <= end && start < size) return { body: createReadStream(p, { start, end }), status: 206, headers: { 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': String(end - start + 1) } } } return { body: createReadStream(p), status: 200, headers: { 'accept-ranges': 'bytes', 'content-length': String(size) } } }
 /** Removes this server's copy once no record uses it. The R2 copy stays, so older backups can still find it. */
 export const dropFile = (h: string) => { if (!one('SELECT 1 x FROM files WHERE sha=? AND deleted_at IS NULL', h)) rmSync(pathOf(h), { force: true }) }
 void denied; export type { Actor }

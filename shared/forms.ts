@@ -8,6 +8,8 @@ export const ITEM_TYPES = {
   section: 'Section', note: 'Title and text', image: 'Picture', video: 'Video',
 } as const
 export type ItemType = keyof typeof ITEM_TYPES
+/** How long unfinished answers are kept, counted from the last one. */
+export const KEPT_HOURS = 12
 /** The green a form has until somebody chooses another color for it. */
 export const FORM_GREEN = '#053d2a'
 export const LAYOUT: ItemType[] = ['section', 'note', 'image', 'video']
@@ -25,6 +27,7 @@ export type Item = {
   rows?: string[]; oneEach?: boolean; min?: number; max?: number; step?: number; low?: string; high?: string; icon?: 'star' | 'heart' | 'thumb'
   files?: number; mb?: number; kinds?: (keyof typeof FILE_KINDS)[]; rule?: Rule; show?: Show
   points?: number; correct?: string[]; right?: string; wrong?: string; url?: string; next?: string; maps?: string
+  /** On a section: people only find out about this part once everything before it is answered. */ after?: boolean; /** On a file question: the longest video, in seconds. */ secs?: number
 }
 export type Settings = {
   color?: string; header?: string; thanks?: string; another?: boolean; edit?: boolean; summary?: boolean; progress?: boolean; /** Everything on one page, instead of one question at a time. */ onePage?: boolean; shuffle?: boolean; email?: boolean; once?: boolean; team?: boolean

@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 import { Settings } from 'luxon'
 import { unzipSync } from 'fflate'
 
+// On GitHub only the last line of a failed step is public. This puts the reason beside it. Made-up numbers only.
+if (process.env.GITHUB_ACTIONS) process.on('uncaughtExceptionMonitor', (e) => console.log('::error title=Zoom dialer check::' + String(e?.stack ?? e).slice(0, 1500).replaceAll('%', '%25').replaceAll('\r', '').replaceAll('\n', '%0A')))
 const dir = mkdtempSync(join(tmpdir(), 'omira-browser-phone-'))
 Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', PUBLIC_URL: '', SETUP_CODE: '', LOG_LEVEL: 'error' })
 const { build } = await import('../server/main.ts')

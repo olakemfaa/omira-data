@@ -22,7 +22,7 @@ const keysFor = (salt: Buffer, pass?: string) => (pass ? [pass] : [...new Set([c
 const PIECE = 48 * 1024 * 1024
 const files = (d: string): string[] => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)])) : [])
 /** Interview recordings and the intro videos of approved VAs: far too big to pack into every daily copy. */
-const BIG = "(resource='interviews' OR (resource='approved_vas' AND type LIKE 'video/%'))"
+const BIG = "(resource='interviews' OR (resource IN ('approved_vas','applicants','form_responses') AND type LIKE 'video/%'))"
 /** The stored files a backup has to hold. */
 const wanted = () => { const apart = new Set(all(`SELECT sha FROM files WHERE ${BIG} AND sha NOT IN (SELECT sha FROM files WHERE COALESCE(${BIG},0)=0)`).map((x) => x.sha as string)); return files(config.filesDir).filter((f) => !apart.has(f.slice(-64)) && !(r2On() && known(fileKey(f.slice(-64))))) }
 /** At once and in place. The app itself uses makeBackup, which does not hold anybody up. */
