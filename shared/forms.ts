@@ -63,8 +63,6 @@ export function steps(P: Page[], a: Answers): Step[] {
   while (at !== null) { let notes: Item[] = []; for (const i of P[at]!.items) { if (!shown(i, a)) continue; if (!isQuestion(i)) notes.push(i); else { out.push({ key: i.id, page: at, notes, q: i }); notes = [] } } if (notes.length) out.push({ key: notes[0]!.id, page: at, notes, q: null }); at = nextPage(P, at, a) }
   return out
 }
-/** About how long a form takes, in whole minutes. A choice is quick, writing and attaching take longer. */
-export const minutes = (items: Item[]) => Math.max(1, Math.round(items.filter((i) => isQuestion(i) && !i.show).reduce((n, i) => n + (i.type === 'long' ? 60 : i.type === 'voice' ? 90 : FILES.includes(i.type) ? 35 : ['grid', 'checkgrid', 'rank'].includes(i.type) ? 40 : CHOICE.includes(i.type) || NUMERIC.includes(i.type) ? 7 : 14), 0) / 60))
 /** The question that asks for a picture of the person, never one that asks for an ID. */
 export const shownFace = (i: Item) => i.type === 'file' && (i.kinds ?? []).length > 0 && i.kinds!.every((k) => k === 'picture') && /\b(face|selfie|headshot|passport photo|(photo|picture) of (you|yourself))\b/i.test(i.label) && !/\b(id|nin|licen[cs]e|slip)\b/i.test(i.label)
 

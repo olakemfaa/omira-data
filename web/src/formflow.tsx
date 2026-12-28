@@ -2,9 +2,10 @@
 // For a job application the card is a badge on a strap, with their name, picture and a few facts. For every other form it is a slip with their latest answers.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Check, CornerDownLeft, UserRound } from 'lucide-react'
-import { empty, minutes, read, say, shownFace, steps, type Answers, type Item, type Page, type Step } from '../../shared/forms.ts'
-import { day, num } from './lib.ts'
+import { empty, read, say, shownFace, steps, type Answers, type Item, type Page, type Step } from '../../shared/forms.ts'
+import { day } from './lib.ts'
 import { Block, Question } from './publicform.tsx'
+import { Scene } from './formscene.tsx'
 
 type Files = Record<string, File[]>
 const nameOf = (items: Item[], A: Answers, app: boolean) => { const i = app ? items.find((x) => x.maps === 'name') : undefined; return i ? say(A[i.id]).trim() : '' }
@@ -23,7 +24,7 @@ export function Card({ f, A, files, done, of, sent, live = true }: { f: any; A: 
       {app ? <><div className="fl-face">{src ? <img src={src} alt="" /> : name ? <span>{name.split(/\s+/).slice(0, 2).map((x) => x[0]!.toUpperCase()).join('')}</span> : <UserRound size={54} strokeWidth={1.4} />}</div><p className={`fl-name ${name ? '' : 'blank'}`}>{name || 'Your name'}</p>
         {facts.length > 0 && <dl>{facts.map(([k, i]) => <div key={k}><dt>{k}</dt><dd className={said(i) ? 'in-ink' : 'blank'}>{said(i)}</dd></div>)}</dl>}</>
         : <><p className="fl-name">{f.title}</p>{latest.length > 0 && <dl className="long">{latest.map((i) => <div key={i.id}><dt>{i.label}</dt><dd className="in-ink">{reply(i, A, files)}</dd></div>)}</dl>}</>}
-      {sent ? <div className="fl-stamp"><b>Received</b><span>{sent}</span></div> : <div className="fl-count"><div className="fl-meter"><i style={{ transform: `scaleX(${pct})` }} /></div><small>{num(done)} of {num(of)} answered</small></div>}
+      {sent ? <div className="fl-stamp"><b>Received</b><span>{sent}</span></div> : <div className="fl-meter"><i style={{ transform: `scaleX(${pct})` }} /></div>}
     </div>
   </div>
 }
@@ -38,7 +39,7 @@ export function Flow(x: P) {
   const L: Step[] = [...(mail ? [{ key: 'your-email', page: 0, notes: [], q: null }] : []), ...steps(x.P, all)], badMail = mail && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(x.email.trim()) ? 'Enter your email address.' : undefined
   const wrongOf = (s: Step) => (s.key === 'your-email' ? badMail : s.q ? read(s.q, all[s.q.id]).error : undefined), asks = L.filter((s) => s.q || s.key === 'your-email'), done = asks.filter((s) => (s.key === 'your-email' ? !badMail : !empty(all[s.q!.id]))).length
   const [cur, setCur] = useState<string>(editing ? 'check' : 'start'), [wrong, setWrong] = useState(''), [checked, setChecked] = useState(editing), depth = useRef(0), box = useRef<HTMLDivElement>(null), tap = useRef(0), first = useRef(true)
-  const at = L.findIndex((s) => s.key === cur), s = L[at], place = s ? asks.indexOf(s) + 1 : 0, chapters = x.P.filter((p) => p.items.length), page = s ? x.P[s.page] : undefined, last = useRef(at); if (at >= 0) last.current = at
+  const at = L.findIndex((s) => s.key === cur), s = L[at], chapters = x.P.filter((p) => p.items.length), page = s ? x.P[s.page] : undefined, last = useRef(at); if (at >= 0) last.current = at
   // An answer can take the question they were on away. They carry on from the same place.
   useEffect(() => { if (at < 0 && !['start', 'check'].includes(cur)) setCur(L[Math.min(last.current, L.length - 1)]?.key ?? 'check') }, [at, cur])
   const to = (k: string) => { setWrong(''); if (k === cur) return; depth.current++; history.pushState({ ...history.state, step: k }, ''); setCur(k); const n = L.find((y) => y.key === k); if (n) x.onPage(n.page) }
@@ -51,17 +52,17 @@ export function Flow(x: P) {
   // A tap on one choice is enough to move on. Arrow keys only move the choice, so nobody is carried away while reading.
   const choose = (i: Item, v: any) => { setWrong(''); x.put(i.id, v); if (Date.now() - tap.current < 900 && TAP.includes(i.type) && !empty(v) && !String(v).startsWith('Other: ')) { const k = cur; setTimeout(() => { if (here.current === k) latest.current() }, 380) } }
   const keys = (e: React.KeyboardEvent) => { const el = e.target as HTMLElement, typing = el.matches('input:not([type=radio]):not([type=checkbox]), textarea, select'); if (e.key === 'Enter' && el.matches('textarea') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); next(); return } if (typing || e.ctrlKey || e.metaKey || e.altKey || !s?.q || !['select', 'yesno', 'multi', 'picture'].includes(s.q.type) || !/^[1-9]$/.test(e.key)) return; const b = box.current?.querySelectorAll<HTMLElement>('.pick input[type=radio], .pick input[type=checkbox]')[Number(e.key) - 1]; if (b) { e.preventDefault(); tap.current = Date.now(); b.click(); b.focus() } }
-  const need = (f.items as Item[]).filter((i) => i.type === 'file' && i.required && !i.show).map((i) => i.label.replace(/^(please )?(attach|upload|add) /i, '').replace(/[.?]$/, '').replace(/^./, (c) => c.toUpperCase())), mins = minutes(f.items), name = nameOf(f.items, A, app), stop = L.find((y) => wrongOf(y)), begun = done > 0 && !editing
+  const need = (f.items as Item[]).filter((i) => i.type === 'file' && i.required && !i.show).map((i) => i.label.replace(/^(please )?(attach|upload|add) /i, '').replace(/[.?]$/, '').replace(/^./, (c) => c.toUpperCase())), name = nameOf(f.items, A, app), stop = L.find((y) => wrongOf(y)), begun = done > 0 && !editing
   const card = <Card f={f} A={A} files={files} done={done} of={asks.length} sent={x.done ? day(new Date().toISOString().slice(0, 10)) : undefined} live={!x.done} />
-  const top = <header className="fl-top"><img src={x.light ? '/naijomi-logo.svg' : '/naijomi-logo-white.svg'} alt="Naijomi. The Opportunities Are Endless" width={1280} height={447} />{s && !x.done && <p>{page?.section?.label && <b>{page.section.label}</b>}{f.settings.progress !== false && place > 0 && <span>{num(place)} of {num(asks.length)}</span>}</p>}</header>
+  const top = <header className="fl-top"><img src={x.light ? '/naijomi-logo.svg' : '/naijomi-logo-white.svg'} alt="Naijomi. The Opportunities Are Endless" width={1280} height={447} />{s && !x.done && page?.section?.label && <p><b>{page.section.label}</b></p>}</header>
   const bar = f.settings.progress !== false && !x.done && cur !== 'start' && <div className="fl-bar" role="progressbar" aria-label="How far along you are" aria-valuemin={0} aria-valuemax={asks.length} aria-valuenow={done}>{chapters.map((p) => { const own = asks.filter((y) => x.P[y.page] === p), got = own.filter((y) => (y.key === 'your-email' ? !badMail : !empty(all[y.q!.id]))).length; return <span key={p.id} style={{ flexGrow: Math.max(1, p.items.length) }}><i style={{ transform: `scaleX(${own.length ? got / own.length : 0})` }} /></span> })}</div>
   return <div className={`flow ${x.light ? 'light' : ''} ${x.done ? 'fl-sent' : cur === 'start' ? 'fl-cover' : cur === 'check' ? 'fl-check' : 'fl-ask'}`} style={x.style} onPointerDown={() => { tap.current = Date.now() }} onKeyDown={x.done ? undefined : keys}>
+    <Scene color={(x.style as any)['--fc']} light={x.light} part={x.done ? 1 : asks.length ? done / asks.length : 0} />
     {top}{bar}
     <main className="fl-main"><div className="fl-stage" ref={box} key={x.done ? 'done' : cur}>
       {x.preview && !x.done && <p className="fl-note">Preview. Answers are not sent.</p>}
       {x.done ? x.done : cur === 'start' ? <>
         <h1 data-head tabIndex={-1}>{f.title}</h1>
-        <p className="fl-facts"><span>{num(asks.length)} {asks.length === 1 ? 'question' : 'questions'}</span><span>About {num(mins)} {mins === 1 ? 'minute' : 'minutes'}</span></p>
         {x.kept && begun && <p className="fl-lead">Welcome back{name ? `, ${name}` : ''}. Your answers on this device were kept.{need.length ? ' Files have to be added again.' : ''}</p>}
         <div className="fl-acts"><button type="button" className="fl-go" onClick={() => to(begun ? (stop?.key ?? 'check') : L[0]?.key ?? 'check')}>{begun ? 'Carry on' : 'Start'}<ArrowRight size={20} /></button>{begun && <button type="button" className="fl-plain" onClick={x.restart}>Start again</button>}</div>
         {need.length > 0 && <div className="fl-need"><h2>Have these ready</h2><ul>{need.map((n) => <li key={n}>{n}</li>)}</ul></div>}
