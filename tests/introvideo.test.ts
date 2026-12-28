@@ -45,6 +45,6 @@ test('only people who may change applications can do it', async () => {
 })
 test('somebody already in Approved VAs gets it there too, and new ones bring it along', async () => {
   const v = ok(await req(boss, 'POST', '/api/r/approved_vas', { first_name: 'Ada', last_name: 'Made-Up', applicant_id: 'ada' })).row; assert.equal(v.has_video, false); assert.equal(ok(await send(boss, 'ada', 'ada3.mp4', Buffer.from('third video'))).approved, true)
-  const r = one('SELECT video_id, has_video FROM approved_vas WHERE id=?', v.id)!; assert.equal(r.has_video, 1); ok(await req(boss, 'DELETE', '/api/applicants/ada/video')); assert.equal((await req(boss, 'GET', '/api/files/' + r.video_id)).s, 200, 'their profile keeps its own copy')
+  const r = one('SELECT video_id, has_video FROM approved_vas WHERE id=?', v.id)!; assert.equal(r.has_video, 1); ok(await req(boss, 'DELETE', '/api/applicants/ada/video')); assert.equal(one('SELECT has_video FROM approved_vas WHERE id=?', v.id)!.has_video, 0, 'it goes from their profile too')
   const c = ok(await req(boss, 'POST', '/api/r/approved_vas', { first_name: 'Chi', last_name: 'Made-Up', applicant_id: 'chi' })).row; assert.equal(one('SELECT has_video FROM approved_vas WHERE id=?', c.id)!.has_video, 1)
 })

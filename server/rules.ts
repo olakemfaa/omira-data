@@ -13,9 +13,10 @@ import { bothTimes, E, NIGERIA } from '../shared/zones.ts'
 import { COMPANY, INDUSTRIES, kindFor, STAGES } from '../shared/schema.ts'
 import { chase, checkStep, daysFrom, dealMoved, meetingGone, meetingMoved, proposalGone, proposalMoved, stopCalling } from './chase.ts'
 import { leaders, meetingHeld, meetingUnheld, remindSales } from './setters.ts'
-import { reportReminders } from './setterstats.ts'
+import { reportReminders } from './setterstats.ts'
 import { latePayments, weeklyReports } from './clientcare.ts'
 import { vaFollows } from './approved.ts'
+import { carryFrom } from './fromapplication.ts'
 import { clientFrom } from './newclient.ts'
 import { offerBooked } from './outbox.ts'
 
@@ -93,6 +94,7 @@ before.applicants = (a, s, o) => {
   else if (is !== null && (is !== was || ('review_why' in s && (s.review_why ?? null) !== (o?.review_why ?? null)))) Object.assign(s, { review_by: a.name, review_on: today() })
 }
 after.applicants = (a, r, o) => {
+  if (o) carryFrom(r.id, a)
   if (o && r.name !== o.name) run('UPDATE interviews SET name=? WHERE applicant_id=?', r.name, r.id)
   if (['Interviewed', 'Skills test', 'Hired'].includes(r.stage) && r.stage !== o?.stage && !String(r.interview ?? '').startsWith('Interviewed')) update('applicants', r.id, { interview: r.stage === 'Interviewed' ? 'Interviewed: no decision yet' : 'Interviewed: moving forward' })
   if (r.stage === 'Hired' && o?.stage !== 'Hired' && !r.staff_id) { const id = uuid(), has = new Set(['name', 'phone', 'whatsapp', 'email', 'gender', 'birthday', 'address', 'city', 'state', 'country', 'skills', 'internet', 'power', 'computer', 'lat', 'lon']); insert('staff', { id, ...Object.fromEntries(Object.entries(r).filter(([k]) => has.has(k))), kind: kindFor(r.position), tier: 'Agent', job_title: r.position || 'Virtual assistant', status: 'Training', start_date: today(), applicant_id: r.id, created_at: now(), updated_at: now(), created_by: a.userId } as any); update('applicants', r.id, { staff_id: id }); run("UPDATE files SET resource=resource WHERE id=''"); notify([...peopleWith('staff', 3)], { title: 'New hire', body: `${r.name} was added to staff.`, link: `/r/staff/${id}`, kind: 'people', except: a.userId }) }
@@ -108,7 +110,7 @@ export function remind() {
   if (!inIcl()) for (const a of all("SELECT * FROM applicants WHERE stage='Interview scheduled' AND deleted_at IS NULL AND interview_at>? AND interview_at<=?", t, soon(30))) notify(a.interviewer_id, { title: 'Interview in 30 minutes', body: a.name, link: `/r/applicants/${a.id}`, kind: 'people', once: `interview:${a.id}:${a.interview_at}` })
   if (L.hour >= 8) { for (const x of all("SELECT * FROM tasks WHERE status<>'Done' AND deleted_at IS NULL AND due_on=?", d)) notify(x.assignee_id, { title: 'Due today', body: x.title, link: `/r/tasks/${x.id}`, kind: 'task', once: `task:${x.id}:${d}` }); for (const x of all("SELECT * FROM tasks WHERE status<>'Done' AND deleted_at IS NULL AND due_on=?", L.minus({ days: 1 }).toISODate())) notify([x.assignee_id, x.created_by], { title: 'Task is late', body: x.title, link: `/r/tasks/${x.id}`, kind: 'task', once: `task:${x.id}:late` }) }
   if (inIcl()) return
-  weeklyReports()
+  weeklyReports()
   if (L.hour >= 9) { latePayments(d); for (const s of all("SELECT id, name FROM staff WHERE SUBSTR(birthday,6)=? AND status<>'Former' AND deleted_at IS NULL", d.slice(5))) notify(peopleWith('staff', 3), { title: 'Birthday today', body: `Wish ${s.name} a happy birthday.`, link: `/r/staff/${s.id}`, kind: 'people', once: `bday:${s.id}:${d}` }) }
   reportReminders()
   if (L.weekday <= 5 && L.hour === 17 && L.minute >= 30) for (const u of all("SELECT * FROM users WHERE status='active' AND role<>'owner'")) if (grantsFor(u as any).reports >= 1 && !one('SELECT 1 x FROM daily_reports WHERE user_id=? AND report_date=? AND deleted_at IS NULL', u.id, d)) notify(u.id, { title: 'Send your daily report', body: 'It takes about two minutes.', link: '/team/reports', kind: 'task', once: `report:${d}` })

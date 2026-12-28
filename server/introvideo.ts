@@ -1,7 +1,7 @@
 // The intro video on an application. People who applied before the form asked for one send it to the team, and the team adds it here.
 // The kept file is what counts. The answer on the form is written too, so Forms, its statistics and its download agree.
 import { need, level, type Actor } from './auth.ts'
-import { giveVideo } from './approved.ts'
+import { carryFrom, uncarryVideo } from './fromapplication.ts'
 import { AppError, notFound } from './config.ts'
 import { getRow, keepHistory } from './crud.ts'
 import { json, now, one, tx, update } from './db.ts'
@@ -37,9 +37,9 @@ export function introVideoRoutes(route: Route) {
     base: P, kinds: KINDS, largest: 2 * 1024 ** 3, word: 'video', may: free, wrongKind: (n) => `"${n}" is not a video this app can keep. Use an MP4 or MOV file.`, tooBig: 'That video is larger than 2 GB. Send a shorter or smaller one.',
     finish: async (a, u) => {
       free(a, u.record); const x = await storeFrom(partFile(u.id), u.name, { resource: 'applicants', recordId: u.record, by: a.userId, ...(/\.webm$/i.test(u.name) ? { type: 'video/webm' } : {}) })
-      return tx(() => { const p = free(a, u.record), had = one("SELECT * FROM files WHERE resource='applicants' AND record_id=? AND type LIKE 'video/%' AND deleted_at IS NULL AND id<>? ORDER BY created_at DESC LIMIT 1", p.id, x.id); if (had) drop(had); answer(p, x); keepHistory(a, 'applicants', p.id, `${had ? 'replaced' : 'added'} the intro video`, {}); return { file: x.id, name: p.name, approved: giveVideo(a, p.id, x.id) } })
+      return tx(() => { const p = free(a, u.record), had = one("SELECT * FROM files WHERE resource='applicants' AND record_id=? AND type LIKE 'video/%' AND deleted_at IS NULL AND id<>? ORDER BY created_at DESC LIMIT 1", p.id, x.id); if (had) drop(had); answer(p, x); keepHistory(a, 'applicants', p.id, `${had ? 'replaced' : 'added'} the intro video`, {}); return { file: x.id, name: p.name, approved: carryFrom(p.id, a).includes('video') } })
     },
   })
   // Only a video the team added can be taken off. What the person sent themselves stays.
-  route('DELETE', P, { about: 'Removed the intro video from an application', kind: 'people' }, (a, q) => { const p = free(a, q.params.id!), f = videoOf(p.id); if (!f) throw notFound('That video'); tx(() => { drop(f); answer(p, null); keepHistory(a, 'applicants', p.id, 'removed the intro video', {}) }); q.note({ target: p.name, link: `/r/applicants/${p.id}` }) })
+  route('DELETE', P, { about: 'Removed the intro video from an application', kind: 'people' }, (a, q) => { const p = free(a, q.params.id!), f = videoOf(p.id); if (!f) throw notFound('That video'); tx(() => { uncarryVideo(p.id, a); drop(f); answer(p, null); keepHistory(a, 'applicants', p.id, 'removed the intro video', {}) }); q.note({ target: p.name, link: `/r/applicants/${p.id}` }) })
 }

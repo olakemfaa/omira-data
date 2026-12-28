@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import { unzipSync, strFromU8 } from 'fflate'
+import { strFromU8 } from 'fflate'
 import { AppError, config, log, notFound } from './config.ts'
 import { all, count, database, insert, json, now, one, run, tx, update, uuid } from './db.ts'
 import { isAdmin, level, type Actor } from './auth.ts'
@@ -15,6 +15,7 @@ import { enqueue, handle, jobFor, retry } from './jobs.ts'
 import { forget, learn } from './mind.ts'
 import { notify } from './notify.ts'
 import { readRows } from './sheets.ts'
+import { office, unxml } from './unpack.ts'
 
 export type Part = { place: string; text: string }
 export const libraryTables = () => database().exec(`CREATE TABLE IF NOT EXISTS library (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT, who TEXT NOT NULL DEFAULT 'me', file_id TEXT, about TEXT, summary TEXT, facts TEXT, state TEXT NOT NULL DEFAULT 'waiting', note TEXT, pages INTEGER, seconds INTEGER, words INTEGER, used INTEGER NOT NULL DEFAULT 0, used_at TEXT, created_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT); CREATE TABLE IF NOT EXISTS library_parts (doc_id TEXT NOT NULL, idx INTEGER NOT NULL, place TEXT, body TEXT, PRIMARY KEY (doc_id, idx));`)
@@ -26,8 +27,6 @@ const item = (a: Actor, id: string, write = false) => { const d = one('SELECT * 
 const tidy = (t: string) => t.replace(/\u0000/g, '').replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 /** Splits long text at paragraph or sentence ends, so each piece still makes sense alone. */
 export function split(text: string, place: string, size = 1300): Part[] { const out: Part[] = []; let s = tidy(text); while (s.length > size) { const i = [s.lastIndexOf('\n\n', size), s.lastIndexOf('\n', size), s.lastIndexOf('. ', size) + 1].find((x) => x > size * 0.5) ?? s.lastIndexOf(' ', size); const at = i > 0 ? i : size; out.push({ place, text: s.slice(0, at).trim() }); s = s.slice(at).trim() } if (s) out.push({ place, text: s }); return out }
-const XML: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }, unxml = (t: string) => t.replace(/&#(x?)([0-9a-f]+);/gi, (_m, h, n) => String.fromCodePoint(Math.min(0x10ffff, parseInt(n, h ? 16 : 10)))).replace(/&(amp|lt|gt|quot|apos);/g, (_m, k) => XML[k]!)
-function office(data: Buffer, want: RegExp) { let size = 0; try { return unzipSync(new Uint8Array(data), { filter: (f) => want.test(f.name) && (size += f.originalSize) < 80e6 }) } catch { throw new AppError(422, 'damaged', 'That file could not be opened. It may be damaged or locked with a password.') } }
 const docx = (data: Buffer): Part[] => { const f = office(data, /^word\/document\.xml$/)['word/document.xml']; if (!f) throw new AppError(422, 'damaged', 'That Word file has no text in it.'); return split(unxml(strFromU8(f).replace(/<w:tab\/>/g, '\t').replace(/<w:br[^>]*>|<\/w:p>|<\/w:tr>/g, '\n').replace(/<\/w:tc>/g, ' | ').replace(/<[^>]+>/g, '')), '') }
 const pptx = (data: Buffer): Part[] => { const f = office(data, /^ppt\/(slides|notesSlides)\/\w+\.xml$/), n = (k: string) => Number(/(\d+)\.xml$/.exec(k)![1]); return Object.keys(f).sort((x, y) => n(x) - n(y) || x.localeCompare(y)).flatMap((k) => split(unxml(strFromU8(f[k]!).replace(/<\/a:p>/g, '\n').replace(/<[^>]+>/g, '')), `${k.includes('notes') ? 'notes for slide' : 'slide'} ${n(k)}`)) }
 /** Reads the words in a picture, on this computer. */

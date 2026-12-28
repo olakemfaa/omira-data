@@ -2,10 +2,21 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Their details, video and CV follow them by themselves · December 28, 2026 (Claude)
+
+- Ola's rule: once somebody applied, nobody types or uploads anything about them again. `carry(vaId)` in `server/fromapplication.ts` brings everything from the application to the Approved VA. It runs when they are approved or added by hand, when the application, its files, its answers or an interview change, when they go onto a shortlist, and for everybody at the start and every hour (`carryAll`).
+- `approved_vas.carried` keeps what came along before (values, and file hashes as `file_photo`, `file_cv`, `file_video`). A box is only filled when it is empty and new, or still holds what came along before. So a box our team changed or emptied stays that way, and a later answer or video still comes through.
+- Somebody added by hand is linked to their newest application with the same email address or phone number, unless a person took the link off.
+- `intro` (shown to prospects) comes from their answer to "why you should be selected", without sentences about pay. Staff can change it.
+- A video taken off an application goes from the profile too (`uncarryVideo`), when it is the same one.
+- `server/theirfilm.ts` and `TheirFilm` in `web/src/theirfilm.tsx` show the video and CV on interviews, team members and Virtual assistants. Nothing is copied: it finds the file through the profile or the application. Whoever may open the record may see it.
+- Word CVs: `server/cvword.ts` draws a .docx as pages with the app's own font, for `cvPages` and `cvPage`. Words, headings, bold text and bullets, not columns or pictures. Old .doc files still only download.
+- Checks: `tests/follow.test.ts`, and `tests/follow.try.ts` after a build.
+
 ## Application to Approved VAs to shortlist, one tap each · December 28, 2026 (Claude)
 
 - `server/fromapplication.ts`: `vaFrom` turns an application (its mapped boxes, then the wording of the other questions) into the boxes of an approved VA. `papersOf` finds the face picture (`shownFace`, never an ID), CV and video. `POST /api/applicants/:id/approve` does it all and moves the applicant from New to Shortlisted. `POST /api/approved-vas/:id/fill` fills only empty boxes for people added earlier. The form for adding by hand uses the same (`/as-va`).
-- An application with one name only opens the form, filled in, to add the last name. What they wrote about themselves is shown on the profile under Their application, and is never sent to clients by itself.
+- An application with one name only opens the form, filled in, to add the last name. What they wrote about themselves is shown on the profile under Their application, and only their answer about why to choose them goes to clients.
 - `ToShortlist` in `web/src/shortlist.tsx`: open shortlists (not off, not past their date), or the form for a new one when there are none. `POST /api/shortlists/:id/va` adds at the end so earlier picks by the prospect stay right.
 - One path everywhere: `server/vapath.ts` and `web/src/vapath.tsx`. `VaPath` (applied, approved, shortlisted, with a client) sits on the application and the profile, the green button is the next step. `PathBar` sits on top of Applications, Approved VAs and VA shortlists.
 - New hiring stage Approved, set only by adding the approved VA. Assigning can start from a shortlist (`shortlist_id`): if that business is not a client yet, `clientFrom` in `server/newclient.ts` makes it one, the same code a won deal uses.
@@ -15,7 +26,7 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 
 - For people who applied before the form asked for a video. `server/introvideo.ts` (`/api/applicants/:id/video`, in pieces, needs candidates 3) and `web/src/introvideo.tsx`, shown in the Documents part of an application.
 - The kept file on the applicant is what counts (`withVideo`). The answer on the form is written too, so Forms and its statistics agree. A video the person sent themselves is never replaced or removed here.
-- Somebody already in Approved VAs without a video gets a copy (`giveVideo`). `f.film=none` lists people whose form asks for a video and who have none.
+- Somebody already in Approved VAs gets it too (`carry`, see above). `f.film=none` lists people whose form asks for a video and who have none.
 - Checks: `tests/introvideo.test.ts`, and `tests/introvideo.try.ts` after a build. Safari's engine for Windows cannot play signed-in videos; a real iPhone can.
 
 ## Filling in a form: one question at a time, with a card · December 28, 2026 (Claude)

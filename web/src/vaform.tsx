@@ -27,7 +27,6 @@ const fromApplication = (id: string) => api('GET', `/api/applicants/${id}/as-va`
 async function lighter(id: string, pic: { id: string; name: string; size: number } | null) { if (!pic || pic.size < 1.5e6) return; try { const f = await smaller(new File([await (await fetch(`/api/files/${pic.id}`)).blob()], pic.name)); if (f.size < pic.size) { await sendPhoto(id, f) } } catch { /* the full-size picture stays */ } }
 /** One tap: the whole application becomes an approved VA. */
 export async function approveNow(applicant: string) { const v = await api('POST', `/api/applicants/${applicant}/approve`); freshVas(); void lighter(v.id, v.photo); return v as { id: string; name: string } }
-export async function fillFrom(id: string) { const r = await api('POST', `/api/approved-vas/${id}/fill`); freshVas(); void lighter(id, r.photo); return r.filled as number }
 
 const PARTS: [string, string, string[]][] = [
   ['Who they are', '', ['first_name', 'last_name', 'birthday', 'gender', 'phone', 'whatsapp', 'email', 'telegram']],

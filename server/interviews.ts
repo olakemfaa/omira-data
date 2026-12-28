@@ -1,5 +1,6 @@
 // Interviews: the recording, the words, the AI's summary and the scorecard a person fills in.
 // The scores always come from a person. The AI only writes down what was said and sums it up.
+import { carryFrom } from './fromapplication.ts'
 import { z } from 'zod'
 import { AppError, config, notFound } from './config.ts'
 import { all, json, now, one, run, tx, update, uuid } from './db.ts'
@@ -28,6 +29,7 @@ before.interviews = (a, s, o) => {
 }
 /** The applicant's own page follows their newest interview. */
 after.interviews = (a, r, o) => {
+  carryFrom(r.applicant_id, a)
   if (o && o.result === r.result && o.applicant_id === r.applicant_id) return; if (one('SELECT 1 x FROM interviews WHERE applicant_id=? AND id<>? AND deleted_at IS NULL AND held_at>?', r.applicant_id, r.id, r.held_at)) return
   const p = one('SELECT * FROM applicants WHERE id=?', r.applicant_id); if (!p) return; const set: Record<string, string> = {}, said = { 'Moving forward': 'Interviewed: moving forward', 'Not moving forward': 'Interviewed: not moving forward' }[r.result as string] ?? 'Interviewed: no decision yet'
   const decided = /^Interviewed: (not )?moving/.test(p.interview ?? ''); if (p.interview !== said && !(said.endsWith('yet') && decided && !o)) set.interview = said; if (['New', 'Shortlisted', 'Interview scheduled', null, ''].includes(p.stage)) set.stage = 'Interviewed'

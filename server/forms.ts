@@ -1,4 +1,5 @@
 // The form maker: building forms, taking answers from the public, and statistics for every question.
+import { carryFrom } from './fromapplication.ts'
 import { randomBytes } from 'node:crypto'
 import { brandQr } from './qr.ts'
 import { z } from 'zod'
@@ -75,7 +76,7 @@ function take(f: Form, a: Actor | null, q: any, files: any[], fields: Record<str
     if (old) update('form_responses', id, row); else { const v = fields.visit ? one('SELECT * FROM form_opens WHERE id=? AND form_id=?', fields.visit, f.id) : null, secs = v?.started_at ? Math.round((Date.parse(t) - Date.parse(v.started_at)) / 1000) : null, d = device(q.agent); insert('form_responses', { id, form_id: f.id, applicant_id: person, ...row, note: odd, seconds: secs !== null && secs < 86_400 ? secs : null, at: t, visitor_id: q.visitorId ?? null, user_id: a?.userId ?? null, ip: q.req.ip, city: p.city ?? null, country: p.country ?? null, place: p.text, device: d.text, device_kind: d.kind, browser: d.browser, system: d.system, token: f.settings.edit ? sha(token!) : null }); if (v) update('form_opens', v.id, { done_at: t, response_id: id }) }
     if (f.kind === 'application') nameVisitor(q.visitorId, { name: mapped.name, email: mapped.email, applicantId: person! }); else { const i = meets.find((x) => x.type === 'email'); if (email || (i && clean[i.id])) nameVisitor(q.visitorId, { email: email || clean[i!.id] }) }
   })
-  const row = one('SELECT * FROM form_responses WHERE id=?', id)!; const who = mapped.name ?? row.email ?? say(clean[meets.find((i) => i.type === 'text')?.id ?? '']) ?? ''; if (!old) notify([...new Set([...(f.settings.notify ?? []), ...(f.kind === 'application' ? peopleWith('candidates', 3) : f.created_by ? [f.created_by] : [])])], { title: f.kind === 'application' ? 'New application' : 'New form answer', body: `${who || 'Someone'}: ${f.title}`, link: f.kind === 'application' ? `/r/applicants/${row.applicant_id}` : `/forms/${f.id}/responses?r=${id}`, kind: 'people' })
+  const row = one('SELECT * FROM form_responses WHERE id=?', id)!; if (old && f.kind === 'application') carryFrom(row.applicant_id); const who = mapped.name ?? row.email ?? say(clean[meets.find((i) => i.type === 'text')?.id ?? '']) ?? ''; if (!old) notify([...new Set([...(f.settings.notify ?? []), ...(f.kind === 'application' ? peopleWith('candidates', 3) : f.created_by ? [f.created_by] : [])])], { title: f.kind === 'application' ? 'New application' : 'New form answer', body: `${who || 'Someone'}: ${f.title}`, link: f.kind === 'application' ? `/r/applicants/${row.applicant_id}` : `/forms/${f.id}/responses?r=${id}`, kind: 'people' })
   q.note({ action: old ? 'Edited a form answer' : f.kind === 'application' ? 'Sent a job application' : 'Answered a form', target: f.title, link: f.kind === 'application' ? `/r/applicants/${row.applicant_id}` : `/forms/${f.id}/responses?r=${id}`, detail: { who } }); return { row, token }
 }
 

@@ -1,4 +1,4 @@
-// Opens a picture or a PDF inside the app, with a Back button. An installed app on a phone has no browser bar, so a file opened as a page of its own is a dead end.
+// Opens a picture, a PDF or a Word file inside the app, with a Back button. An installed app on a phone has no browser bar, so a file opened as a page of its own is a dead end.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
 import { api, download, isIcl, profileUrl } from './lib.ts'
@@ -8,9 +8,11 @@ import { Button, Dialog, Empty, Pulse } from './ui.tsx'
 type File = { url: string; name: string }
 type Seen = { pic?: string; pages?: number; bad?: string }
 const OURS = /^\/api\/(files\/[^/]+|naijomi\/files\/[^/]+|brain\/library\/[^/]+\/file)$/, small = () => installed() || matchMedia('(pointer: coarse), (max-width: 900px)').matches
+/** A browser can only download a Word file, so the app shows its pages itself, on a computer too. */
+const WORD = /\.docx\b/i
 let show: ((f: File) => void) | null = null
 /** For buttons. On a computer a PDF still gets a tab of its own, where it can be searched and printed. */
-export function openFile(url: string, name: string) { if (small() && show) show({ url: profileUrl(url), name }); else window.open(profileUrl(url), '_blank', 'noopener') }
+export function openFile(url: string, name: string) { if ((small() || WORD.test(name)) && show) show({ url: profileUrl(url), name }); else window.open(profileUrl(url), '_blank', 'noopener') }
 
 function Look({ f, onClose }: { f: File; onClose: () => void }) {
   const [x, setX] = useState<Seen>({}), [big, setBig] = useState(false), u = new URL(f.url, location.origin), page = (n: number) => { const p = new URL(u); p.pathname += `/pages/${n}`; return p.pathname + p.search }, save = new URL(u); save.searchParams.set('download', '1')
@@ -19,7 +21,7 @@ function Look({ f, onClose }: { f: File; onClose: () => void }) {
     void (async () => { const r = await fetch(u.pathname + u.search, { signal: stop.signal }), type = r.headers.get('content-type') ?? ''
       if (!r.ok) throw new Error((await r.json().catch(() => null))?.error?.message ?? 'This file could not be opened.')
       if (/^image\//.test(type)) { made = URL.createObjectURL(await r.blob()); if (stop.signal.aborted) return URL.revokeObjectURL(made); return setX({ pic: made }) }
-      void r.body?.cancel(); if (/pdf/.test(type) && /^\/api\/files\//.test(u.pathname)) { const p = u.searchParams.get('workspace'), { pages } = await api('GET', `${u.pathname}/pages${p ? `?workspace=${p}` : ''}`); if (pages) return setX({ pages }) }
+      void r.body?.cancel(); if (/pdf|wordprocessingml/.test(type) && /^\/api\/files\//.test(u.pathname)) { const p = u.searchParams.get('workspace'), { pages } = await api('GET', `${u.pathname}/pages${p ? `?workspace=${p}` : ''}`); if (pages) return setX({ pages }) }
       setX({ bad: 'This kind of file cannot be shown here. Download it to open it.' }) })().catch((e) => { if (!stop.signal.aborted) setX({ bad: (e as Error).message }) })
     return () => { stop.abort(); if (made) URL.revokeObjectURL(made) }
   }, [f.url])
@@ -39,7 +41,7 @@ export function Peek() {
     const back = () => { if (on.current && !history.state?.peek) { on.current = false; setF(null) } }
     const click = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; const a = (e.target as Element).closest?.('a'); if (!a || a.target !== '_blank' || a.origin !== location.origin || !OURS.test(a.pathname) || new URL(a.href).searchParams.has('download')) return
-      const img = a.querySelector('img'); if (!img && !small()) return; e.preventDefault(); const u = new URL(a.href), at = u.pathname + u.search; show!({ url: isIcl() && !u.searchParams.has('workspace') ? profileUrl(at) : at, name: a.title || img?.alt || a.innerText.trim().split('\n')[0] || 'File' }) }
+      const img = a.querySelector('img'); if (!img && !small() && !WORD.test(`${a.title} ${a.innerText}`)) return; e.preventDefault(); const u = new URL(a.href), at = u.pathname + u.search; show!({ url: isIcl() && !u.searchParams.has('workspace') ? profileUrl(at) : at, name: a.title || img?.alt || a.innerText.trim().split('\n')[0] || 'File' }) }
     addEventListener('popstate', back); document.addEventListener('click', click); return () => { show = null; removeEventListener('popstate', back); document.removeEventListener('click', click) }
   }, [])
   return f && <Look key={f.url} f={f} onClose={close} />
