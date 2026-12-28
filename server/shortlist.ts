@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { AppError, config, notFound } from './config.ts'
 import { all, insert, json, now, one, update, uuid } from './db.ts'
 import { level, randomToken, type Actor } from './auth.ts'
-import { ageOf } from './crud.ts'
+import { ageOf, fileFor } from './crud.ts'
 import { addFollow, company, soon } from './chase.ts'
 import { kept, local, stream } from './files.ts'
 import { limit, sendFile, type Route } from './http.ts'
@@ -114,5 +114,8 @@ export function shortlistRoutes(route: Route) {
   route('GET', '/api/shortlist/:token/photo/:n', { ...pub, quiet: true }, async (_a, q) => { const f = file(nth(openNow(q.params.token!), q.params.n!).photo); if (!f || !isPic(f)) throw notFound('That picture'); return range(q, f, f.type) })
   route('GET', '/api/shortlist/:token/video/:n', { ...pub, quiet: true }, async (_a, q) => { const f = file(nth(openNow(q.params.token!), q.params.n!).video_id); if (!f) throw notFound('That video'); return range(q, f, /^video\//.test(f.type) ? f.type : 'video/mp4') })
   route('GET', '/api/shortlist/:token/cv/:n/:page', { ...pub, quiet: true }, async (_a, q) => { const f = file(nth(openNow(q.params.token!), q.params.n!).cv_id), page = Number(q.params.page); if (!f) throw notFound('That CV'); if (isPic(f)) return range(q, f, f.type); if (!(page >= 1 && page <= (await cvPages(f)))) throw notFound('That page'); return sendFile(q.reply, await cvPage(f, page), 'image/png') })
+  // The pages of any PDF somebody may open, for phones that cannot show one inside the app.
+  route('GET', '/api/files/:id/pages', { quiet: true }, async (a, q) => { const f = fileFor(a, q.params.id!); return { pages: /pdf$/i.test(f.type ?? '') || /\.pdf$/i.test(f.name) ? await cvPages(f) : 0 } })
+  route('GET', '/api/files/:id/pages/:page', { quiet: true }, async (a, q) => { const f = fileFor(a, q.params.id!), page = Number(q.params.page); if (isPic(f) || !Number.isInteger(page) || page < 1 || page > (await cvPages(f))) throw notFound('That page'); return sendFile(q.reply, await cvPage(f, page), 'image/png') })
   route('GET', '/api/approved-vas/:id/cv/:page', { needs: ['approved_vas', 1], quiet: true }, async (_a, q) => { const v = vaOf(q.params.id!), f = file(v?.cv_id), page = Number(q.params.page); if (!f) throw notFound('That CV'); if (isPic(f)) return range(q, f, f.type); if (!(page >= 1 && page <= (await cvPages(f)))) throw notFound('That page'); return sendFile(q.reply, await cvPage(f, page), 'image/png') })
 }

@@ -2,6 +2,7 @@
 import { useRef } from 'react'
 import { FileText, Paperclip } from 'lucide-react'
 import { api, can, isIcl, monthName, num, profileUrl, qs, stale, useAct, useGet, useParams, useUser, usd } from './lib.ts'
+import { openFile } from './peek.tsx'
 import { Button, Figures, Tabs } from './ui.tsx'
 import { Bars, ChartCard, Columns, Ring } from './charts.tsx'
 import { Records } from './records.tsx'
@@ -67,7 +68,7 @@ function ProposalPdf({ row, pdfs, done, big }: { row: any; pdfs?: Pdfs; done: ()
   }, 'PDF attached')
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
   return <span className="row wrap" style={{ gap: 8 }} onClick={stop}>
-    {pdf && <Button size="small" icon={FileText} onClick={() => open(profileUrl(`/api/files/${pdf.id}`), '_blank', 'noopener')}>{big ? `Open ${pdf.name}` : 'Open PDF'}</Button>}
+    {pdf && <Button size="small" icon={FileText} onClick={() => openFile(`/api/files/${pdf.id}`, pdf.name)}>{big ? `Open ${pdf.name}` : 'Open PDF'}</Button>}
     {edit && <Button size="small" kind={pdf ? undefined : 'main'} icon={Paperclip} busy={busy} onClick={() => pick.current?.click()}>{pdf ? (big ? 'Attach a newer PDF' : 'Replace') : 'Attach PDF'}</Button>}
     {!pdf && !edit && <span className="faint">No PDF</span>}
     {big && pdf && pdf.count > 1 && <small className="soft">{pdf.count} PDFs on this proposal. Older ones are under Files.</small>}
