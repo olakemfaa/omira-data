@@ -35,7 +35,8 @@ try {
   let simulateControls = fixtureOnly
   await context.route('**/*',route=>{
     const src=route.request().url()
-    if(src.startsWith(url+'/')) return route.continue()
+    // Taking a stand-in away while a request is on its way can hand that request over twice. It was answered already, so only that is ignored.
+    if(src.startsWith(url+'/')) return route.continue().catch(e=>{if(!/already handled/i.test(String(e?.message))) throw e})
     if(src.startsWith(origin+'/')) return route.fulfill({contentType:'text/html',body:`<section><p id="number"></p><button title="End call" onclick="window.hangs++">End call</button>
       <button onclick="document.getElementById('pad').hidden=false">Keypad</button>
       <div id="pad" hidden></div></section><script>
