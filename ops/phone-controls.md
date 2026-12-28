@@ -16,7 +16,7 @@ Check the actual line in the embedded phone. If its status is unclear, check Zoo
 
 Canceling after dispatch keeps the attempt. Close pending prompts and verify idle before making other calls. To retry the same number, open **Review redial** in the phone dock. Check the number, start time and Zoom history. Select **Zoom never placed this** only if the call never went out. Select **It rang, then ended** only if you verified that happened. For an end confirmed earlier without an ID, verify the history before allowing redial. The caller and time of this decision are retained. This never selects another lead or files an outcome.
 
-A released attempt with no Zoom ID makes a redial to this number uncertain for ten minutes after the caller checks it. After that, calls to the number work as usual. The embedded phone panel and explicit end confirmation are required during those ten minutes. Automatic controls stay restricted for that caller and destination until then. A missing signal never proves a hang-up. Check older open calls individually.
+A released attempt with no Zoom ID makes a redial to this number uncertain for ten minutes after the attempt started. After that, once the caller has closed it, calls to the number work as usual. The embedded phone panel and explicit end confirmation are required during those ten minutes. Automatic controls stay restricted for that caller and destination until then. A missing signal never proves a hang-up. Check older open calls individually.
 
 ## Recording review
 

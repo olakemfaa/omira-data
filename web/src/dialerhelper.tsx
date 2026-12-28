@@ -23,9 +23,9 @@ export function CallControlsSetup() {
       <p>Add Omira Call Controls to Chrome or Edge once on each computer. Until then, Hang up opens the Zoom panel.</p>
       <a className="link" href="/omira-call-controls.zip" download>Download Omira Call Controls</a>
       <ol style={{paddingLeft:20}}>
-        <li>Extract the zip to a folder you will keep.</li>
+        <li>Right-click the zip, choose Extract All, and keep the new folder. Chrome needs it.</li>
         <li>Open chrome://extensions, or edge://extensions in Edge, and turn on Developer mode.</li>
-        <li>Choose Load unpacked and pick the omira-call-controls folder.</li>
+        <li>Choose Load unpacked and pick the folder that has manifest.json in it.</li>
         <li>Refresh this page when you are not on a call.</li>
       </ol>
       <small>It works only on the Zoom phone inside Omira. It stores nothing and sends nothing.</small>

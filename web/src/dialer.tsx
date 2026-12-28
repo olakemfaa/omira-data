@@ -13,7 +13,7 @@ import { useTick } from './clockcard.tsx'
 import { ZoomControls } from './zoomcontrols.tsx'
 import { CallControlsSetup, DialerHelper } from './dialerhelper.tsx'
 import { saveZoomCancellation, showZoom, useZoomLine, waitForZoom, zoomReadyToDial } from './zoomphone.ts'
-import { clockFirst, ring, type PhoneEvent } from './phone.tsx'
+import { clockFirst, CloseEarlier, ring, type PhoneEvent } from './phone.tsx'
 import { CampaignControls, activeCampaign, endCampaign, phoneError, readyClient } from './ringcentral.tsx'
 import { CallResult, DialSettings, FixLast } from './results.tsx'
 import { AlsoOn, HiringNote } from './clientteam.tsx'
@@ -215,6 +215,7 @@ export default function Dialer() {
             {rc && s.call_id && <CampaignControls callId={s.call_id} />}
             {l.website && <a className="btn plain" href={/^https?:/.test(l.website) ? l.website : `https://${l.website}`} target="_blank" rel="noopener noreferrer"><Globe size={17} />Website</a>}
             {s.state === 'dialing' && (rc || x.provider === 'zoom') && <Button kind="plain" busy={busy} onClick={() => { setAuto(false); void to('cancel', { callId: s.call_id }) }}>I did not place this call</Button>}</div>
+          {x.provider === 'zoom' && <CloseEarlier number={s.state === 'ready' ? String(l.phone ?? '') : ''} />}
           {l.promise && <p className="con-promise"><Clock3 size={16} /><span><b>You promised to call.</b> {[when(l.promise.due_at), l.promise.reason, l.promise.tries ? `Tried ${num(l.promise.tries)} ${l.promise.tries === 1 ? 'time' : 'times'}` : ''].filter(Boolean).join('. ')}</span></p>}
         </section>}
       <div className="con-left">

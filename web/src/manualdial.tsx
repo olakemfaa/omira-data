@@ -1,13 +1,13 @@
 import { DialPractice } from './dialpractice.tsx'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Delete, Phone, PhoneCall } from 'lucide-react'
 import { ago, useAct, useGet, usePage } from './lib.ts'
 import { Button, Card, Empty, Head, Load, Tag } from './ui.tsx'
 import { usePrivacy } from './privacy.tsx'
-import { callNow } from './phone.tsx'
+import { callNow, CloseEarlier } from './phone.tsx'
 import { ZoomControls } from './zoomcontrols.tsx'
 import { CallControlsSetup, DialerHelper } from './dialerhelper.tsx'
-import { showZoom, useZoomLine } from './zoomphone.ts'
+import { askInline, showZoom, useZoomLine } from './zoomphone.ts'
 import { openPhone } from './ringcentral.tsx'
 
 type Recent = { id: string; number: string; title: string; started_at: string; ended_at: string | null; outcome: string | null }
@@ -15,6 +15,7 @@ const letters = ['', '', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ
 
 export default function ManualDial() {
   usePage('Manual dial')
+  useEffect(askInline,[])
   const d = useGet('/api/call/recent', 15), [busy, act] = useAct(), [number, setNumber] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const digits = number.replace(/\D/g, '')
@@ -38,6 +39,7 @@ export default function ManualDial() {
             {number && <button type="button" className="link" onClick={() => select('')}>Clear</button>}
           </div>
           <small className="soft">Use 10 digits for the US or Canada. For other countries, start with + and the country code.</small>
+          {provider === 'zoom' && <CloseEarlier number={number} />}
           <div className="manual-keys">
             {['1','2','3','4','5','6','7','8','9','+','0'].map(key =>
               <button type="button" className="btn" key={key} aria-label={key} disabled={hidden || (key === '+' ? !!number : digits.length >= 15)}

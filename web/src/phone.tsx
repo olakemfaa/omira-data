@@ -9,7 +9,7 @@ import { dialRingCentral, phoneError, readyClient, RingCentralWindow } from './r
 import { WrapUp } from './wrapup.tsx'
 
 import { ZoomControls, ZoomSilent } from './zoomcontrols.tsx'
-import { saveZoomCancellation, checkZoomIdle, clearZoom, confirmOther, confirmZoomEnded, confirmZoomIdle, releaseNumber, syncZoom, startZoom, useZoomLine, zoomLoaded, zoomMessage, zoomOrigin as ZOOM } from './zoomphone.ts'
+import { askInline, saveZoomCancellation, checkZoomIdle, clearZoom, confirmOther, confirmZoomEnded, confirmZoomIdle, releaseNumber, syncZoom, startZoom, useZoomLine, zoomLoaded, zoomMessage, zoomOrigin as ZOOM } from './zoomphone.ts'
 const FRESH = ['/api/call', '/api/dashboard', '/api/setting', '/api/calls', '/api/sheets', '/api/r/leads', '/api/r/followups', '/api/r/meetings', '/api/hub', '/api/alerts']
 export type PhoneEvent = { event: 'ringing' | 'connected' | 'ended' | 'missed'; id?: string }
 /** Always use the provider and call record returned by the server for this dial. */
@@ -27,16 +27,32 @@ export function CallButton({ leadId, number, title, small = true }: { leadId?: s
 export const heard = (c: any) => { const p = c.proposal; return p ? { outcome: p.outcome, notes: p.notes ?? '', dmReached: p.dmReached, dmName: p.dmName || c.lead?.dm_name || '', dmTitle: p.dmTitle ?? '', email: p.email || c.lead?.email || '', callbackAt: p.callback?.at ?? null, callbackReason: p.nextStep ?? '', meeting: p.meeting ? { starts_at: p.meeting.at, reason: (p.pain ?? []).join('. ') } : null } : undefined }
 const told = (c: any) => c.proposal ? c.proposal.outcome === 'Meeting booked' && !c.proposal.meeting?.at ? 'Meeting booked. When is it?' : c.proposal.outcome === 'Callback requested' && (!c.proposal.callback?.at || c.proposal.ask?.length) ? 'Follow up. On what date?' : `Check: ${c.proposal.outcome}` : ['waiting', 'working'].includes(c.ai_state) ? 'The AI is listening to it' : c.ai_state === 'failed' ? 'The AI could not write it up. How did it go?' : ''
 
-/** Zoom's own phone window. One copy stays open for the whole visit, so a call is never cut off by changing pages. */
-function RecoveryPanel() {
+/** Settles earlier calls right where the number is dialed, so nobody has to open the Zoom panel for it. */
+export function CloseEarlier({ number }: { number:string }) {
+  const line=useZoomLine(), plain=(n:string)=>n.replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'')
+  const old=line.id || !plain(number) ? [] : line.reviews.filter(c=>plain(c.number)===plain(number))
+  useEffect(askInline,[])
+  return <><LineChecks />{old.map(c=><div key={c.id} className="alert warn" data-sensitive><div>
+    <b>Your earlier call to this number was never closed.</b> {c.started_at && new Date(c.started_at).toLocaleString()}. How did it end? The record stays saved.
+    <div className="row wrap" style={{marginTop:8}}>{c.zoom_recovery==='idle' ? <>
+      <Button size="small" disabled={line.verifying} onClick={()=>releaseNumber(c.id,'rang')}>It rang and is over</Button>
+      {!!c.can_clear && <Button size="small" disabled={line.verifying} onClick={()=>releaseNumber(c.id,'not_placed')}>It never rang</Button>}
+    </> : <Button size="small" disabled={line.verifying} onClick={()=>releaseNumber(c.id,'reviewed')}>That call is over</Button>}</div>
+  </div></div>)}</>
+}
+function LineChecks() {
   const line=useZoomLine()
-  return <>
-    {line.blocked && <div className="zoom-end-hint" role="status">Dialing paused. Check each line in Zoom before confirming.
+  return line.blocked && <div className="zoom-end-hint" role="status">Dialing paused. Check each line in Zoom before confirming.
       {line.checks.map(c=><div key={c.id}>Outgoing · {c.number}
         <Button size="small" disabled={line.verifying} onClick={()=>confirmZoomIdle(c.id,c.provider_id || undefined)}>I confirmed the phone is idle</Button></div>)}
       {line.others.map(([id,label])=><div key={id}>{label}
         <Button size="small" onClick={()=>confirmOther(id)}>I checked this other line ended</Button></div>)}
-    </div>}
+    </div>
+}
+function RecoveryPanel() {
+  const line=useZoomLine()
+  return <>
+    <LineChecks />
     {!line.id && line.reviews.map(c=><details key={c.id} className="zoom-end-hint" data-sensitive>
       <summary>Review redial · {c.number}</summary>
       <p>{c.started_at && new Date(c.started_at).toLocaleString()} · Close any pending prompt and check Zoom history first. The record stays saved. Auto-dial stays paused.</p>
@@ -47,6 +63,7 @@ function RecoveryPanel() {
     </details>)}
   </>
 }
+/** Zoom's own phone window. One copy stays open for the whole visit, so a call is never cut off by changing pages. */
 function ZoomWindow({ shown }: { shown: boolean }) {
   const r = useRef<HTMLIFrameElement>(null)
   const line = useZoomLine()

@@ -3,6 +3,11 @@ import { api, oops, stale, toast } from './lib.ts'
 
 export const zoomOrigin = 'https://applications.zoom.us'
 export const showZoom = () => window.dispatchEvent(new CustomEvent('call-open', {detail:'zoom'}))
+// Dialing pages show questions about earlier calls themselves. Other pages have no
+// place for them, so there the phone panel still opens.
+let inline=0
+export function askInline() { inline++; return () => { inline-- } }
+const showQuestion=()=>{ if(!inline) showZoom() }
 type Dial = {
   id: string
   number: string
@@ -86,7 +91,7 @@ function rememberEnd(id:string) {
 }
 export function checkZoomIdle() {
   if (blocked() || writing || current?.terminal) {
-    if (!current?.terminal) showZoom()
+    if (!current?.terminal) showQuestion()
     throw new Error(current?.terminal ? 'Save the previous call end first.' : 'Check the phone inside Omira before dialing again.')
   }
 }
@@ -228,14 +233,15 @@ export function startZoom(id:string,number:string,campaign:boolean,caution=false
   const call:Dial={id,number,campaign,connected:false,lostControls:caution,caution,previous}
   if(caution) {
     pause()
-    toast('Check this redial in the Omira phone panel. Earlier Zoom signals may still arrive.',{bad:true})
-    showZoom()
+    toast('You called this number a few minutes ago. Use End call & keypad to finish this one.')
+    showQuestion()
   }
   if (document.hasFocus()) markLaunch(call)
   current=call
   publish()
   call.timeout=window.setTimeout(()=>{
-    if(current !== call || call.zoomId) return
+    // A cautious redial never takes Zoom's events, so silence says nothing about it.
+    if(current !== call || call.zoomId || call.caution) return
     // Say so where the caller is. The Zoom panel stays in the background unless they open it.
     call.silent=true
     publish()
@@ -272,7 +278,7 @@ function cancelZoom(id:string, sent=true) {
   current.clearTitle?.()
   current=undefined
   publish()
-  if (sent) showZoom()
+  if (sent) showQuestion()
 }
 
 // A control click is only a request. The matching end event AND server write

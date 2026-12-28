@@ -197,6 +197,8 @@ for(const auto of [false,true]) test((auto?'campaign':'manual')+' preserves canc
   await post('/api/calls/'+a+'/result',{outcome:'Busy'},409)
   update('calls',a,{started_at:stamp(Date.now()-3*86400000)})
   assert.equal(noResult(),before)
+  // A recent attempt can still send late events, so a redial is held for the caller to watch.
+  update('calls',a,{started_at:old.started_at})
   const b=await dial(), active=row(b), fresh=snapshot()
   assert.equal(active.zoom_caution,1)
   for(const order of ['rec','rce','erc','ecr','cre','cer']) {
@@ -213,9 +215,9 @@ for(const auto of [false,true]) test((auto?'campaign':'manual')+' preserves canc
   await verify(b,'reviewed')
   assert.equal(row(b).seconds,null)
   assert.ok(row(b).zoom_cleared_at)
-  // The hold on this number ends ten minutes after the caller checked the old attempts.
+  // The hold on this number ends ten minutes after the old attempts started.
   assert.equal(guardZoom(uid,number),true)
-  for(const id of [a,b]) update('calls',id,{zoom_cleared_at:stamp(Date.now()-660000)})
+  for(const id of [a,b]) update('calls',id,{started_at:stamp(Date.now()-660000)})
   assert.equal(guardZoom(uid,number),false)
   for(const fields of [{provider_id:uuid()},{file_id:uuid()},{connected_at:now()},{media_url:'fixture'}]) {
     const id=uuid()

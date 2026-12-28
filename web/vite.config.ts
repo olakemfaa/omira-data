@@ -11,10 +11,11 @@ function helperZip() {
     return [file, Buffer.from(text.replace(/\r?\n/g, '\r\n'))]
   })))
 }
-// The same reviewed files as phone-controls, in one folder that Chrome can load.
+// The same reviewed files as phone-controls. No folder inside: Windows makes one when it
+// extracts, and Chrome only loads the folder that holds manifest.json itself.
 function controlsZip() {
   return zipSync(Object.fromEntries(['manifest.json', 'controls.js'].map(file =>
-    ['omira-call-controls/' + file, new Uint8Array(readFileSync(new URL('../phone-controls/' + file, import.meta.url)))])))
+    [file, new Uint8Array(readFileSync(new URL('../phone-controls/' + file, import.meta.url)))])))
 }
 // "npm run build" makes the screens. While building, "npx vite web" shows them live next to a running server.
 export default defineConfig({
