@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'form-flow', on: '2026-12-28', page: '/forms', needs: ['forms', 1], title: 'Forms have a new look', text: 'People now answer one question at a time, while a Naijomi card beside it fills itself in with their name, picture and answers. Press Preview on any form to try it. The old one-page look is a switch under Settings and sharing.' },
   { id: 'business-projections', on: '2026-12-27', page: '/stats/business', needs: ['ops_stats', 2], title: 'Expenses and projections live here now', text: 'Add an expense and its cost right on this page. Revenue and labor cost fill in by themselves. The Projections tab shows where today’s numbers lead.' },
   { id: 'pricing-naira', on: '2026-12-27', page: '/sales/pricing', needs: ['staff_payments', 2], title: 'Pricing in dollars and naira', text: 'Type an hourly wage in naira and see what the client pays, what the assistant earns and what Omira keeps, by hour, week, month and year.' },
   { id: 'meeting-reminders', on: '2026-12-25', page: '/sales/messages', needs: ['outbox', 1], title: 'Meeting reminders', text: 'The app can remind the person before every meeting, at the times you choose. An admin turns it on and sets the times under Change times and words, here or in Settings.' },

@@ -2,6 +2,14 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Filling in a form: one question at a time, with a card · December 28, 2026 (Claude)
+
+- `web/src/formflow.tsx` is what people meet at /f/... and /apply: a start screen, one question per screen, a check screen, then a "Received" stamp. The card fills itself in: a badge on a strap for applications (name, picture, state, experience, start), a slip with the latest answers for every other form. On phones the card is small and sits under the question.
+- `publicform.tsx` still loads, keeps, checks and sends the answers, and still draws the one-page look (`settings.onePage`), closed forms and forms that cannot be opened. The rules are unchanged: `read`, `shown` and `nextPage` in `shared/forms.ts`. `steps` there decides the screens, `shownFace` which picture may go on the card (never an ID).
+- A form without a color is dark green (`FORM_GREEN`). Answers are kept on the device with every key press; files are not. The public page now knows which question is the name, birthday or state (`maps`), nothing else.
+- Every style starts with `.flow` or `.fl-`. Short names like `look`, `slip` and `ask` are taken elsewhere, and `main` scrolls by itself, so `.fl-main` turns that off.
+- Checks: `node --test tests/formflow.test.ts`, and after a build `node tests/formflow.try.ts` (ENGINE=webkit for Safari's engine).
+
 ## Business numbers: expenses and projections · December 27, 2026 (Claude)
 
 - One place in the menu with three tabs: Numbers (`/stats/business`), Expenses (`/r/expenses`, same address, records and permission as before) and Projections (`/stats/projections`).

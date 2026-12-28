@@ -8,6 +8,8 @@ export const ITEM_TYPES = {
   section: 'Section', note: 'Title and text', image: 'Picture', video: 'Video',
 } as const
 export type ItemType = keyof typeof ITEM_TYPES
+/** The green a form has until somebody chooses another color for it. */
+export const FORM_GREEN = '#053d2a'
 export const LAYOUT: ItemType[] = ['section', 'note', 'image', 'video']
 export const CHOICE: ItemType[] = ['select', 'multi', 'dropdown', 'yesno', 'picture', 'position']
 export const NUMERIC: ItemType[] = ['scale', 'rating', 'slider', 'nps', 'number']
@@ -25,7 +27,7 @@ export type Item = {
   points?: number; correct?: string[]; right?: string; wrong?: string; url?: string; next?: string; maps?: string
 }
 export type Settings = {
-  color?: string; header?: string; thanks?: string; another?: boolean; edit?: boolean; summary?: boolean; progress?: boolean; shuffle?: boolean; email?: boolean; once?: boolean; team?: boolean
+  color?: string; header?: string; thanks?: string; another?: boolean; edit?: boolean; summary?: boolean; progress?: boolean; /** Everything on one page, instead of one question at a time. */ onePage?: boolean; shuffle?: boolean; email?: boolean; once?: boolean; team?: boolean
   opens?: string | null; closes?: string | null; max?: number | null; closed?: string; redirect?: string; notify?: string[]; position?: string | null
   quiz?: boolean; release?: 'now' | 'later'; missed?: boolean; answers?: boolean; pass?: number | null
 }
@@ -52,6 +54,19 @@ export function nextPage(P: Page[], at: number, a: Answers): number | null {
 }
 /** The questions a person actually meets on their way through. Anything they skipped past does not count. */
 export function route(items: Item[], a: Answers): Item[] { const P = pages(items), out: Item[] = []; let at: number | null = 0; while (at !== null) { out.push(...P[at]!.items.filter((i) => isQuestion(i) && shown(i, a))); at = nextPage(P, at, a) } return out }
+
+/** One screen of a form: a question, with any text or picture that comes just before it. */
+export type Step = { key: string; page: number; notes: Item[]; q: Item | null }
+/** The screens somebody meets with the answers they have given so far, in order. */
+export function steps(P: Page[], a: Answers): Step[] {
+  const out: Step[] = []; let at: number | null = P.length ? 0 : null
+  while (at !== null) { let notes: Item[] = []; for (const i of P[at]!.items) { if (!shown(i, a)) continue; if (!isQuestion(i)) notes.push(i); else { out.push({ key: i.id, page: at, notes, q: i }); notes = [] } } if (notes.length) out.push({ key: notes[0]!.id, page: at, notes, q: null }); at = nextPage(P, at, a) }
+  return out
+}
+/** About how long a form takes, in whole minutes. A choice is quick, writing and attaching take longer. */
+export const minutes = (items: Item[]) => Math.max(1, Math.round(items.filter((i) => isQuestion(i) && !i.show).reduce((n, i) => n + (i.type === 'long' ? 60 : i.type === 'voice' ? 90 : FILES.includes(i.type) ? 35 : ['grid', 'checkgrid', 'rank'].includes(i.type) ? 40 : CHOICE.includes(i.type) || NUMERIC.includes(i.type) ? 7 : 14), 0) / 60))
+/** The question that asks for a picture of the person, never one that asks for an ID. */
+export const shownFace = (i: Item) => i.type === 'file' && (i.kinds ?? []).length > 0 && i.kinds!.every((k) => k === 'picture') && /\b(face|selfie|headshot|passport photo|(photo|picture) of (you|yourself))\b/i.test(i.label) && !/\b(id|nin|licen[cs]e|slip)\b/i.test(i.label)
 
 /** Checks one answer. Gives back the tidied answer, or a sentence saying what is wrong. */
 export function read(i: Item, raw: Answer): { v?: Answer; error?: string } {

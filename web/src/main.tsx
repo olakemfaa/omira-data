@@ -109,7 +109,7 @@ function App() {
   else if (!s.user) body = path === '/request' && s.site.requests ? <Request /> : <SignIn />
   else if (finish) body = <Finish />
   else body = <Shell brain={<Conversation />}><Safe at={path}><Suspense fallback={<Pulse full />}><Page path={path} /></Suspense></Safe></Shell>
-  return <>{!shared && !!(form || token || !s.user || s.site.setup || finish) && <div className="privacy-standalone"><PrivacyButton /></div>}<Visit path={shared ? `/${shared}` : path} /><Safe at={path}><Suspense fallback={<Pulse full />}>{body}</Suspense></Safe><Toasts /></>
+  return <>{!shared && !form && !!(token || !s.user || s.site.setup || finish) && <div className="privacy-standalone"><PrivacyButton /></div>}<Visit path={shared ? `/${shared}` : path} /><Safe at={path}><Suspense fallback={<Pulse full />}>{body}</Suspense></Safe><Toasts /></>
 }
 watchInstall(); paint(); void refresh(); createRoot(document.getElementById('root')!).render(<App />)
 if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { if (String(e.data.go).includes('workspace=icl')) location.assign(e.data.go); else go(e.data.go) } })

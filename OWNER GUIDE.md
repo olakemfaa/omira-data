@@ -23,6 +23,8 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 | Call recordings, scores and results | Sales, Calls and reviews |
 | Job applications and filters | Team, Hiring |
 | Make any form, with its statistics | Team, Forms |
+| See a form the way people see it (nothing is sent) | Open the form, Preview |
+| Go back to all questions on one page, or change the color | Open the form, Settings and sharing |
 | Salaries in dollars and naira | Money, Payroll |
 | Old Nigerian payments from MIRODATA, with receipts | Money, Payroll, Archive tab |
 | Who has no photo, emergency contact, pinned home or signed agreement | Team, Nigerian staff |
