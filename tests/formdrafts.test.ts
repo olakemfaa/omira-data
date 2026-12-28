@@ -48,5 +48,10 @@ test('after 12 hours everything is deleted', async () => {
   for (const r of [await call('GET', `va/draft/${key}`), await call('POST', 'va/draft', { key, answers: { name: 'x' } }), await send({ answers: '{"name":"Adaeze Example"}', draft: key })]) { assert.equal(r.s, 410); assert.match(r.said, /12 hours.*start again/) }
   clearDrafts(); assert.equal(folders(), n - 1); assert.equal(db.count('SELECT COUNT(*) n FROM form_drafts WHERE expires_at<=?', db.now()), 0)
 })
+test('a video on the form plays for anybody, and only the one that is on it', async () => {
+  const { store } = await import('../server/files.ts'), on = store({ name: 'example.mp4', data: Buffer.alloc(5000, 1) } as any, { resource: 'forms', recordId: 'b' } as any), loose = store({ name: 'old.mp4', data: Buffer.alloc(5000, 2) } as any, { resource: 'forms', recordId: 'b' } as any); db.run('UPDATE forms SET items=? WHERE id=?', JSON.stringify([ITEMS[0], { id: 'x', type: 'video', label: 'Example', film: on.id }]), 'b')
+  const get = (p: string, h = {}) => fetch(`${url}/api/f/${p}`, { headers: h }), r = await get(`other/film/${on.id}`, { range: 'bytes=0-99' }); assert.equal(r.status, 206); assert.equal(r.headers.get('content-type'), 'video/mp4'); assert.equal((await r.arrayBuffer()).byteLength, 100)
+  assert.equal((await get(`other/film/${loose.id}`)).status, 404); assert.equal((await get(`va/film/${on.id}`)).status, 404); const cv = db.one("SELECT id FROM files WHERE resource='applicants' LIMIT 1")!; assert.equal((await get(`va/film/${cv.id}`)).status, 404, 'never an applicant\'s file')
+})
 test('a closed form saves nothing', async () => { db.run("UPDATE forms SET status='Closed' WHERE id='va'"); assert.equal((await call('POST', 'va/draft', { answers: { name: 'x' } })).s, 403) })
 test('the last step comes after every other question', () => { const P = pages(ITEMS), L = steps(P, {}); assert.deepEqual(L.map((s) => s.key), ['name', 'cv', 'vid']); assert.deepEqual(L.map((s) => !!P[s.page]!.section?.after), [false, false, true]) })

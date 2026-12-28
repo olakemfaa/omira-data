@@ -26,7 +26,7 @@ export type Item = {
   options?: string[]; other?: boolean; shuffle?: boolean; pics?: Record<string, string>; go?: Record<string, string>
   rows?: string[]; oneEach?: boolean; min?: number; max?: number; step?: number; low?: string; high?: string; icon?: 'star' | 'heart' | 'thumb'
   files?: number; mb?: number; kinds?: (keyof typeof FILE_KINDS)[]; rule?: Rule; show?: Show
-  points?: number; correct?: string[]; right?: string; wrong?: string; url?: string; next?: string; maps?: string
+  points?: number; correct?: string[]; right?: string; wrong?: string; url?: string; /** On a video: one uploaded to this form, in place of YouTube. */ film?: string; next?: string; maps?: string
   /** On a section: people only find out about this part once everything before it is answered. */ after?: boolean; /** On a file question: the longest video, in seconds. */ secs?: number
 }
 export type Settings = {
