@@ -63,7 +63,9 @@ Double-click **OMIRA DATA** on the desktop. The first time, it asks you to creat
 ## Calls and results
 
 - **Sales → Calls → Calling numbers** shows each active setter's progress today. One meeting booked meets the daily requirement even before 160 dials. The dialer shows campaign targets separately. A day entered by hand replaces the automatic totals for that person.
-- Press **Call** beside a number. With Zoom Phone connected the call happens inside the app, from the number of the person signed in. Zoom matches people by the email of their account. Without it, the call opens in this device's phone app.
+- Press **Call** beside a number. The call is controlled from the Zoom phone inside OMIRA DATA, from the number of the person signed in. Zoom matches people by the email of their account. To use this device's phone app instead, turn off **Make calls inside the app** in Admin, Connections.
+- **Each caller, once:** sign in to the Zoom phone shown beside the dialer. Keep the Zoom app open and signed in to the same account on the computer. It carries the sound and can stay minimized. A Zoom admin must also approve this app's address. The steps are in Admin, Connections.
+- **If Zoom does not start a call,** the app says so after a few seconds. Fix the sign-in and press **Try again**, or press **The call did not start**, which does not count as a dial.
 - **Every call needs a result.** Nobody answering is filed at once. After a conversation, the AI listens to Zoom's recording, usually a few minutes later, and files the result. If a date is missing, it waits in the phone panel and asks for it. You can always choose the result yourself.
 - **Follow up** asks for the date. **Not interested** comes back in 3 months. **Meeting booked** asks for the details and goes in the calendar.
 - A business moves from its data sheet to Leads once somebody has spoken to them.
@@ -90,7 +92,7 @@ Check important numbers on the page itself. The free AI is less clever than paid
 ## Still needs you
 | What | Cost | Why |
 |---|---|---|
-| Connect Zoom: Admin, Connections | Needs Zoom Phone for calls inside the app and automatic recordings. Check the current price with Zoom | Until then the dialer opens the phone app, and you can upload recordings by hand |
+| Connect Zoom: Admin, Connections | Needs Zoom Phone for calls inside the app and automatic recordings. Check the current price with Zoom | Until then calls cannot be placed inside the app, and you can upload recordings by hand |
 | Fixed web address and hosting | Paid | A link that never changes, iPhone notifications, and it works when this computer is off |
 | Claude key: Admin, Connections | Paid per use | Smarter, faster Brain and dependable app fixes |
 | Second backup: Admin, Settings | Free | Choose a passphrase and it keeps an encrypted copy in OneDrive. Keep the passphrase safe. Nobody can recover it |
