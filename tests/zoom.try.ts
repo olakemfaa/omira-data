@@ -227,8 +227,14 @@ try {
     // Chrome to route pointer input to it before making exactly one real click.
     const end=frame.getByTitle('End call')
     await panel.locator('iframe').waitFor()
-    await end.hover()
-    await frame.locator('button[title="End call"]:hover').waitFor({timeout:3000})
+    // One movement can land while the panel is still settling on a slow machine,
+    // and nothing moves the pointer again. Keep moving it, as a hand would.
+    const under=frame.locator('button[title="End call"]:hover')
+    for(let i=0;;i++){
+      await end.hover({position:{x:6+i%4,y:6}})
+      if(await under.waitFor({timeout:700}).then(()=>true,()=>false)) break
+      assert.ok(i<9,'The pointer never reached the embedded end button')
+    }
     await end.click()
     assert.equal(await hangs(),1,'The embedded end button must receive exactly one click')
   }
