@@ -155,7 +155,13 @@ try {
   assert.equal(firstNumber,'2015550112')
   await event('ended','unrelated',firstNumber,'inbound')
   await event('ended','wrong','2015550100')
+  // Zoom stays silent, as it does with no signed-in device. The panel opens and says what to do.
+  const silent=page.getByRole('alert').filter({hasText:'Zoom has not started this call'})
+  await silent.waitFor({state:'visible',timeout:10000})
+  assert.equal(await page.locator('.zoom-box').getAttribute('aria-hidden'),'false')
   await event('connected','manual',firstNumber)
+  await silent.waitFor({state:'detached'})
+  await page.getByRole('button',{name:'Minimize Zoom Phone'}).click()
   await page.waitForFunction(()=>document.title==='Manual dial | OMIRA DATA')
   const hangs = () => frame.evaluate(()=>(window as any).hangs)
   const keys = () => frame.evaluate(()=>(window as any).keys)

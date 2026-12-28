@@ -20,6 +20,7 @@ type Dial = {
   terminal?: 'ended' | 'missed'
   saving?: Promise<void>
   timeout?: number
+  silent?: boolean
 }
 let frame: Window | null = null
 let current: Dial | undefined
@@ -119,9 +120,9 @@ let outdated=false
 const details=()=>({outdated, campaign:!!current?.campaign, number:current?.number, verifying:!!writing,
   reviews:[...recovery.values()].filter(c=>c.zoom_recovery==='idle' || (!c.zoom_recovery && !c.provider_id && c.end_source==='person')),
   checks:[...recovery.values()].filter(waiting), others:[...otherLines.entries()]})
-let status = { ...details(), ready, id: '', bound: false, connected: false, ending: false, blocked:false, retry:false, saving:false, keypadFailed:false }
+let status = { ...details(), ready, id: '', bound: false, connected: false, ending: false, blocked:false, retry:false, saving:false, keypadFailed:false, silent:false }
 function publish() {
-  const flags = { ...details(), blocked: blocked(), retry: !!current?.terminal, saving: !!current?.saving, keypadFailed:!!current?.keypadFailed }
+  const flags = { ...details(), blocked: blocked(), retry: !!current?.terminal, saving: !!current?.saving, keypadFailed:!!current?.keypadFailed, silent:!!current?.silent && !current.zoomId }
   status = { ...flags, ready: ready && !flags.blocked && !flags.retry && !current?.interference && !current?.lostControls, id: current?.id || '', bound: !!current?.zoomId, connected: !!current?.connected, ending: !!current?.ending }
   for (const notify of listeners) notify()
 }
@@ -235,8 +236,11 @@ export function startZoom(id:string,number:string,campaign:boolean,caution=false
   publish()
   call.timeout=window.setTimeout(()=>{
     if(current !== call || call.zoomId) return
-    toast('Zoom has not confirmed the call. Check the Phone tab in Zoom Workplace for a permission prompt.',{bad:true})
-  },15000)
+    // Zoom reports "No available device" only inside its own panel, so bring that forward.
+    call.silent=true
+    publish()
+    showZoom()
+  },8000)
   try { frame!.postMessage({type:'zp-make-call',data:{number,autoDial:true}},zoomOrigin) }
   catch (error) { cancelZoom(id,false); throw error }
 }

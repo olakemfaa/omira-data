@@ -57,6 +57,7 @@ function ZoomWindow({ shown }: { shown: boolean }) {
   return <div className={shown ? 'zoom-box' : 'zoom-box away'} aria-hidden={!shown} inert={!shown}>
     <div className="row"><strong>{line.id ? 'End call & keypad' : 'Zoom Phone'}</strong><Icon icon={ChevronDown} label="Minimize Zoom Phone" onClick={()=>window.dispatchEvent(new Event('zoom-collapse'))} /></div>
     {line.id && <small className="zoom-end-hint" role="status">{line.ending ? 'Check the number, then press the red phone below to finish. Omira waits for the call to end.' : 'Check the number before using the keypad or the red phone below.'}</small>}
+    {line.silent && <div className="zoom-end-hint" role="alert"><b>Zoom has not started this call.</b> If it says “No available device”, open Zoom Workplace on this computer and sign in with the same account as here. Also check its Phone tab for a permission prompt. Zoom Workplace carries the sound, so keep it open.</div>}
     {line.outdated && <small role="alert">Use a compatible Omira Call Controls extension (1.0.2 or later in 1.0). Use the panel until then.</small>}
     {line.id && !line.retry && <details className="zoom-end-hint" key={line.id}>
       <summary>Already ended in Zoom?</summary>
