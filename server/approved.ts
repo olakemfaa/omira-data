@@ -6,6 +6,9 @@ import { all, insert, json, now, one, run, tx, update, uuid } from './db.ts'
 import { level, need, peopleWith, type Actor } from './auth.ts'
 import { after, ageOf, before, getRow, keepHistory, save } from './crud.ts'
 import { dropFile, kept, store, storeFrom } from './files.ts'
+import { bringFiles } from './fromapplication.ts'
+import { clientFrom } from './newclient.ts'
+import { clientOf } from './vapath.ts'
 import { locate, ngState } from './geo.ts'
 import type { Route } from './http.ts'
 import { notify } from './notify.ts'
@@ -45,7 +48,13 @@ before.approved_vas = (_a, s, o) => {
   }
 }
 /** Whatever they attached to their application comes along, so nobody has to upload it twice. */
-after.approved_vas = (a, r, o) => { if (o || !r.applicant_id || level(a, 'candidates') < 1) return; for (const f of all("SELECT name, type, size, sha FROM files WHERE resource='applicants' AND record_id=? AND deleted_at IS NULL", r.applicant_id)) insert('files', { id: uuid(), ...f, resource: 'approved_vas', record_id: r.id, created_by: a.userId, created_at: now() }); const cv = all("SELECT id, name FROM files WHERE resource='approved_vas' AND record_id=? AND deleted_at IS NULL", r.id).find((f) => CV.test(f.name) && /(^|[^a-z])(cv|resume|r\u00e9sum\u00e9|curriculum)([^a-z]|$)/i.test(f.name)); if (cv) update('approved_vas', r.id, { cv_id: cv.id, has_cv: 1 }); const vid = one("SELECT id FROM files WHERE resource='approved_vas' AND record_id=? AND type LIKE 'video/%' AND deleted_at IS NULL ORDER BY size DESC LIMIT 1", r.id); if (vid) update('approved_vas', r.id, { video_id: vid.id, has_video: 1 }) }
+after.approved_vas = (a, r, o) => { if (o || !r.applicant_id || level(a, 'candidates') < 1) return; const p = one('SELECT id, stage FROM applicants WHERE id=?', r.applicant_id); if (p && !['Approved', 'Hired'].includes(p.stage)) { update('applicants', p.id, { stage: 'Approved', updated_at: now() }); keepHistory(a, 'applicants', p.id, 'changed', { stage: [p.stage, 'Approved'] }) } for (const f of all("SELECT name, type, size, sha FROM files WHERE resource='applicants' AND record_id=? AND deleted_at IS NULL", r.applicant_id)) insert('files', { id: uuid(), ...f, resource: 'approved_vas', record_id: r.id, created_by: a.userId, created_at: now() }); bringFiles(a, r.id, r.applicant_id) }
+
+/** An intro video that was added to an application later also reaches their profile here, when it has none yet. */
+export function giveVideo(a: Actor, applicantId: string, fileId: string) {
+  const v = level(a, R.module) >= 3 ? one('SELECT * FROM approved_vas WHERE applicant_id=? AND deleted_at IS NULL AND video_id IS NULL', applicantId) : null, f = v && !v.video_link ? one('SELECT name, type, size, sha FROM files WHERE id=?', fileId) : null; if (!v || !f) return false
+  const id = uuid(); insert('files', { id, ...f, resource: R.key, record_id: v.id, created_by: a.userId, created_at: now() } as any); setFile(a, v, 'video', id); return true
+}
 
 /** When an assignment starts or ends anywhere in the app, the person here follows it. */
 export function vaFollows(staffId: string | null | undefined) {
@@ -59,7 +68,7 @@ after.staff = (_a, r, o) => { if (!o || r.status === o.status || (r.status !== '
 const may = (a: Actor, id: string) => { const v = getRow(a, R, id, true); if (v.deleted_at) throw notFound('That approved VA'); return v }
 /** The old picture or video goes, unless another record uses the same file. */
 function drop(id: string | null) { for (const f of all('SELECT id, sha FROM files WHERE id=? AND deleted_at IS NULL', id ?? '-')) { update('files', f.id, { deleted_at: now() }); dropFile(f.sha) } }
-const setFile = (a: Actor, v: any, what: 'photo' | 'video' | 'cv', id: string | null) => tx(() => {
+export const setFile = (a: Actor, v: any, what: 'photo' | 'video' | 'cv', id: string | null) => tx(() => {
   const col = what === 'photo' ? 'photo' : `${what}_id`, had = v[col]; update('approved_vas', v.id, { [col]: id, [`has_${what}`]: id ? 1 : 0, updated_at: now() }); if (had && had !== id) drop(had)
   keepHistory(a, 'approved_vas', v.id, `${!id ? 'removed' : had ? 'replaced' : 'added'} the ${what === 'photo' ? 'picture' : what === 'cv' ? 'CV' : 'intro video'}`, {})
 })
@@ -92,11 +101,14 @@ export function approvedRoutes(route: Route) {
     base: P, kinds: VIDEO, largest: 2 * 1024 ** 3, word: 'video', may, wrongKind: (n) => `"${n}" is not a video this app can keep. Use an MP4 or MOV file.`, tooBig: 'That video is larger than 2 GB. Send a shorter or smaller one.',
     finish: async (a, u) => { const v = may(a, u.record), f = await storeFrom(partFile(u.id), u.name, { resource: R.key, recordId: v.id, by: a.userId }); setFile(a, v, 'video', f.id); return { file: f.id, name: v.name } },
   })
-  route('POST', `${P}/assign`, { about: 'Assigned an approved VA to a client', kind: 'ops', body: z.object({ client_id: z.string().min(1).max(80), status: z.enum(['Trial', 'Active']), role: z.string().trim().max(120).optional(), start_date: z.string().regex(/^\d{4}-\d\d-\d\d$/).optional(), days: z.array(z.enum(WEEK as [string, ...string[]])).max(7).optional(), shift_start: z.string().regex(/^\d\d:\d\d$/).optional(), shift_end: z.string().regex(/^\d\d:\d\d$/).optional(), timezone: z.enum(TIMEZONES as [string, ...string[]]).optional() }) }, (a, q) => {
-    need(a, 'assistants', 3); if (inIcl()) throw new AppError(409, 'business', 'Switch to Omira first. Approved VAs work for Omira clients.'); const v = may(a, q.params.id!), b = q.body, client = one('SELECT id, name FROM clients WHERE id=? AND deleted_at IS NULL', b.client_id); if (!client) throw new AppError(422, 'client', 'Choose the client from the list.'); if (v.status === GONE) throw new AppError(409, 'gone', `${v.name} is marked as no longer available.`)
+  route('POST', `${P}/assign`, { about: 'Assigned an approved VA to a client', kind: 'ops', body: z.object({ client_id: z.string().max(80).nullish(), shortlist_id: z.string().max(80).nullish(), status: z.enum(['Trial', 'Active']), role: z.string().trim().max(120).optional(), start_date: z.string().regex(/^\d{4}-\d\d-\d\d$/).optional(), days: z.array(z.enum(WEEK as [string, ...string[]])).max(7).optional(), shift_start: z.string().regex(/^\d\d:\d\d$/).optional(), shift_end: z.string().regex(/^\d\d:\d\d$/).optional(), timezone: z.enum(TIMEZONES as [string, ...string[]]).optional() }) }, (a, q) => {
+    need(a, 'assistants', 3); if (inIcl()) throw new AppError(409, 'business', 'Switch to Omira first. Approved VAs work for Omira clients.'); const v = may(a, q.params.id!), b = q.body, sl = !b.client_id && b.shortlist_id && level(a, 'shortlists') >= 2 ? one('SELECT * FROM shortlists WHERE id=? AND deleted_at IS NULL', b.shortlist_id) : null
+    // Straight from a shortlist: the business it was made for, which becomes a client now if it was not one yet.
+    let client = b.client_id ? one('SELECT id, name FROM clients WHERE id=? AND deleted_at IS NULL', b.client_id) : sl ? clientOf(sl) : null; if (!client && !sl) throw new AppError(422, 'client', 'Choose the client from the list.'); if (!client && level(a, 'clients') < 3) throw new AppError(403, 'client', `${sl!.business || sl!.contact_name} is not on Clients yet. Ask somebody who can add clients.`); if (v.status === GONE) throw new AppError(409, 'gone', `${v.name} is marked as no longer available.`)
     const had = onTeam(v); if (had?.status === 'Former') throw new AppError(409, 'former', `${had.name} is a former team member. Bring them back on Team members first.`)
-    if (had && one(`SELECT 1 x FROM placements WHERE staff_id=? AND client_id=? AND ${LIVE}`, had.id, client.id)) throw new AppError(409, 'already', `${v.name} already works for ${client.name}.`)
+    if (had && client && one(`SELECT 1 x FROM placements WHERE staff_id=? AND client_id=? AND ${LIVE}`, had.id, client.id)) throw new AppError(409, 'already', `${v.name} already works for ${client.name}.`)
     const made = tx(() => {
+      if (!client) { const id = clientFrom(a, { lead_id: sl!.lead_id, name: sl!.business || sl!.contact_name, contact_name: sl!.contact_name, phone: sl!.phone, email: sl!.email }); client = one('SELECT id, name FROM clients WHERE id=?', id)!; keepHistory(a, 'clients', id, 'added', {}); update('shortlists', sl!.id, { client_id: id }) }
       let staff = had?.id as string | undefined
       if (!staff) {
         staff = uuid(); const pic = v.photo ? one('SELECT name, type, size, sha FROM files WHERE id=? AND deleted_at IS NULL', v.photo) : null, photo = pic ? uuid() : null

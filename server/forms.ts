@@ -10,6 +10,7 @@ import { ask, askJson } from './engines.ts'
 import { adopt, fileRow, store, stream } from './files.ts'
 import { draftOf, draftRoutes, draftSent, fileFits, ready, typeFor } from './formdrafts.ts'
 import { locate, ngState, placeOf } from './geo.ts'
+import { withVideo } from './introvideo.ts'
 import { formsLink, linkOff, linkOn } from './door.ts'
 import { csv, limit, sendFile, type Route } from './http.ts'
 import { notify } from './notify.ts'
@@ -136,10 +137,10 @@ function checks(row: any, items: Item[], A: Answers) {
 export function formRoutes(route: Route) {
   route('GET', '/api/applicants/:id/application', {}, (a, q) => {
     const row = getRow(a, byKey.applicants!, q.params.id!), r = one('SELECT * FROM form_responses WHERE applicant_id=? AND deleted_at IS NULL ORDER BY at DESC LIMIT 1', row.id), f = r ? one('SELECT * FROM forms WHERE id=?', r.form_id) : null
-    if (!r || !f) { const old = json<any[]>(row.answers, []), items = old.map((x, i) => ({ ...x, id: x.id ?? `a${i}`, type: x.type ?? 'text' })) as Item[], A = Object.fromEntries(old.map((x, i) => [x.id ?? `a${i}`, x.value])) as Answers; return { at: row.created_at, items, answers: A, ...checks(row, items, A) } }
+    if (!r || !f) { const old = json<any[]>(row.answers, []), items = old.map((x, i) => ({ ...x, id: x.id ?? `a${i}`, type: x.type ?? 'text' })) as Item[], A = Object.fromEntries(old.map((x, i) => [x.id ?? `a${i}`, x.value])) as Answers; return { at: row.created_at, ...checks(row, items, A), ...withVideo(a, row, items, A, []) } }
     if (!r.seen_at && level(a, 'candidates') >= 2) update('form_responses', r.id, { seen_at: now() })
-    const A = json<Answers>(r.answers, {}), items = walk(json<Item[]>(f.items, []), A), parts: Record<string, string> = {}; let s = ''; for (const i of json<Item[]>(f.items, [])) { if (i.type === 'section') s = i.label; else if (s) parts[i.id] = s }
-    return { at: r.at, seconds: r.seconds, form: f.title, form_id: f.id, response_id: r.id, items, parts, answers: A, ...checks(row, items, A) }
+    const A = json<Answers>(r.answers, {}), form = json<Item[]>(f.items, []), items = walk(form, A), parts: Record<string, string> = {}; let s = ''; for (const i of form) { if (i.type === 'section') s = i.label; else if (s) parts[i.id] = s }
+    return { at: r.at, seconds: r.seconds, form: f.title, form_id: f.id, response_id: r.id, parts, ...checks(row, items, A), ...withVideo(a, row, items, A, form) }
   })
   seedForms(); const M = { needs: ['forms', 1] as ['forms', 1] }, K = { ...M, kind: 'people' as const }
   // ---- The public side ----

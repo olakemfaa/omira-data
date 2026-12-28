@@ -138,7 +138,7 @@ export const LEFT_REASONS = ['Price', 'Quality of work', 'Assistant left or was 
 export const FOLLOW_KINDS = ['Callback', 'Rebook', 'Next step', 'Proposal', 'Email reply', 'Hiring now'] as const
 /** What has already happened with an applicant, kept apart from the stage so it is never lost when the stage changes. */
 export const INTERVIEW = ['Interviewed: moving forward', 'Interviewed: not moving forward', 'Interviewed: no decision yet', 'Contacted: not interviewed', 'On the contact list', 'Not contacted yet']
-export const HIRING_STAGES = ['New', 'Shortlisted', 'Interview scheduled', 'Interviewed', 'Skills test', 'Talent pool', 'Hired', 'Rejected']
+export const HIRING_STAGES = ['New', 'Shortlisted', 'Interview scheduled', 'Interviewed', 'Skills test', 'Talent pool', 'Approved', 'Hired', 'Rejected']
 
 /** What every interview is rated on, 1 to 5 each, with the reason written down. Ten of them make a score out of 50. */
 export const SCORECARD: { k: string; label: string; about: string }[] = [

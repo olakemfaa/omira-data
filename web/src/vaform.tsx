@@ -3,12 +3,12 @@ import { useDraft } from './drafts.tsx'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Camera, FileText, Film, X } from 'lucide-react'
 import { byKey, NG_STATES, type Field as F } from '../../shared/schema.ts'
-import { api, can, oops, size, stale, toast, usd, useAct } from './lib.ts'
+import { api, can, oops, size, stale, toast, useAct } from './lib.ts'
 import { Alert, Avatar, Button, Card, Confirm, Control, Dialog, Drop, Field, Icon, Pick, RefPick } from './ui.tsx'
 import { sendRecording } from './interviews.tsx'
 
 export const PICTURES = 'image/jpeg,image/png,image/webp', VIDEOS = '.mp4,.mov,.webm,.mkv,.3gp,video/mp4,video/quicktime,video/webm'
-export const freshVas = () => stale('/api/r/approved_vas', '/api/approved-vas', '/api/stats', '/api/r/applicants')
+export const freshVas = () => stale('/api/r/approved_vas', '/api/approved-vas', '/api/stats', '/api/r/applicants', '/api/va-path', '/api/shortlists')
 export const sendVideo = (id: string, f: File) => sendRecording(id, f, { base: `/api/approved-vas/${id}`, what: 'intro video', done: () => { toast('Intro video uploaded'); freshVas() } })
 /** Phone pictures are several megabytes. A smaller copy looks the same here and arrives in a second. */
 export async function smaller(f: File, most = 1200): Promise<File> {
@@ -22,13 +22,12 @@ export const sendCv = async (id: string, f: File) => { const b = new FormData();
 export const sendPhoto = async (id: string, f: File) => { const b = new FormData(); b.append('file', await smaller(f)); await api('POST', `/api/approved-vas/${id}/photo`, b); freshVas() }
 
 /** What the application and the interview already say, so nobody types it twice. */
-async function fromApplication(id: string) {
-  const p = (await api('GET', `/api/r/applicants/${id}`)).row, words = String(p.name ?? '').trim().split(/\s+/), o: any = { applicant_id: id, applicant_id__name: p.name, first_name: words[0] ?? '', last_name: words.slice(1).join(' ') }
-  for (const k of ['email', 'phone', 'whatsapp', 'gender', 'birthday', 'address', 'city', 'state', 'country', 'skills', 'experience', 'education', 'internet', 'power', 'computer', 'can_start']) if (p[k] !== null && p[k] !== undefined && p[k] !== '' && !(Array.isArray(p[k]) && !p[k].length)) o[k] = p[k]
-  if (p.us_hours !== null && p.us_hours !== undefined) o.us_hours = p.us_hours; if (p.pay_expected) o.notes = `On their application they asked for ${usd(p.pay_expected)} a month.`
-  if (can('interviews', 2)) { const i = (await api('GET', `/api/r/interviews?f.applicant_id=${id}&size=1&sort=-held_at`)).rows[0]; if (i) Object.assign(o, { interviewed_on: String(i.held_at ?? '').slice(0, 10) || undefined, interviewer_id: i.interviewer_id ?? undefined, interviewer_id__name: i.interviewer_id__name, ...(i.total !== null ? { interview_score: i.total } : {}) }) }
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined))
-}
+const fromApplication = (id: string) => api('GET', `/api/applicants/${id}/as-va`)
+/** Phone pictures are large. The profile keeps a lighter copy of the one from the application. It is already there if this does not work. */
+async function lighter(id: string, pic: { id: string; name: string; size: number } | null) { if (!pic || pic.size < 1.5e6) return; try { const f = await smaller(new File([await (await fetch(`/api/files/${pic.id}`)).blob()], pic.name)); if (f.size < pic.size) { await sendPhoto(id, f) } } catch { /* the full-size picture stays */ } }
+/** One tap: the whole application becomes an approved VA. */
+export async function approveNow(applicant: string) { const v = await api('POST', `/api/applicants/${applicant}/approve`); freshVas(); void lighter(v.id, v.photo); return v as { id: string; name: string } }
+export async function fillFrom(id: string) { const r = await api('POST', `/api/approved-vas/${id}/fill`); freshVas(); void lighter(id, r.photo); return r.filled as number }
 
 const PARTS: [string, string, string[]][] = [
   ['Who they are', '', ['first_name', 'last_name', 'birthday', 'gender', 'phone', 'whatsapp', 'email', 'telegram']],

@@ -24,11 +24,11 @@ export function adopt(f: { path: string; name: string; sha: string; size: number
   if (storagePaused()) throw pausedError(); const type = o.type ?? typeOf(f.name), p = pathOf(f.sha); if (!existsSync(p)) { mkdirSync(dirname(p), { recursive: true }); try { linkSync(f.path, p) } catch { copyFileSync(f.path, p) } } if (r2On()) pushSoon(f.sha); const id = uuid(); insert('files', { id, name: f.name, type, size: f.size, sha: f.sha, resource: o.resource, record_id: o.recordId, created_by: null, created_at: now() }); return { id, name: f.name, type, size: f.size }
 }
 /** Files that came in pieces: moved into place without reading all of it into memory. The temporary file is used up. */
-export async function storeFrom(tmp: string, name: string, o: { resource: string; recordId: string; by?: string | null }) {
+export async function storeFrom(tmp: string, name: string, o: { resource: string; recordId: string; by?: string | null; type?: string }) {
   if (storagePaused()) { rmSync(tmp, { force: true }); throw pausedError() }
   const ext = /\.([\w]{1,5})$/.exec(name)?.[1]?.toLowerCase() ?? ''; if (BAD.test(name) || !TYPES[ext]) throw new AppError(415, 'file_type', `"${name}" is not a kind of file that can be kept here.`)
   const hash = createHash('sha256'); for await (const c of createReadStream(tmp)) hash.update(c as Buffer); const h = hash.digest('hex'), p = pathOf(h), size = statSync(tmp).size
-  if (existsSync(p)) rmSync(tmp, { force: true }); else { mkdirSync(dirname(p), { recursive: true }); renameSync(tmp, p) } if (r2On()) pushSoon(h); const id = uuid(); insert('files', { id, name, type: TYPES[ext], size, sha: h, resource: o.resource, record_id: o.recordId, created_by: o.by ?? null, created_at: now() }); return { id, name, type: TYPES[ext]!, size }
+  if (existsSync(p)) rmSync(tmp, { force: true }); else { mkdirSync(dirname(p), { recursive: true }); renameSync(tmp, p) } if (r2On()) pushSoon(h); const id = uuid(), type = o.type ?? TYPES[ext]!; insert('files', { id, name, type, size, sha: h, resource: o.resource, record_id: o.recordId, created_by: o.by ?? null, created_at: now() }); return { id, name, type, size }
 }
 /** Whether a file can be opened: on this server, or in R2. */
 export const kept = (h: string) => existsSync(pathOf(h)) || inR2(h)

@@ -36,6 +36,8 @@ export type Settings = {
 }
 export type Answer = any
 export type Answers = Record<string, Answer>
+/** A question that only takes a video, such as an intro video. */
+export const asksVideo = (i: Item) => i.type === 'file' && i.kinds?.length === 1 && i.kinds[0] === 'video'
 export const isQuestion = (i: Item) => !LAYOUT.includes(i.type)
 export const choicesOf = (i: Item) => (i.type === 'yesno' ? ['Yes', 'No'] : i.options ?? [])
 export const OTHER = 'Other: '

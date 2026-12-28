@@ -14,6 +14,7 @@ import { sees, tierOf } from './levels.ts'
 import { rate } from './rules.ts'
 import { leadScores } from './mailcheck.ts'
 import { callFirst } from './callfirst.ts'
+import { asksVideo, type Item } from '../shared/forms.ts'
 import { NOT_RATED, wanted } from '../shared/rating.ts'
 import { KEPT, REF_TABLES, RESOURCES, byKey, type Level, type Field, type Resource } from '../shared/schema.ts'
 
@@ -106,6 +107,8 @@ export function where(a: Actor, r: Resource, q: Record<string, string>) {
     if (key === 'age' && have.has('birthday')) { const n = Number(v); if (!Number.isFinite(n)) continue; w.push("t.birthday IS NOT NULL AND t.birthday<>''"); if (op !== 'lte') { w.push('t.birthday<=?'); p.push(bornBefore(n)) } if (op !== 'gte') { w.push('t.birthday>?'); p.push(bornBefore(n + 1)) } continue }
     if (key === 'born_month' && have.has('birthday')) { w.push('SUBSTR(t.birthday,6,2)=?'); p.push(String(v).padStart(2, '0')); continue }
     if (key === 'review' && r.key === 'applicants' && op === 'eq' && !v.startsWith('(')) { const L = wanted(v), n = L.filter((x) => x !== NOT_RATED), or = [...(n.length ? [`CAST(t.review AS INTEGER) IN (${n.map(() => '?').join(',')})`] : []), ...(L.includes(NOT_RATED) ? ['t.review IS NULL'] : [])]; w.push(or.length ? `(${or.join(' OR ')})` : '0'); p.push(...n.map(Number)); continue }
+    // People whose form asks for an intro video now, and who have none on their application.
+    if (key === 'film' && r.key === 'applicants') { const L = all('SELECT id, items FROM forms').filter((x) => json<Item[]>(x.items, []).some(asksVideo)).map((x) => x.id); w.push(L.length ? `t.form_id IN (${L.map(() => '?').join(',')}) AND NOT EXISTS (SELECT 1 FROM files x WHERE x.resource='applicants' AND x.record_id=t.id AND x.type LIKE 'video/%' AND x.deleted_at IS NULL)` : '0'); p.push(...L); continue }
     if ((!f && !['created_at', 'created_by'].includes(key!)) || (f && !canField(a, f)) || f?.t === 'private') continue
     if (v === '(empty)') w.push(`(t.${key} IS NULL OR t.${key}='')`); else if (v === '(filled)') w.push(`t.${key} IS NOT NULL AND t.${key}<>''`)
     else if (f?.t === 'multi') { const L = v.split('|'), all = op === 'all'; w.push('(' + L.map(() => `t.${key} LIKE ?`).join(all ? ' AND ' : ' OR ') + ')'); p.push(...L.map((x) => '%"' + x.replace(/["%]/g, '') + '"%')) }
