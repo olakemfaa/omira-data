@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'shortlist-early', on: '2026-12-28', page: '/team/shortlists', needs: ['shortlists', 3], title: 'Start a shortlist before you have the VAs', text: 'Choose somebody from your proposals, or search your leads, and save. Add the VAs when you are ready, then send it.' },
   { id: 'form-film', on: '2026-12-28', page: '/forms', needs: ['forms', 3], title: 'Put your own video on a form', text: 'Add a Video to a form and upload it, such as an example for applicants to watch. It plays right on the page.' },
   { id: 'file-back', on: '2026-12-28', page: '/forms', needs: ['forms', 1], title: 'Pictures and PDFs open with a Back button', text: 'A picture or PDF now opens inside the app, on every page. Press Back to return to where you were, tap the picture to make it bigger, or download it. The preview of a form can be closed too.' },
   { id: 'form-last-step', on: '2026-12-28', page: '/forms', needs: ['forms', 1], title: 'Forms save for 12 hours and can end with a video', text: 'People can stop and finish within 12 hours, on the same phone or with a private link. After that they start again. A section can also be a last step, such as an intro video, that nobody sees until every other question is answered. Watch the video on the application.' },
