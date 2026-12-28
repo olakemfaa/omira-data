@@ -4,6 +4,10 @@ import { oops } from './lib.ts'
 import { Button, Icon } from './ui.tsx'
 import { confirmZoomEnded, resetKeypad, showZoom, useZoomLine, waitForZoom, zoomTone } from './zoomphone.ts'
 
+/** Zoom was asked to call and has said nothing, as happens without a signed-in desktop app. */
+export function ZoomSilent() {
+  return <div role="alert"><b>Zoom has not started this call.</b> Open Zoom Workplace on this computer, signed in to the same account as the Zoom panel. If its Phone tab asks to confirm the call, press Call there. It carries the sound, so keep it open. It can stay minimized.</div>
+}
 const labels = ['','','ABC','DEF','GHI','JKL','MNO','PQRS','TUV','WXYZ']
 export function ZoomControls({ id, full = false, hang }: { id:string; full?:boolean; hang?:()=>void }) {
   const line = useZoomLine(), pad = useRef<HTMLDivElement>(null), name = useId()
@@ -36,6 +40,7 @@ export function ZoomControls({ id, full = false, hang }: { id:string; full?:bool
     {!line.saving && <small>Call ended. Save it before dialing again.</small>}
   </div>
   if (!line.ready || line.id !== id || !line.bound) return <div className="row wrap">
+    {line.silent && line.id===id && <ZoomSilent />}
     <Button icon={PhoneOff} className="omira-hang" onClick={showZoom}
       title="Open the phone inside Omira, then press the red phone to hang up">End call &amp; keypad</Button>
     {full && <small className="soft">Use the red phone in the panel to hang up here.</small>}

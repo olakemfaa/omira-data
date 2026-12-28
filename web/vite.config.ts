@@ -11,17 +11,27 @@ function helperZip() {
     return [file, Buffer.from(text.replace(/\r?\n/g, '\r\n'))]
   })))
 }
+// The same reviewed files as phone-controls, in one folder that Chrome can load.
+function controlsZip() {
+  return zipSync(Object.fromEntries(['manifest.json', 'controls.js'].map(file =>
+    ['omira-call-controls/' + file, new Uint8Array(readFileSync(new URL('../phone-controls/' + file, import.meta.url)))])))
+}
 // "npm run build" makes the screens. While building, "npx vite web" shows them live next to a running server.
 export default defineConfig({
   plugins: [react(), {
     name: 'omira-dialer-helper',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'omira-dialer-helper.zip', source: helperZip() })
+      this.emitFile({ type: 'asset', fileName: 'omira-call-controls.zip', source: controlsZip() })
     },
     configureServer(server) {
       server.middlewares.use('/omira-dialer-helper.zip', (_req, res) => {
         res.setHeader('Content-Type', 'application/zip')
         res.end(helperZip())
+      })
+      server.middlewares.use('/omira-call-controls.zip', (_req, res) => {
+        res.setHeader('Content-Type', 'application/zip')
+        res.end(controlsZip())
       })
     },
   }],

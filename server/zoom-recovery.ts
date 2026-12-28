@@ -18,8 +18,9 @@ export function guardZoom(user:string, number:string) {
       throw new AppError(409,'unresolved','This number has an unresolved Zoom attempt. Check its call history before redialing. Open the phone dock to review it.')
   }
   // An untimed Smart Embed event cannot distinguish a released attempt
-  // from a redial. Use explicit controls for this exceptional destination.
-  return all("SELECT number FROM calls WHERE user_id=? AND zoom_cleared_at IS NOT NULL AND provider_id IS NULL AND end_source<>'unsent'",user)
+  // from a redial. Use explicit controls for ten minutes after the
+  // caller checked the old attempt. Later calls to the number work as usual.
+  return all("SELECT number FROM calls WHERE user_id=? AND zoom_cleared_at>? AND provider_id IS NULL AND end_source<>'unsent'",user,new Date(Date.now()-600000).toISOString())
     .some(c=>phoneNorm(c.number)===phoneNorm(number))
 }
 // Include only identifiers already filed for this caller at this destination.

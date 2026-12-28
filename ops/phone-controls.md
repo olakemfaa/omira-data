@@ -1,6 +1,6 @@
 # Omira call controls
 
-For each caller, install the reviewed phone-controls folder in their calling profile once. For a pilot on Chrome, open chrome://extensions, turn on Developer mode, select Load unpacked, and choose the folder containing manifest.json. Keep this copy in a stable location. For broad deployment use your organization's Chrome extension distribution process. Reload Omira when idle after installing or updating. Sign in to Zoom Phone and leave Zoom Workplace running for audio.
+Callers can download the add-on from Manual dial or the dialer, under **Hang up and use the keypad without the Zoom panel**. For each caller, install the reviewed phone-controls folder in their calling profile once. For a pilot on Chrome, open chrome://extensions, turn on Developer mode, select Load unpacked, and choose the folder containing manifest.json. Keep this copy in a stable location. For broad deployment use your organization's Chrome extension distribution process. Reload Omira when idle after installing or updating. Sign in to Zoom Phone and leave Zoom Workplace running for audio.
 
 Manual dial shows **Controls connected** when the extension answers. On a call, use the in-call keypad. The auto dialer has a Keypad button. While that keypad is open, number keys send digits. Do not enter sensitive information on a recorded line.
 
@@ -16,7 +16,7 @@ Check the actual line in the embedded phone. If its status is unclear, check Zoo
 
 Canceling after dispatch keeps the attempt. Close pending prompts and verify idle before making other calls. To retry the same number, open **Review redial** in the phone dock. Check the number, start time and Zoom history. Select **Zoom never placed this** only if the call never went out. Select **It rang, then ended** only if you verified that happened. For an end confirmed earlier without an ID, verify the history before allowing redial. The caller and time of this decision are retained. This never selects another lead or files an outcome.
 
-A released attempt with no Zoom ID makes a later redial to this number uncertain. The embedded phone panel and explicit end confirmation are required in that case. Automatic controls stay restricted for that caller and destination while the old identity is unknown. A missing signal never proves a hang-up. Check older open calls individually.
+A released attempt with no Zoom ID makes a redial to this number uncertain for ten minutes after the caller checks it. After that, calls to the number work as usual. The embedded phone panel and explicit end confirmation are required during those ten minutes. Automatic controls stay restricted for that caller and destination until then. A missing signal never proves a hang-up. Check older open calls individually.
 
 ## Recording review
 

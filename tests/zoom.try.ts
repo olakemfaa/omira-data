@@ -87,6 +87,8 @@ try {
   for(const [file,body] of Object.entries(files)) {
     assert.equal(Buffer.from(body).toString().replaceAll('\r',''), readFileSync('scripts/dialer-helper/'+file,'utf8').replaceAll('\r',''))
   }
+  const addon=unzipSync(await (await context.request.get(url+'/omira-call-controls.zip')).body())
+  for(const file of ['manifest.json','controls.js']) assert.equal(Buffer.from(addon['omira-call-controls/'+file]!).toString(),readFileSync('phone-controls/'+file,'utf8'))
   const signal = 'Dialing with Zoom | OMIRA DATA'
   await page.locator('.dock-pill').filter({hasText:'Zoom Phone'}).click()
   await page.locator('#zoom-embeddable-phone-iframe').waitFor({state:'visible'})
@@ -155,13 +157,12 @@ try {
   assert.equal(firstNumber,'2015550112')
   await event('ended','unrelated',firstNumber,'inbound')
   await event('ended','wrong','2015550100')
-  // Zoom stays silent, as it does with no signed-in device. The panel opens and says what to do.
+  // Zoom stays silent, as it does with no signed-in device. The page says what to do and the panel stays away.
   const silent=page.getByRole('alert').filter({hasText:'Zoom has not started this call'})
   await silent.waitFor({state:'visible',timeout:10000})
-  assert.equal(await page.locator('.zoom-box').getAttribute('aria-hidden'),'false')
+  await zoomHidden()
   await event('connected','manual',firstNumber)
   await silent.waitFor({state:'detached'})
-  await page.getByRole('button',{name:'Minimize Zoom Phone'}).click()
   await page.waitForFunction(()=>document.title==='Manual dial | OMIRA DATA')
   const hangs = () => frame.evaluate(()=>(window as any).hangs)
   const keys = () => frame.evaluate(()=>(window as any).keys)

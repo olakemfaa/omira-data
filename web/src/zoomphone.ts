@@ -117,7 +117,7 @@ let changes = Promise.resolve()
 let port: MessagePort | undefined, ready = false, seq = 0
 const listeners = new Set<() => void>()
 let outdated=false
-const details=()=>({outdated, campaign:!!current?.campaign, number:current?.number, verifying:!!writing,
+const details=()=>({outdated, controls:ready, campaign:!!current?.campaign, number:current?.number, verifying:!!writing,
   reviews:[...recovery.values()].filter(c=>c.zoom_recovery==='idle' || (!c.zoom_recovery && !c.provider_id && c.end_source==='person')),
   checks:[...recovery.values()].filter(waiting), others:[...otherLines.entries()]})
 let status = { ...details(), ready, id: '', bound: false, connected: false, ending: false, blocked:false, retry:false, saving:false, keypadFailed:false, silent:false }
@@ -236,10 +236,10 @@ export function startZoom(id:string,number:string,campaign:boolean,caution=false
   publish()
   call.timeout=window.setTimeout(()=>{
     if(current !== call || call.zoomId) return
-    // Zoom reports "No available device" only inside its own panel, so bring that forward.
+    // Say so where the caller is. The Zoom panel stays in the background unless they open it.
     call.silent=true
     publish()
-    showZoom()
+    toast('Zoom has not started this call. Check that Zoom Workplace is open and signed in.',{bad:true})
   },8000)
   try { frame!.postMessage({type:'zp-make-call',data:{number,autoDial:true}},zoomOrigin) }
   catch (error) { cancelZoom(id,false); throw error }
