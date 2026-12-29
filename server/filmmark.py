@@ -43,6 +43,21 @@ class Marker:
             try: got.append(self.out.pull())
             except (av.error.BlockingIOError, av.error.EOFError): return got
 
+def cut_short(src):
+    """True when an MP4 or MOV says it is longer than the file that arrived: it was cut off on the phone, before it was sent."""
+    size = os.path.getsize(src); at = 0
+    with open(src, 'rb') as f:
+        for _ in range(200):
+            if at + 8 > size: return False
+            f.seek(at); h = f.read(16); n = struct.unpack('>I', h[:4])[0]
+            if at == 0 and h[4:8] != b'ftyp': return False
+            if n == 1 and len(h) == 16: n = struct.unpack('>Q', h[8:16])[0]
+            if n == 0: return False
+            if n < 8: return False
+            if at + n > size: return True
+            at += n
+    return False
+
 def main(src, logo_file, out_file):
     with av.open(logo_file) as p: logo = next(p.decode(video=0)).reformat(format='rgba')
     with av.open(src) as i:
@@ -60,9 +75,10 @@ def main(src, logo_file, out_file):
             nonlocal frames, first, last
             f.pict_type = 0; frames += 1; last = float(f.pts * tb); first = last if first is None else first
             for p in ov.encode(f): o.mux(p)
-        held = []  # sound that comes before the first picture waits for the video to be set up
+        heard = 0.0; held = []  # sound that comes before the first picture waits for the video to be set up
         for packet in i.demux([s for s in (v, a) if s]):
             if packet.stream is a:
+                if packet.pts is not None: heard = max(heard, float((packet.pts + (packet.duration or 0)) * packet.time_base))
                 if keep:
                     if packet.dts is None: continue
                     packet.stream = oa; held.append(packet) if ov is None else o.mux(packet)
@@ -89,11 +105,12 @@ def main(src, logo_file, out_file):
         if a and not keep:
             sound(None)
             for p in oa.encode(None): o.mux(p)
-        o.close(); was = float(i.duration or 0) / 1e6
+        o.close(); was = float(i.duration or 0) / 1e6; short = cut_short(src)
+        if short: was = max(heard, last or 0.0) - max(0.0, float(i.start_time or 0) / 1e6)  # only what is really there can be kept
     with av.open(out_file) as c:
         now = float(c.duration or 0) / 1e6
         if not frames or (was and abs(now - was) > max(1.0, was * 0.03)): return {'error': f'The new video is {now:.1f} seconds long and the first one {was:.1f}.'}
-        return {'seconds': round(now, 2), 'width': mark.w, 'height': mark.h, 'frames': frames, 'sound': bool(c.streams.audio)}
+        return {'seconds': round(now, 2), 'width': mark.w, 'height': mark.h, 'frames': frames, 'sound': bool(c.streams.audio), 'short': short}
 
 if __name__ == '__main__':
     if hasattr(os, 'nice'): os.nice(15)  # the app itself always goes first

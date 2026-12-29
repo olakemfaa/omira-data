@@ -489,6 +489,7 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - `server/filmmark.ts` looks every minute for videos on applications, Approved VA profiles and application forms (the example) that have no logo, and does them one at a time in a job line of their own, at low priority. Table `film_marks`: fingerprint of what was sent, fingerprint of the copy with the logo, state.
 - What somebody sent is never changed. `shownFilm` and `stream` in `server/files.ts` show the copy wherever the video is played or downloaded. To take the logo off: delete the row. To make them all again after a new logo: delete all rows.
 - The copies are left out of the daily backup: they can be made again.
+- A video that was already cut off on the phone (its header promises more than the file holds) gets the logo on the part that exists. Any other difference in length is refused and the original stays.
 - Form preview: `web/src/formpreviewbar.tsx`. Close preview leaves in one press (each question is its own step in the browser history, counted in `history.state.steps`), Back and Next go by the order of the form, and the list goes to any question.
 - Ask for skills shows 40 people at a time with a search, as there are over 2,000.
 - Tests: `tests/filmmark.test.ts`, `tests/filmmark.try.ts` (needs FILMS), `tests/formpreview.try.ts`.
