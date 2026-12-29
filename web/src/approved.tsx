@@ -13,6 +13,7 @@ import { AnswerSheet } from './reader.tsx'
 import { ToShortlist } from './shortlist.tsx'
 import { PathBar, VaPath, type OnList } from './vapath.tsx'
 import { Player } from './theirfilm.tsx'
+import { AskThem } from './askskills.tsx'
 import { freshVas, PICTURES, sendCv, sendPhoto, sendVideo, VIDEOS } from './vaform.tsx'
 
 const HERE = '/r/approved_vas', yes = (k: string, v: string) => `${HERE}?f.${k}=${encodeURIComponent(v)}`
@@ -100,6 +101,7 @@ export function VaTop({ row: v, reload }: { row: any; reload: () => void }) {
       {edit && <div className="row wrap"><input ref={pic} type="file" accept={PICTURES} className="sr" aria-label="Their picture" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void act(async () => { await sendPhoto(v.id, f); again() }, 'Picture saved') }} /><Button size="small" icon={Camera} busy={busy} onClick={() => pic.current?.click()}>{v.photo ? 'Change picture' : 'Add picture'}</Button>{v.photo && <Button size="small" onClick={() => setKill('photo')}>Remove picture</Button>}</div>}
     </div></div>
     <VaPath va={v.id} name={v.name} done={again} />
+    {live(v) && v.applicant_id && !v.skills?.length && <AskThem id={v.applicant_id} name={v.name} />}
     {edit && live(v) && blank.length > 0 && <Alert tone="warn">Still missing: {blank.join(', ')}.{v.applicant_id && ' Their application does not say, so it has to be added here.'}</Alert>}
     <Card title="Intro video" acts={x?.video && <span className="soft">{size(x.video.size)}</span>}>{up ? <Bar u={up} /> : x?.video ? <div className="stack tight"><Player id={x.video.id} name={v.name} /><div className="row wrap"><Button size="small" icon={Download} onClick={() => download(`/api/files/${x.video.id}?download=1`)}>Download to send</Button>{edit && <Button size="small" onClick={() => setKill('video')}>Remove video</Button>}</div>{edit && <Drop accept={VIDEOS} title="Replace the video" text="MP4 or MOV, up to 2 GB" onFiles={(f) => void sendVideo(v.id, f[0]!)} />}</div> : <div className="stack tight">{x?.resume && <Alert>{x.resume.name} stopped partway. Choose the same file again and it carries on from there.</Alert>}{edit ? <Drop accept={VIDEOS} title="Add their intro video" text="MP4 or MOV, up to 2 GB" onFiles={(f) => void sendVideo(v.id, f[0]!)} /> : !v.video_link && <p className="soft">No intro video yet.</p>}</div>}{v.video_link && <p className="mt"><a href={v.video_link} target="_blank" rel="noopener noreferrer">Open the video link</a></p>}</Card>
     <Card title="CV" acts={x?.cv && <span className="soft">{size(x.cv.size)}</span>}>{x?.cv ? <div className="stack tight"><button type="button" className="cv-first" onClick={() => setRead(true)} aria-label="Read the CV"><img src={`/api/approved-vas/${v.id}/cv/1?v=${x.cv.id}`} alt="" /></button><div className="row wrap"><Button size="small" icon={FileText} onClick={() => setRead(true)}>Read it</Button><Button size="small" icon={Download} onClick={() => download(`/api/files/${x.cv.id}?download=1`)}>Download</Button>{edit && <Button size="small" onClick={() => setKill('cv')}>Remove CV</Button>}</div></div> : !edit && <p className="soft">No CV yet.</p>}

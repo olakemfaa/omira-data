@@ -62,8 +62,8 @@ const openNow = (t: string) => { const s = live(t); if (s.off || (s.expires_at &
 const nth = (s: any, n: string) => { const p = picks(s)[Number(n)], v = p && vaOf(p.id); if (!v || v.status === GONE) throw notFound('That person'); return v }
 
 /** The page before it has loaded: its own name, and nothing for search engines. */
-export function sharedPage(html: string, title: string) {
-  return html.replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>\n  <meta name="robots" content="noindex, nofollow">\n  <meta property="og:title" content="${title}">`).replace(/(<meta name="description" content=")[^"]*/, (_m, a) => a + 'A private page from Omira Staffing').replace(/\s*<link rel="manifest"[^>]*>/, '').replace('OMIRA DATA needs JavaScript', 'This page needs JavaScript')
+export function sharedPage(html: string, title: string, about = 'A private page from Omira Staffing') {
+  return html.replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>\n  <meta name="robots" content="noindex, nofollow">\n  <meta property="og:title" content="${title}">`).replace(/(<meta name="description" content=")[^"]*/, (_m, a) => a + about).replace(/\s*<link rel="manifest"[^>]*>/, '').replace('OMIRA DATA needs JavaScript', 'This page needs JavaScript')
 }
 
 // ---------- the message that goes with the link ----------

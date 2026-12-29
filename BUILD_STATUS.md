@@ -474,3 +474,11 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - A note on a form can "stand out" (`loud`): big, in amber, above everything else on that page.
 - `web/src/wayout.tsx`: pages outside the app frame (shortlist, proposal, stop, form) show our own signed-in team a Back bar. On phones `peek.tsx` opens our own pages inside the app, never as a page of their own. Clients and applicants do not see the bar.
 - Tests: `tests/skillvideo.try.ts` (screens, and it measures the sound that comes out in Edge) and one in `tests/fromapplication.test.ts`.
+
+## Asking earlier applicants for their skills (December 29, 2026)
+
+- For people who applied before the form asked. `server/askskills.ts`, `web/src/askskills.tsx`, table `skill_links` (one private link per person, when they were asked, when they opened it, when they answered).
+- `/skills` is one link for everybody: the email and the WhatsApp number of the application must both match, and the answer never says which one was wrong. `/skills/<token>` is the private link of one person. Neither shows anything but a first name and the skills. Our own signed-in team can look but not save.
+- What they tap goes on `applicants.skills`, then to Approved VAs through `carry` (skills our team set there stay), and to an empty skills box on their team record. `withSkills` shows it among the answers on the application.
+- Our team: Ask for skills on Applications, and a message on an application or profile without skills. WhatsApp opens with the message ready; the app sends nothing by itself. Rejected people are left out, and somebody who applied twice is one person.
+- Tests: `tests/askskills.test.ts`, `tests/askskills.try.ts`.

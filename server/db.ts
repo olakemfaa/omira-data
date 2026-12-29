@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS form_opens (id TEXT PRIMARY KEY, form_id TEXT, visito
 CREATE INDEX IF NOT EXISTS opens_form ON form_opens(form_id, at);
 CREATE TABLE IF NOT EXISTS form_drafts (id TEXT PRIMARY KEY, form_id TEXT, secret TEXT UNIQUE, answers TEXT, email TEXT, files TEXT, rev INTEGER DEFAULT 1, sent TEXT, ip TEXT, created_at TEXT, updated_at TEXT, expires_at TEXT);
 CREATE INDEX IF NOT EXISTS drafts_end ON form_drafts(expires_at);
+CREATE TABLE IF NOT EXISTS skill_links (applicant_id TEXT PRIMARY KEY, token TEXT UNIQUE, asked_at TEXT, asked_by TEXT, opened_at TEXT, done_at TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS insights (key TEXT PRIMARY KEY, tone TEXT, title TEXT, facts TEXT, advice TEXT, link TEXT, needs TEXT, weight REAL, draft TEXT, first_at TEXT, last_at TEXT, gone_at TEXT);
 CREATE TABLE IF NOT EXISTS insight_hidden (key TEXT, user_id TEXT, until TEXT, PRIMARY KEY(key, user_id));
 CREATE TABLE IF NOT EXISTS brain_memory (id TEXT PRIMARY KEY, user_id TEXT, body TEXT, by_id TEXT, at TEXT);
