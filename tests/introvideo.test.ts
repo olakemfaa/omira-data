@@ -34,8 +34,20 @@ test('adding, playing, replacing and removing', async () => {
   const h = ok(await req(boss, 'GET', '/api/r/applicants/ada')).history.map((y: any) => y.kind); assert.ok(h.includes('added the intro video') && h.includes('replaced the intro video'))
   ok(await req(hr, 'DELETE', '/api/applicants/ada/video')); x = await read('ada'); assert.equal(x.answers.intro, undefined); assert.equal(await left(), 'ada'); assert.equal(JSON.parse(one("SELECT answers FROM applicants WHERE id='ada'")!.answers).length, 1); assert.equal((await req(hr, 'DELETE', '/api/applicants/ada/video')).s, 404)
 })
-test('a video somebody sent themselves is never replaced or removed', async () => {
-  assert.equal((await send(boss, 'ben', 'other.mp4', Buffer.from('other'))).s, 409); assert.equal((await req(boss, 'DELETE', '/api/applicants/ben/video')).s, 409); const x = await read('ben'); assert.equal(x.answers.intro[0].id, sent.id); assert.equal(x.film.team, false)
+test('a video somebody sent themselves can be changed, is kept, and can be put back', async () => {
+  assert.equal((await req(boss, 'DELETE', '/api/applicants/ben/video')).s, 409, 'their own is never removed'); let x = await read('ben'); assert.deepEqual([x.answers.intro[0].id, x.film.team, x.film.sent], [sent.id, false, false])
+  const v = ok(await req(boss, 'POST', '/api/r/approved_vas', { first_name: 'Ben', last_name: 'Made-Up', applicant_id: 'ben' })).row, at = () => one('SELECT f.sha, f.name FROM approved_vas v JOIN files f ON f.id=v.video_id WHERE v.id=?', v.id)!.name; assert.equal(at(), 'mine.mp4')
+  assert.equal((await send(see, 'ben', 'x.mp4', Buffer.from('x'))).s, 403)
+  // Shorter than the one they sent: the newest choice of the team counts, not the largest file.
+  const n = ok(await send(boss, 'ben', 'new.mp4', Buffer.from('new'))); assert.equal(n.approved, true); x = await read('ben'); assert.deepEqual([x.answers.intro.length, x.answers.intro[0].id, x.film.team, x.film.sent], [1, n.file, true, true]); assert.equal(at(), 'new.mp4', 'their profile has it too'); assert.equal((await req(boss, 'GET', '/api/files/' + sent.id)).s, 200, 'the one they sent is kept')
+  // Changed on the profile: the application follows, and the one they sent is still there.
+  const up = async (name: string, data: Buffer) => { const U = `/api/approved-vas/${v.id}/upload`, s = ok(await req(boss, 'POST', U, { name, size: data.length })); return ok(await req(boss, 'POST', `${U}/${s.upload}?at=0`, undefined, part(data))) }
+  await up('prof.mp4', Buffer.from('from the profile')); assert.equal(at(), 'prof.mp4'); x = await read('ben'); assert.deepEqual([x.answers.intro[0].name, x.film.team, x.film.sent], ['prof.mp4', true, true]); assert.equal((await req(boss, 'GET', '/api/files/' + n.file)).s, 404)
+  ok(await send(boss, 'ben', 'again.mp4', Buffer.from('changed again'))); assert.equal(at(), 'again.mp4')
+  ok(await req(boss, 'DELETE', '/api/applicants/ben/video')); x = await read('ben'); assert.deepEqual([x.answers.intro[0].id, x.film.team], [sent.id, false], 'back to the one they sent'); assert.equal(at(), 'mine.mp4', 'on the profile too'); assert.equal(JSON.parse(one("SELECT answers FROM form_responses WHERE id='r-ben'")!.answers).intro[0].id, sent.id)
+  // A profile whose video was put there by hand before: a change on the application still reaches it.
+  run("UPDATE approved_vas SET carried='{}' WHERE id=?", v.id); ok(await send(boss, 'ben', 'last.mp4', Buffer.from('last one'))); assert.equal(at(), 'last.mp4')
+  const h = ok(await req(boss, 'GET', '/api/r/applicants/ben')).history.map((y: any) => y.kind); assert.ok(h.includes('replaced the intro video') && h.includes('put back the intro video they sent'))
 })
 test('it also works for a form without the question and for people with no form', async () => {
   for (const id of ['chi', 'dan']) { let x = await read(id); assert.equal(x.film.asked, false); assert.equal((await read(id, see)).film, undefined); const v = ok(await send(boss, id, id + '.mov', Buffer.from('video of ' + id))); x = await read(id, see); assert.equal(x.answers[x.film.item][0].id, v.file); assert.equal(x.film.extra.id, x.film.item); assert.equal(x.items.length, 1, 'their own answers are not counted differently'); assert.equal(x.answers.name, one('SELECT name FROM applicants WHERE id=?', id)!.name) }

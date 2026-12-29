@@ -8,7 +8,7 @@ import { Alert, Avatar, Button, Card, Confirm, Control, Dialog, Drop, Field, Ico
 import { sendRecording } from './interviews.tsx'
 
 export const PICTURES = 'image/jpeg,image/png,image/webp', VIDEOS = '.mp4,.mov,.webm,.mkv,.3gp,video/mp4,video/quicktime,video/webm'
-export const freshVas = () => stale('/api/r/approved_vas', '/api/approved-vas', '/api/stats', '/api/r/applicants', '/api/va-path', '/api/shortlists')
+export const freshVas = () => stale('/api/r/approved_vas', '/api/approved-vas', '/api/stats', '/api/r/applicants', '/api/applicants', '/api/va-path', '/api/shortlists')
 export const sendVideo = (id: string, f: File) => sendRecording(id, f, { base: `/api/approved-vas/${id}`, what: 'intro video', done: () => { toast('Intro video uploaded'); freshVas() } })
 /** Phone pictures are several megabytes. A smaller copy looks the same here and arrives in a second. */
 export async function smaller(f: File, most = 1200): Promise<File> {

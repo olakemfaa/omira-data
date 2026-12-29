@@ -49,9 +49,9 @@ export function vaFrom(a: Actor | null, p: any): Record<string, any> {
 }
 /** The files on an application that are their face, their CV and their video. An ID is never taken for a face. */
 export function papersOf(id: string) {
-  const files = all("SELECT * FROM files WHERE resource='applicants' AND record_id=? AND deleted_at IS NULL ORDER BY created_at DESC", id).filter((f) => kept(f.sha)), r = one('SELECT * FROM form_responses WHERE applicant_id=? AND deleted_at IS NULL ORDER BY at DESC LIMIT 1', id), form = r ? json<Item[]>(one('SELECT items FROM forms WHERE id=?', r.form_id)?.items, []) : [], A = json<Answers>(r?.answers, {})
+  const files = all("SELECT * FROM files WHERE resource='applicants' AND record_id=? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC", id).filter((f) => kept(f.sha)), films = files.filter((f) => /^video\//.test(f.type)), r = one('SELECT * FROM form_responses WHERE applicant_id=? AND deleted_at IS NULL ORDER BY at DESC LIMIT 1', id), form = r ? json<Item[]>(one('SELECT items FROM forms WHERE id=?', r.form_id)?.items, []) : [], A = json<Answers>(r?.answers, {})
   const at = (ok: (i: Item) => boolean, name: RegExp) => { for (const i of form.filter((x) => x.type === 'file' && ok(x))) for (const x of (Array.isArray(A[i.id]) ? A[i.id] : []) as any[]) { const f = files.find((y) => y.id === x?.id && name.test(y.name)); if (f) return f } return null }
-  return { photo: at(shownFace, PIC), cv: at((i) => /\b(cv|resume|r\u00e9sum\u00e9|curriculum)\b/i.test(i.label), PAPER) ?? files.find((f) => PAPER.test(f.name) && /(^|[^a-z])(cv|resume|r\u00e9sum\u00e9|curriculum)([^a-z]|$)/i.test(f.name)) ?? null, video: files.filter((f) => /^video\//.test(f.type)).sort((x, y) => y.size - x.size)[0] ?? null }
+  return { photo: at(shownFace, PIC), cv: at((i) => /\b(cv|resume|r\u00e9sum\u00e9|curriculum)\b/i.test(i.label), PAPER) ?? files.find((f) => PAPER.test(f.name) && /(^|[^a-z])(cv|resume|r\u00e9sum\u00e9|curriculum)([^a-z]|$)/i.test(f.name)) ?? null, /* The one the team changed it to counts first. */ video: films[0]?.created_by ? films[0] : films.filter((f) => !f.created_by).sort((x, y) => y.size - x.size)[0] ?? null }
 }
 const digits = (v: any) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : '' }
 /** Somebody who was added by hand and also applied, with the same email address or phone number. Their newest application counts. */
@@ -88,6 +88,8 @@ export function carry(vaId: string, a: Actor | null = null): string[] {
 }
 /** After something changed on an application. */
 export function carryFrom(applicantId: string | null | undefined, a: Actor | null = null): string[] { const v = applicantId && !inIcl() ? one('SELECT id FROM approved_vas WHERE applicant_id=? AND deleted_at IS NULL', applicantId) : null; return v ? carry(v.id, a) : [] }
+/** The team chose another video on the application. It goes to their profile, also when the one there was put there by hand. */
+export function letVideoFollow(applicantId: string) { const v = one('SELECT * FROM approved_vas WHERE applicant_id=? AND deleted_at IS NULL', applicantId), sha = v?.video_id ? one('SELECT sha FROM files WHERE id=? AND deleted_at IS NULL', v.video_id)?.sha : null; if (v && sha) run('UPDATE approved_vas SET carried=? WHERE id=?', JSON.stringify({ ...json<Record<string, any>>(v.carried, {}), file_video: sha }), v.id) }
 /** The team took a video off an application: the same video goes from their profile too. Another one stays. */
 export function uncarryVideo(applicantId: string, a: Actor) { const v = one('SELECT * FROM approved_vas WHERE applicant_id=? AND deleted_at IS NULL', applicantId); if (!v) return; const { file_video: sha, ...rest } = json<Record<string, any>>(v.carried, {}); if (!sha) return; if (v.video_id && one('SELECT sha FROM files WHERE id=?', v.video_id)?.sha === sha) setFile(a, v, 'video', null); run('UPDATE approved_vas SET carried=? WHERE id=?', JSON.stringify(rest), v.id) }
 /** Everybody, when the app starts and once an hour, for people who were approved before this existed. */

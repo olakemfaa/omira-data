@@ -498,3 +498,9 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - `server/webcalls.ts`: GET, POST and OPTIONS `/api/web/calls`, open only to the addresses in `SITES` (route option `from` in http.ts). GET gives free hours and nothing else. A picked time becomes a meeting (Phone, 15 minutes, no setter, so no commission) with its lead. "Call me now" (weekdays 9 to 5 Eastern) becomes a high-priority callback with no owner, and `chaseWebCalls` alerts again after 4 and 8 minutes until the lead is called.
 - Any meeting on the calendar blocks that hour, because one person holds the calls today. A known business is never changed by what a visitor types. Limits: 6 an hour per connection, 60 an hour in all, 2 open requests per number.
 - Tests: `node --test tests/webcalls.test.ts`. The website side is `output/omira-redesign/site/book.js`.
+
+## Change video (December 29, 2026)
+
+- Change video on an application and on an Approved VA profile. A change in one place shows in the other (`letVideoFollow` in `server/fromapplication.ts`, `videoToApplication` in `server/introvideo.ts`) and on shortlists.
+- The video somebody sent with their own application is never deleted. After a change, the application offers Put back the one they sent. The newest choice of the team counts before the largest file (`papersOf`).
+- Tests: `tests/introvideo.test.ts`, `tests/introvideo.try.ts`.

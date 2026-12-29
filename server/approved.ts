@@ -5,8 +5,10 @@ import { AppError, notFound } from './config.ts'
 import { all, insert, json, now, one, run, tx, update, uuid } from './db.ts'
 import { level, need, peopleWith, type Actor } from './auth.ts'
 import { after, ageOf, before, getRow, keepHistory, save } from './crud.ts'
-import { dropFile, kept, store, storeFrom } from './files.ts'
+import { dropFile, kept, shownFilm, store, storeFrom } from './files.ts'
+import { markOf } from './filmmark.ts'
 import { carry } from './fromapplication.ts'
+import { videoToApplication } from './introvideo.ts'
 import { clientFrom } from './newclient.ts'
 import { clientOf } from './vapath.ts'
 import { locate, ngState } from './geo.ts'
@@ -75,10 +77,10 @@ const COPIED = ['name', 'phone', 'whatsapp', 'telegram', 'email', 'gender', 'bir
 
 export function approvedRoutes(route: Route) {
   route('GET', P, {}, async (a, q) => {
-    const v = getRow(a, R, q.params.id!), f = v.video_id ? one('SELECT id, name, type, size, sha, created_at FROM files WHERE id=? AND deleted_at IS NULL', v.video_id) : null, edit = level(a, R.module) >= 3, cv = v.cv_id ? one('SELECT * FROM files WHERE id=? AND deleted_at IS NULL', v.cv_id) : null
+    const v = getRow(a, R, q.params.id!), f0 = v.video_id ? one('SELECT id, name, type, size, sha, created_at FROM files WHERE id=? AND deleted_at IS NULL', v.video_id) : null, f = f0 && shownFilm(f0), edit = level(a, R.module) >= 3, cv = v.cv_id ? one('SELECT * FROM files WHERE id=? AND deleted_at IS NULL', v.cv_id) : null
     const papers = edit ? all("SELECT id, name FROM files WHERE resource='approved_vas' AND record_id=? AND deleted_at IS NULL ORDER BY created_at DESC", v.id).filter((x) => CV.test(x.name) && ![v.photo, v.video_id, v.cv_id].includes(x.id)) : []
     const talks = v.applicant_id && level(a, 'interviews') >= 2 ? all('SELECT id, held_at, total, result FROM interviews WHERE applicant_id=? AND deleted_at IS NULL ORDER BY held_at DESC', v.applicant_id) : []
-    return { video: f && kept(f.sha) ? { id: f.id, name: f.name, type: f.type, size: f.size, at: f.created_at } : null, cv: cv && kept(cv.sha) ? { id: cv.id, name: cv.name, size: cv.size, at: cv.created_at, pages: await cvPages(cv) } : null, papers, resume: edit ? unfinished(v.id, a.userId) : null, talks, canEdit: edit, canAssign: edit && level(a, 'assistants') >= 3 && v.status !== GONE && !v.deleted_at }
+    return { video: f && kept(f.sha) ? { id: f.id, name: f.name, type: f.type, size: f.size, at: f.created_at, logo: markOf(f0!.sha) } : null, cv: cv && kept(cv.sha) ? { id: cv.id, name: cv.name, size: cv.size, at: cv.created_at, pages: await cvPages(cv) } : null, papers, resume: edit ? unfinished(v.id, a.userId) : null, talks, canEdit: edit, canAssign: edit && level(a, 'assistants') >= 3 && v.status !== GONE && !v.deleted_at }
   })
   route('POST', `${P}/photo`, { about: 'Added the picture of an approved VA', kind: 'people' }, async (a, q) => {
     const v = may(a, q.params.id!), f = (await q.files()).files[0]; if (!f || !PICTURE.test(f.name)) throw new AppError(415, 'photo', 'Choose a JPG, PNG or WebP picture.'); if (f.data.length > 12e6) throw new AppError(413, 'photo', 'Choose a picture under 12 MB.')
@@ -93,7 +95,7 @@ export function approvedRoutes(route: Route) {
   route('DELETE', `${P}/:what`, { about: 'Removed the picture, video or CV of an approved VA', kind: 'people' }, (a, q) => { const w = q.params.what!; if (w !== 'photo' && w !== 'video' && w !== 'cv') throw notFound(); const v = may(a, q.params.id!); setFile(a, v, w, null); q.note({ target: v.name }) })
   pieceRoutes(route, {
     base: P, kinds: VIDEO, largest: 2 * 1024 ** 3, word: 'video', may, wrongKind: (n) => `"${n}" is not a video this app can keep. Use an MP4 or MOV file.`, tooBig: 'That video is larger than 2 GB. Send a shorter or smaller one.',
-    finish: async (a, u) => { const v = may(a, u.record), f = await storeFrom(partFile(u.id), u.name, { resource: R.key, recordId: v.id, by: a.userId }); setFile(a, v, 'video', f.id); return { file: f.id, name: v.name } },
+    finish: async (a, u) => { const v = may(a, u.record), f = await storeFrom(partFile(u.id), u.name, { resource: R.key, recordId: v.id, by: a.userId }); setFile(a, v, 'video', f.id); videoToApplication(a, v.applicant_id, f.id); carry(v.id, a); return { file: f.id, name: v.name } },
   })
   route('POST', `${P}/assign`, { about: 'Assigned an approved VA to a client', kind: 'ops', body: z.object({ client_id: z.string().max(80).nullish(), shortlist_id: z.string().max(80).nullish(), status: z.enum(['Trial', 'Active']), role: z.string().trim().max(120).optional(), start_date: z.string().regex(/^\d{4}-\d\d-\d\d$/).optional(), days: z.array(z.enum(WEEK as [string, ...string[]])).max(7).optional(), shift_start: z.string().regex(/^\d\d:\d\d$/).optional(), shift_end: z.string().regex(/^\d\d:\d\d$/).optional(), timezone: z.enum(TIMEZONES as [string, ...string[]]).optional() }) }, (a, q) => {
     need(a, 'assistants', 3); if (inIcl()) throw new AppError(409, 'business', 'Switch to Omira first. Approved VAs work for Omira clients.'); const v = may(a, q.params.id!), b = q.body, sl = !b.client_id && b.shortlist_id && level(a, 'shortlists') >= 2 ? one('SELECT * FROM shortlists WHERE id=? AND deleted_at IS NULL', b.shortlist_id) : null
