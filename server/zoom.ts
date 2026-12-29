@@ -33,7 +33,7 @@ export function callFor(o: { callId: string; from?: string; to?: string; directi
     if(match && uid && !have.zoom_owner) update('calls',have.id,{zoom_owner:uid})
     return have
   }
-  const near=via==='zoom' ? match : out && theirs ? all(`SELECT c.*, l.phone AS lead_phone FROM calls c LEFT JOIN leads l ON l.id=c.lead_id
+  const near=via==='zoom' ? match : out && theirs ? all(`SELECT c.*, l.phone AS lead_phone FROM calls c LEFT JOIN main.leads l ON l.id=c.lead_id
     WHERE c.provider_id IS NULL AND c.deleted_at IS NULL AND c.provider IN ('manual',?)
       AND c.direction='Outbound' AND (? IS NULL OR c.user_id=? OR c.user_id IS NULL)
       AND ABS(JULIANDAY(c.started_at)-JULIANDAY(?))*1440<10

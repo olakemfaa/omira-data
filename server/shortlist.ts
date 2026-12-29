@@ -84,7 +84,7 @@ export function shortlistRoutes(route: Route) {
   // Everybody we wrote a proposal for, once each, newest first, with what the lead knows where the proposal says nothing.
   route('GET', '/api/shortlists/prospects', need(3), (a) => {
     const P = byKey.proposals!; if (rank(a, P) < 1) return []; const s = scope(a, P), seen = new Set<string>()
-    return all(`SELECT t.id, t.name, t.status, t.contact_name, t.email, t.phone, t.town, t.state, t.sent_on, t.lead_id, l.business_name, l.dm_name, l.email lead_email, l.phone lead_phone FROM proposals t LEFT JOIN leads l ON l.id=t.lead_id AND l.deleted_at IS NULL WHERE t.deleted_at IS NULL AND ${s.sql} ORDER BY t.created_at DESC LIMIT 500`, ...s.p)
+    return all(`SELECT t.id, t.name, t.status, t.contact_name, t.email, t.phone, t.town, t.state, t.sent_on, t.lead_id, l.business_name, l.dm_name, l.email lead_email, l.phone lead_phone FROM proposals t LEFT JOIN main.leads l ON l.id=t.lead_id AND l.deleted_at IS NULL WHERE t.deleted_at IS NULL AND ${s.sql} ORDER BY t.created_at DESC LIMIT 500`, ...s.p)
       .filter((x) => { const k = [x.lead_id, String(x.name).trim().toLowerCase()].filter(Boolean) as string[], had = k.some((y) => seen.has(y)); for (const y of k) seen.add(y); return !had }).map((x) => ({ id: x.id, lead_id: x.business_name ? x.lead_id : null, business: x.name || x.business_name, contact_name: x.contact_name || x.dm_name || '', email: x.email || x.lead_email || '', phone: x.phone || x.lead_phone || '', status: x.status, place: [x.town, x.state].filter(Boolean).join(', ') }))
   })
   // The pages somebody can still be put on, from their card in Approved VAs.

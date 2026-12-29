@@ -281,9 +281,9 @@ export function deskRoutes(route: Route) {
       FROM clients c JOIN client_payments p ON c.id=p.client_id WHERE c.deleted_at IS NULL AND c.service='Virtual assistant'
       AND p.deleted_at IS NULL AND p.actual>0 AND p.status IN ('Paid','Part paid') GROUP BY c.id
     ), funnel AS (
-      SELECT coalesce(nullif(l.industry,''),'Unknown') industry,sum(a.dials) dials,sum(a.held) held,0 clients,0 collected,0 months FROM activity a LEFT JOIN leads l ON a.lead_id=l.id GROUP BY 1
+      SELECT coalesce(nullif(l.industry,''),'Unknown') industry,sum(a.dials) dials,sum(a.held) held,0 clients,0 collected,0 months FROM activity a LEFT JOIN main.leads l ON a.lead_id=l.id GROUP BY 1
       UNION ALL
-      SELECT coalesce(nullif(l.industry,''),'Unknown'),0,0,count(*),sum(p.collected),sum(p.months) FROM paid p LEFT JOIN leads l ON p.lead_id=l.id GROUP BY 1
+      SELECT coalesce(nullif(l.industry,''),'Unknown'),0,0,count(*),sum(p.collected),sum(p.months) FROM paid p LEFT JOIN main.leads l ON p.lead_id=l.id GROUP BY 1
     ) SELECT industry,sum(dials) dials,sum(held) held,sum(clients) clients,sum(collected) collected,round(sum(months)*1.0/nullif(sum(clients),0),1) months FROM funnel GROUP BY industry ORDER BY collected DESC,clients DESC,dials DESC`,
       month
     )
@@ -293,7 +293,7 @@ export function deskRoutes(route: Route) {
       `SELECT c.id,c.name,c.status,c.service,c.hours_month,c.last_paid_on,s.name sheet,l.industry,
       (SELECT min(month) FROM client_payments p WHERE p.client_id=c.id AND p.deleted_at IS NULL AND p.actual>0 AND p.status IN ('Paid','Part paid')) first_paid,
       (SELECT max(month) FROM client_payments p WHERE p.client_id=c.id AND p.deleted_at IS NULL AND p.actual>0 AND p.status IN ('Paid','Part paid')) paid,
-      c.start_date,c.skills_needed,n.note,n.due FROM clients c LEFT JOIN leads l ON l.id=c.lead_id LEFT JOIN sheets s ON s.id=l.sheet_id LEFT JOIN closing_notes n ON n.entity=c.id AND n.workspace=?
+      c.start_date,c.skills_needed,n.note,n.due FROM clients c LEFT JOIN main.leads l ON l.id=c.lead_id LEFT JOIN sheets s ON s.id=l.sheet_id LEFT JOIN closing_notes n ON n.entity=c.id AND n.workspace=?
       WHERE c.deleted_at IS NULL AND c.service='Virtual assistant' ORDER BY n.due,c.name`,
       biz()
     )
