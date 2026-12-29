@@ -492,3 +492,8 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Form preview: `web/src/formpreviewbar.tsx`. Close preview leaves in one press (each question is its own step in the browser history, counted in `history.state.steps`), Back and Next go by the order of the form, and the list goes to any question.
 - Ask for skills shows 40 people at a time with a search, as there are over 2,000.
 - Tests: `tests/filmmark.test.ts`, `tests/filmmark.try.ts` (needs FILMS), `tests/formpreview.try.ts`.
+
+## Calls booked on the website, December 29, 2026
+- `server/webcalls.ts`: GET, POST and OPTIONS `/api/web/calls`, open only to the addresses in `SITES` (route option `from` in http.ts). GET gives free hours and nothing else. A picked time becomes a meeting (Phone, 15 minutes, no setter, so no commission) with its lead. "Call me now" (weekdays 9 to 5 Eastern) becomes a high-priority callback with no owner, and `chaseWebCalls` alerts again after 4 and 8 minutes until the lead is called.
+- Any meeting on the calendar blocks that hour, because one person holds the calls today. A known business is never changed by what a visitor types. Limits: 6 an hour per connection, 60 an hour in all, 2 open requests per number.
+- Tests: `node --test tests/webcalls.test.ts`. The website side is `output/omira-redesign/site/book.js`.
