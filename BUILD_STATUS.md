@@ -504,3 +504,11 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Change video on an application and on an Approved VA profile. A change in one place shows in the other (`letVideoFollow` in `server/fromapplication.ts`, `videoToApplication` in `server/introvideo.ts`) and on shortlists.
 - The video somebody sent with their own application is never deleted. After a change, the application offers Put back the one they sent. The newest choice of the team counts before the largest file (`papersOf`).
 - Tests: `tests/introvideo.test.ts`, `tests/introvideo.try.ts`.
+
+## Forms with a second color, and jobs that are not assistant work (December 29, 2026)
+
+- `settings.accent` on a form: buttons, choices, badge, progress and the sky take it (class `duo` in app.css, `accent` in formscene.tsx: night, street lamps and a black car in place of the bridge and the bus). Forms without it look exactly as before.
+- The Executive Personal Aide form (`/f/executive-personal-aide`) uses it: #150709 with #c81024. It is made in the app, not in the code. Applications carry the position Executive Personal Aide.
+- `aboutOther` in shared/forms.ts: a question about a guarantor or a reference. Its picture is never taken for the face of the applicant, the browser does not fill in the applicant's own details there, and the application warns when the phone number is their own or the two are the same.
+- `forAssistant`: applications for another job are not asked for assistant skills and do not show Move to Approved VAs. A form with parts of its own opens in form order.
+- Tests: `tests/formflow.test.ts`, `tests/askskills.test.ts`, `tests/formflow.try.ts`.

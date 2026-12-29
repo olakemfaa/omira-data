@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pages, shownFace, steps, type Item } from '../shared/forms.ts'
+import { aboutOther, pages, shownFace, steps, type Item } from '../shared/forms.ts'
 
 const q = (id: string, more: Partial<Item> = {}): Item => ({ id, type: 'text', label: id, ...more }) as Item
 test('one screen for each question, with the text before it on the same screen', () => {
@@ -14,4 +14,9 @@ test('a question that only shows after some answer comes and goes', () => {
 test('the card shows a picture of a face, never an ID', () => {
   const pic = (label: string, kinds = ['picture']) => shownFace(q('p', { type: 'file', label, kinds } as any))
   assert.ok(pic('Attach a CLEAR picture of your FULL face')); assert.ok(!pic('Attach a CLEAR picture of your NIN SLIP or DRIVERS LICENSE')); assert.ok(!pic('A photo of your face beside your ID card')); assert.ok(!pic('Attach your CV', ['document', 'picture'])); assert.ok(!pic('Attach a picture of your desk'))
+})
+test('a guarantor or a reference is never taken for the applicant', () => {
+  const pic = (label: string) => q('f', { type: 'file', kinds: ['picture'], label })
+  assert.equal(shownFace(pic("Attach a CLEAR picture of your guarantor's FULL face")), false); assert.equal(shownFace(pic('Attach a CLEAR picture of your FULL face')), true)
+  assert.equal(aboutOther(q('a', { label: "What is your reference's phone number?" })), true); assert.equal(aboutOther(q('b', { label: 'Phone number for normal calls' })), false)
 })

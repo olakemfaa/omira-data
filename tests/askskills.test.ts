@@ -35,3 +35,7 @@ test('who still has to be asked, and who may ask', async () => {
   ok(await req(hr, 'POST', '/api/skill-asks/' + b.id, {})); ok(await req(boss, 'GET', '/api/skills/' + b.link.split('/').pop())); x = ok(await req(hr, 'GET', '/api/skill-asks')); assert.deepEqual([x.asked, x.opened], [1, 0], 'our own look does not count'); ok(await req(nobody, 'GET', '/api/skills/' + b.link.split('/').pop())); assert.equal(ok(await req(hr, 'GET', '/api/skill-asks')).opened, 1)
   ok(await req(nobody, 'POST', '/api/skills/' + b.link.split('/').pop(), { skills: ['Transcription'] })); x = ok(await req(hr, 'GET', '/api/skill-asks')); assert.deepEqual([x.people.length, x.have], [0, 3]); assert.equal(ok(await req(hr, 'GET', '/api/skill-asks/' + b.id)).done, true); run('UPDATE applicants SET deleted_at=? WHERE id=?', now(), b.id); assert.equal((await req(nobody, 'GET', '/api/skills/' + b.link.split('/').pop())).s, 404)
 })
+test('somebody who applied for another job is not asked for assistant skills', async () => {
+  insert('forms', { id: 'aide', slug: 'aide', title: 'Driver', intro: '', kind: 'application', status: 'Open', items: '[]', settings: '{}', ...st() }); const n = ok(await req(hr, 'GET', '/api/skill-asks')).total
+  put('eli', { name: 'Eli Driver', form_id: 'aide', position: 'Executive Personal Aide' }); assert.equal(ok(await req(hr, 'GET', '/api/skill-asks')).total, n); put('fay', { name: 'Fay Helper', form_id: 'aide', position: 'Temporary virtual assistant' }); assert.equal(ok(await req(hr, 'GET', '/api/skill-asks')).total, n + 1)
+})

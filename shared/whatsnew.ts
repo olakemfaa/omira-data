@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'form-second-color', on: '2026-12-29', page: '/forms', needs: ['forms', 2], title: 'Forms can have a second color', text: 'Open a form, then Settings and sharing, and pick a second color. It is used for the buttons, the choices, the badge and the sky behind the form. The Executive Personal Aide form uses it for red and black.' },
   { id: 'change-film', on: '2026-12-29', page: '/r/applicants', needs: ['candidates', 3], title: 'Change any intro video', text: 'Press Change video on an application or an Approved VA profile. The new one shows on both and on their shortlists. The video they sent with their application is kept, and you can put it back from the application.' },
   { id: 'film-logo', on: '2026-12-29', page: '/r/applicants', needs: ['candidates', 2], title: 'The Naijomi logo is on every intro video', text: 'Every intro video gets the Naijomi logo in the top corner by itself, a few minutes after it is added. It stays there in full screen, on client shortlists and on videos you download.' },
   { id: 'preview-bar', on: '2026-12-29', page: '/forms', needs: ['forms', 2], title: 'Go straight to any question in a form preview', text: 'Close preview leaves the preview in one press. Back and Next turn the pages, and the list at the top goes straight to any question.' },

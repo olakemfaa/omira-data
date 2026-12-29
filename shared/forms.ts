@@ -30,7 +30,7 @@ export type Item = {
   /** On a section: people only find out about this part once everything before it is answered. */ after?: boolean; /** On a note: a rule nobody should miss, shown big and in color. */ loud?: boolean; /** On a file question: the longest video, in seconds. */ secs?: number; /** Set by the server: when this question became one people must answer. */ since?: string
 }
 export type Settings = {
-  color?: string; header?: string; thanks?: string; another?: boolean; edit?: boolean; summary?: boolean; progress?: boolean; /** Everything on one page, instead of one question at a time. */ onePage?: boolean; shuffle?: boolean; email?: boolean; once?: boolean; team?: boolean
+  color?: string; /** A second color for the buttons, the choices, the badge and the sky. Without it the form is all one color. */ accent?: string; header?: string; thanks?: string; another?: boolean; edit?: boolean; summary?: boolean; progress?: boolean; /** Everything on one page, instead of one question at a time. */ onePage?: boolean; shuffle?: boolean; email?: boolean; once?: boolean; team?: boolean
   opens?: string | null; closes?: string | null; max?: number | null; closed?: string; redirect?: string; notify?: string[]; position?: string | null
   quiz?: boolean; release?: 'now' | 'later'; missed?: boolean; answers?: boolean; pass?: number | null
 }
@@ -70,8 +70,12 @@ export function steps(P: Page[], a: Answers, every = false): Step[] {
   while (at !== null) { let notes: Item[] = []; for (const i of P[at]!.items) { if (!meets(i, a, every)) continue; if (!isQuestion(i)) notes.push(i); else { out.push({ key: i.id, page: at, notes, q: i }); notes = [] } } if (notes.length) out.push({ key: notes[0]!.id, page: at, notes, q: null }); at = nextPage(P, at, a) }
   return out
 }
-/** The question that asks for a picture of the person, never one that asks for an ID. */
-export const shownFace = (i: Item) => i.type === 'file' && (i.kinds ?? []).length > 0 && i.kinds!.every((k) => k === 'picture') && /\b(face|selfie|headshot|passport photo|(photo|picture) of (you|yourself))\b/i.test(i.label) && !/\b(id|nin|licen[cs]e|slip)\b/i.test(i.label)
+/** Whether an application is for assistant work. Another job, such as a driver, has no use for assistant skills or Approved VAs. */
+export const forAssistant = (position?: string | null) => !position || /assistant/i.test(position)
+/** A question about somebody else: their guarantor or a reference. Never taken for the applicant. */
+export const aboutOther = (i: Item) => /\b(guarantor|referee|reference)s?\b/i.test(i.label)
+/** The question that asks for a picture of the person, never one that asks for an ID or for somebody else. */
+export const shownFace = (i: Item) => i.type === 'file' && !aboutOther(i) && (i.kinds ?? []).length > 0 && i.kinds!.every((k) => k === 'picture') && /\b(face|selfie|headshot|passport photo|(photo|picture) of (you|yourself))\b/i.test(i.label) && !/\b(id|nin|licen[cs]e|slip)\b/i.test(i.label)
 
 /** Checks one answer. Gives back the tidied answer, or a sentence saying what is wrong. */
 export function read(i: Item, raw: Answer): { v?: Answer; error?: string } {

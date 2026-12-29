@@ -1,7 +1,7 @@
 // Reading one application or one form answer: the person on the left, their answers in clear groups on the right.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BookUser, Check as Yes, ChevronLeft, ChevronRight, ExternalLink, FileText, IdCard, ListOrdered, MonitorCheck, Quote, ScanFace, Shapes, TriangleAlert, UserRound, X as No, BriefcaseBusiness, Paperclip, type LucideIcon } from 'lucide-react'
-import { FILES, say, type Item } from '../../shared/forms.ts'
+import { FILES, aboutOther, say, type Item } from '../../shared/forms.ts'
 import { can, day, num, oops, size, when } from './lib.ts'
 import { A, Avatar, Button, Pick, Seg, Tag } from './ui.tsx'
 import { LoudVideo } from './loudvideo.tsx'
@@ -49,21 +49,21 @@ const GROUPS: [string, string, LucideIcon][] = [['ready', 'Ready to work', Monit
 const TOOLS = /\b(computer|laptop|internet|wi-?fi|smart ?phone|headset|power|electricity|generator|inverter)\b/i, NEED = /full[ -]?time|u\.?s\.? hours|night shift|weekends?/i
 /** Which group a question belongs to. Every question lands in exactly one. */
 function groupOf(i: Item, v: any) {
-  const l = i.label; if (FILES.includes(i.type)) return 'docs'; if (/\b(references?|referees?|vouch)\b/i.test(l)) return 'ref'; if (i.type === 'long' || (['text', 'other'].includes(i.type) && say(v).length > 110)) return 'words'
+  const l = i.label; if (FILES.includes(i.type)) return 'docs'; if (aboutOther(i) || /\bvouch\b/i.test(l)) return 'ref'; if (i.type === 'long' || (['text', 'other'].includes(i.type) && say(v).length > 110)) return 'words'
   if (['computer', 'internet', 'power', 'us_hours', 'can_start'].includes(i.maps ?? '') || TOOLS.test(l) || NEED.test(l) || /how soon|when (can|could|will|would) you (start|begin|resume)|to start\b/i.test(l)) return 'ready'
   if (['experience', 'education', 'skills', 'position', 'pay_expected'].includes(i.maps ?? '') || /experience|employ|graduate|degree|school|youth service|nysc|educat|skill|job|salary|\bpay\b|worked/i.test(l)) return 'work'
   if (['name', 'birthday', 'gender', 'email', 'phone', 'whatsapp', 'address', 'city', 'state', 'country'].includes(i.maps ?? '') || ['email', 'phone'].includes(i.type) || /marital|married|children|telegram|birth|live in/i.test(l)) return 'about'; return 'more'
 }
-/** The answers. Applications are grouped by topic; other forms keep their own order and sections. */
+/** The answers. Applications are grouped by topic, unless their form has parts of its own; other forms keep their own order and sections. */
 export function AnswerSheet({ x, files = [], apply, mark, film }: { x: any; files?: any[]; apply?: boolean; mark?: (i: Item) => ReactNode; /** What stands in the place of the intro video. */ film?: ReactNode }) {
-  const [by, setBy] = useState(() => (apply ? localStorage.getItem('reader.by') ?? 'topic' : 'form')), items: Item[] = film && x.film?.extra ? [...x.items, x.film.extra] : x.items, G: { k: string; title: string; icon: LucideIcon; items: Item[] }[] = []
+  const parted = new Set(Object.values(x.parts ?? {})).size > 2, [by, setBy] = useState(() => (apply && !parted ? localStorage.getItem('reader.by') ?? 'topic' : 'form')), items: Item[] = film && x.film?.extra ? [...x.items, x.film.extra] : x.items, G: { k: string; title: string; icon: LucideIcon; items: Item[] }[] = []
   if (by === 'topic') for (const [k, title, icon] of GROUPS) { const L = items.filter((i) => groupOf(i, x.answers[i.id]) === k); if (L.length) G.push({ k, title, icon, items: L }) }
   if (by !== 'topic') for (const i of items) { const t = x.parts?.[i.id] ?? 'Their answers'; if (G.at(-1)?.title === t) G.at(-1)!.items.push(i); else G.push({ k: 'form' + G.length, title: t, icon: ListOrdered, items: [i] }) }
   const has = (i: Item) => x.answers[i.id], wordy = (i: Item) => i.type === 'long' || FILES.includes(i.type) || (has(i) && typeof has(i) === 'object' && !Array.isArray(has(i))) || say(has(i)).length > 110 || i.label.length > 130, no = new Map(items.map((i, n) => [i.id, n + 1]))
   const part = (g: (typeof G)[number]) => { if (g.k === 'docs') return <div className="docs">{g.items.map((i) => (film && i.id === x.film?.item ? <Fragment key={i.id}>{film}</Fragment> : <Doc key={i.id} i={i} v={has(i)} files={files} />))}</div>
     const ticks = g.k === 'ready' ? g.items.filter((i) => /^(yes|no)$/i.test(say(has(i)))) : [], rest = g.items.filter((i) => !ticks.includes(i)), L: Item[][] = []; for (const i of rest) if (!wordy(i) && L.length && !wordy(L.at(-1)![0]!)) L.at(-1)!.push(i); else L.push([i])
     return <>{ticks.length > 0 && <ul className="ready">{ticks.map((i) => { const ok = /^yes$/i.test(say(has(i))); return <li key={i.id} className={ok ? 'ok' : 'not'}>{ok ? <Yes size={18} /> : <No size={18} />}<span>{i.label}</span><b>{ok ? 'Yes' : 'No'}</b>{mark?.(i)}</li> })}</ul>}{L.map((l) => (wordy(l[0]!) ? <article key={l[0]!.id} className="said-it"><h3>{by !== 'topic' && <i>{no.get(l[0]!.id)}</i>}{l[0]!.label}</h3><div>{film && l[0]!.id === x.film?.item ? film : <Answer i={l[0]!} v={has(l[0]!)} />}</div>{mark?.(l[0]!)}</article> : <dl key={l[0]!.id} className="cells">{l.map((i) => <div key={i.id}><dt>{by !== 'topic' && <i>{no.get(i.id)}</i>}{i.label}</dt><dd><Answer i={i} v={has(i)} /></dd>{mark?.(i)}</div>)}</dl>))}</> }
-  return <div className="sheet-read">{apply && <div className="row between wrap"><span className="soft">{num(x.items.length)} questions{x.seconds ? `, took ${Math.max(1, Math.round(x.seconds / 60))} min` : ''}</span><Seg label="Order of the answers" value={by} onChange={(v) => { setBy(v); localStorage.setItem('reader.by', v) }} options={[['topic', 'By topic'], ['form', 'In form order']]} /></div>}{G.map((g) => <section key={g.k} className="group"><header><span><g.icon size={18} /></span><h2>{g.title}</h2></header>{part(g)}</section>)}</div>
+  return <div className="sheet-read">{apply && <div className="row between wrap"><span className="soft">{num(x.items.length)} questions{x.seconds ? `, took ${Math.max(1, Math.round(x.seconds / 60))} min` : ''}</span><Seg label="Order of the answers" value={by} onChange={(v) => { setBy(v); if (!parted) localStorage.setItem('reader.by', v) }} options={[['topic', 'By topic'], ['form', 'In form order']]} /></div>}{G.map((g) => <section key={g.k} className="group"><header><span><g.icon size={18} /></span><h2>{g.title}</h2></header>{part(g)}</section>)}</div>
 }
 function Doc({ i, v, files }: { i: Item; v: any; files: any[] }) {
   const [I, short] = docIcon(i.label), L: any[] = none(v) ? [] : Array.isArray(v) ? v : [{ name: i.label, url: String(v) }], title = short ?? i.label; if (!L.length) return <div className="doc none"><I size={22} /><span><b>{title}</b><small>Not attached</small></span></div>
