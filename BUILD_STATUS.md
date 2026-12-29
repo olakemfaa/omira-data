@@ -466,3 +466,11 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Wage and margin follow the permission for salaries (`staff.pay`): hidden, can see, can edit. The server refuses `/api/desk/wage` without it. The naira rate is the one the whole app uses (`/api/rate`); changing it needs `staff_payments` 3.
 - The usual wage is kept per workspace in the setting `va_wage` (full time and part time). A typed wage is only a try until somebody presses Save as usual. Proposals never show naira, wage or margin.
 - Tests: `tests/pricing.test.ts` and `tests/pricing.try.ts` (browser).
+
+## Louder intro videos, the skills question, notices and the way back (December 29, 2026)
+
+- `web/src/loudvideo.tsx` plays every intro video: the application, Approved VAs, interviews, staff, clients, the shortlist a client opens and the example on the form. The files are never changed. The sound is measured while it plays (Web Audio) and lifted to one level (`GOAL`), then a limiter and a soft clip keep it clean. 22 of 31 real videos were 10 to 20 dB too quiet, so a fixed boost would not do. The control under it goes from 25% to 800% and is remembered on the device. If a phone gives no sound that way, it goes back to playing the plain way by itself. Use `LoudVideo`, never a bare `<video>`, for somebody talking. The applicant's own look at their video before sending stays plain, so they hear how quiet it is.
+- A form question of the kind "several answers" that fills in Skills and has at least 8 of our skills is drawn by `web/src/formskills.tsx` (groups, search, count). The names must be the ones in `SKILL_GROUPS`. What they tap goes to the applicant, the approved VA, shortlists and staff by itself through `carry()`; what they write under "Anything else" goes to Other skills.
+- A note on a form can "stand out" (`loud`): big, in amber, above everything else on that page.
+- `web/src/wayout.tsx`: pages outside the app frame (shortlist, proposal, stop, form) show our own signed-in team a Back bar. On phones `peek.tsx` opens our own pages inside the app, never as a page of their own. Clients and applicants do not see the bar.
+- Tests: `tests/skillvideo.try.ts` (screens, and it measures the sound that comes out in Edge) and one in `tests/fromapplication.test.ts`.

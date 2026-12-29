@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BadgeCheck, CalendarCheck, Check as Tick, Clock, FileText, Headset, MapPin, Play } from 'lucide-react'
 import { api, day, oops, useAct, useGet } from './lib.ts'
+import { LoudVideo } from './loudvideo.tsx'
 import { Alert, Button, Dialog, Empty, Pulse, Text } from './ui.tsx'
 
 /** These pages are always light and in Omira's own colours, whatever the staff app looks like on this device. */
@@ -26,7 +27,7 @@ function Person({ v, base, saw, chosen, pick }: { v: any; base: string; saw: (x:
       {v.note && <blockquote><b>Why we picked {v.first}</b><p className="pre">{v.note}</p></blockquote>}
       {v.intro && <p className="pre pick-intro">{v.intro}</p>}
       {(v.interviewed || v.id_checked || v.references_checked) && <p className="pick-checks">{[v.interviewed && 'Interviewed by us', v.id_checked && 'ID checked', v.references_checked && 'References checked'].filter(Boolean).map((x) => <span key={x as string}><BadgeCheck size={17} aria-hidden />{x}</span>)}</p>}
-      {v.video && (play ? bad ? <Alert tone="warn" acts={<a className="btn small" href={`${base}/video/${v.n}`} download>Download the video</a>}>This browser cannot play this video.</Alert> : <video className="va-video" controls autoPlay playsInline src={`${base}/video/${v.n}`} aria-label={`Intro video of ${v.name}`} onError={() => setBad(true)} /> : null)}
+      {v.video && (play ? bad ? <Alert tone="warn" acts={<a className="btn small" href={`${base}/video/${v.n}`} download>Download the video</a>}>This browser cannot play this video.</Alert> : <LoudVideo className="va-video" autoPlay src={`${base}/video/${v.n}`} aria-label={`Intro video of ${v.name}`} onError={() => setBad(true)} /> : null)}
       <div className="pick-acts">{v.video && !play && <Button icon={Play} onClick={() => { setPlay(true); saw(`video:${v.n}`) }}>Watch the intro video</Button>}{v.video_link && <a className="btn" href={v.video_link} target="_blank" rel="noopener noreferrer" onClick={() => saw(`video:${v.n}`)}><Play size={17} />Watch the intro video</a>}{v.cv?.pages > 0 && <Button icon={FileText} onClick={() => { setCv(true); saw(`cv:${v.n}`) }}>Read the CV</Button>}<Button aria-expanded={more} onClick={() => { setMore(!more); if (!more) saw(`profile:${v.n}`) }}>{more ? 'Hide the full profile' : 'See the full profile'}</Button></div>
       {v.skills.length > 0 && <div className="pick-skills"><h3>Skills</h3><ul>{(more ? v.skills : v.skills.slice(0, 8)).map((x: string) => <li key={x}>{x}</li>)}{!more && v.skills.length > 8 && <li className="plain">and {v.skills.length - 8} more</li>}</ul>{more && v.other_skills && <p>{v.other_skills}</p>}</div>}
       {more && <div className="pick-more"><dl><Row k="Tools">{list(v.tools)}</Row><Row k="Languages">{list(v.languages)}</Row><Row k="Education">{v.education}</Row><Row k="Has worked with">{list(v.industries)}</Row><Row k="Days">{v.days.length === 7 ? 'Every day' : list(v.days)}</Row><Row k="Hours a week">{v.hours_week ? `Up to ${v.hours_week}` : null}</Row><Row k="Can start">{v.can_start && v.can_start > new Date().toISOString().slice(0, 10) ? day(v.can_start) : 'Now'}</Row><Row k="Samples of work">{v.portfolio ? <a href={v.portfolio} target="_blank" rel="noopener noreferrer">Open</a> : null}</Row></dl>

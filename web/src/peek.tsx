@@ -1,13 +1,13 @@
 // Opens a picture, a PDF or a Word file inside the app, with a Back button. An installed app on a phone has no browser bar, so a file opened as a page of its own is a dead end.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
-import { api, download, isIcl, profileUrl } from './lib.ts'
+import { api, download, go, isIcl, profileUrl } from './lib.ts'
 import { installed } from './install.ts'
 import { Button, Dialog, Empty, Pulse } from './ui.tsx'
 
 type File = { url: string; name: string }
 type Seen = { pic?: string; pages?: number; bad?: string }
-const OURS = /^\/api\/(files\/[^/]+|naijomi\/files\/[^/]+|brain\/library\/[^/]+\/file)$/, small = () => installed() || matchMedia('(pointer: coarse), (max-width: 900px)').matches
+const OURS = /^\/api\/(files\/[^/]+|handbook\/picture\/[^/]+|naijomi\/files\/[^/]+|brain\/library\/[^/]+\/file)$/, small = () => installed() || matchMedia('(pointer: coarse), (max-width: 900px)').matches
 /** A browser can only download a Word file, so the app shows its pages itself, on a computer too. */
 const WORD = /\.docx\b/i
 let show: ((f: File) => void) | null = null
@@ -40,7 +40,10 @@ export function Peek() {
     show = (x) => { if (!on.current) { history.pushState({ ...history.state, n: (Number(history.state?.n) || 0) + 1, peek: 1 }, ''); on.current = true } setF(x) }
     const back = () => { if (on.current && !history.state?.peek) { on.current = false; setF(null) } }
     const click = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; const a = (e.target as Element).closest?.('a'); if (!a || a.target !== '_blank' || a.origin !== location.origin || !OURS.test(a.pathname) || new URL(a.href).searchParams.has('download')) return
+      if (e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; const a = (e.target as Element).closest?.('a'); if (!a || a.target !== '_blank' || a.origin !== location.origin) return
+      // One of our own pages, such as what a client sees: on a phone it opens in the app, so there is a way back.
+      if (!a.pathname.startsWith('/api/') && small()) { e.preventDefault(); return go(a.pathname + a.search) }
+      if (!OURS.test(a.pathname) || new URL(a.href).searchParams.has('download')) return
       const img = a.querySelector('img'); if (!img && !small() && !WORD.test(`${a.title} ${a.innerText}`)) return; e.preventDefault(); const u = new URL(a.href), at = u.pathname + u.search; show!({ url: isIcl() && !u.searchParams.has('workspace') ? profileUrl(at) : at, name: a.title || img?.alt || a.innerText.trim().split('\n')[0] || 'File' }) }
     addEventListener('popstate', back); document.addEventListener('click', click); return () => { show = null; removeEventListener('popstate', back); document.removeEventListener('click', click) }
   }, [])

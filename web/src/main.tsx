@@ -12,6 +12,7 @@ import { syncPush } from './push.ts'
 import { IclHome } from './workspace.tsx'
 import { isNaijomi, switchProfile } from './lib.ts'
 import { Clients, Proposals } from './book.tsx'
+import { WayOut } from './wayout.tsx'
 import { UpdateReport, Updates } from './updates.tsx'
 import { Shell } from './shell.tsx'
 import { WhatsNew } from './whatsnew.tsx'
@@ -111,7 +112,8 @@ function App() {
   else if (!s.user) body = path === '/request' && s.site.requests ? <Request /> : <SignIn />
   else if (finish) body = <Finish />
   else body = <Shell brain={<Conversation />}><Safe at={path}><Suspense fallback={<Pulse full />}><Page path={path} /></Suspense></Safe></Shell>
-  return <>{!shared && !form && !!(token || !s.user || s.site.setup || finish) && <div className="privacy-standalone"><PrivacyButton /></div>}<Visit path={shared ? `/${shared}` : path} /><Safe at={path}><Suspense fallback={<Pulse full />}>{body}</Suspense></Safe><Peek /><Toasts /></>
+  const out = shared ?? (form && !/[?&]preview=1/.test(location.search) ? 'form' : '')
+  return <>{out && <WayOut kind={out} />}{!shared && !form && !!(token || !s.user || s.site.setup || finish) && <div className="privacy-standalone"><PrivacyButton /></div>}<Visit path={shared ? `/${shared}` : path} /><Safe at={path}><Suspense fallback={<Pulse full />}>{body}</Suspense></Safe><Peek /><Toasts /></>
 }
 watchInstall(); paint(); void refresh(); createRoot(document.getElementById('root')!).render(<App />)
 if ('serviceWorker' in navigator && import.meta.env.PROD) { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { if (String(e.data.go).includes('workspace=icl')) location.assign(e.data.go); else go(e.data.go) } })

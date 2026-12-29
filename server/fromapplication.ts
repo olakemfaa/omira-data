@@ -23,7 +23,8 @@ const inWords = (t: any) => { const L = String(t).replace(/\s+/g, ' ').trim().ma
 export function vaFrom(a: Actor | null, p: any): Record<string, any> {
   const words = String(p.name ?? '').trim().split(/\s+/), o: Record<string, any> = { applicant_id: p.id, first_name: words[0] ?? '', last_name: words.slice(1).join(' ') }, L = json<any[]>(p.answers, []), notes: string[] = []
   for (const k of SAME) if (!blank(p[k])) { const f = R.fields.find((x) => x.k === k)!; if (!f.opts || f.opts.includes(p[k])) o[k] = p[k] }
-  const only = (k: string, v: any) => { const opts = R.fields.find((x) => x.k === k)!.opts!, l = (Array.isArray(v) ? v : []).filter((x) => opts.includes(x)); if (l.length) o[k] = l }; only('skills', json(p.skills, [])); if (p.us_hours !== null && p.us_hours !== undefined) o.us_hours = !!p.us_hours
+  const only = (k: string, v: any) => { const opts = R.fields.find((x) => x.k === k)!.opts!, l = (Array.isArray(v) ? v : []).filter((x) => opts.includes(x)); if (l.length) o[k] = l }; only('skills', json(p.skills, []));
+  /* What they wrote themselves, because our list did not have it. */ const wrote = json<any[]>(p.skills, []).filter((x) => typeof x === 'string' && x.trim() && !(o.skills ?? []).includes(x)).join(', ').slice(0, 300); if (wrote) o.other_skills = wrote; if (p.us_hours !== null && p.us_hours !== undefined) o.us_hours = !!p.us_hours
   const put = (k: string, v: any) => { if (blank(o[k]) && !blank(v)) o[k] = v }
   L.forEach((x, n) => {
     const l = String(x.label ?? ''), v = x.value, yes = v === 'Yes', says = yes || v === 'No'; if (blank(v)) return

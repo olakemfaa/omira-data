@@ -12,7 +12,7 @@ try {
   const face = add('me.jpg', await sharp({ create: { width: 900, height: 1200, channels: 3, background: '#c98b5e' } }).jpeg().toBuffer()), cv = add('cv.pdf', Buffer.from(await pdf.save())), odd = add('certificate.docx', Buffer.from('made up'))
   const answers = { name: 'Adaeze Example', cv: [cv], face: [face], odd: [odd] }
   insert('applicants', { id: 'p1', name: 'Adaeze Example', stage: 'New', form_id: 'va', answers: JSON.stringify(answers), ...st }); insert('form_responses', { id: 'r1', form_id: 'va', answers: JSON.stringify(answers), applicant_id: 'p1', at: st.created_at } as any)
-  const boss = k.user('Olive Owner', 'owner')
+  const boss = k.user('Olive Owner', 'owner'), tiny = await sharp({ create: { width: 90, height: 90, channels: 3, background: '#c98b5e' } }).png().toBuffer()
   for (const [tag, view] of [['phone', k.phone], ['desk', k.desk]] as [string, any][]) {
     const p = await page(boss.id, view), top = () => p.locator('dialog.full-page').last(), back = () => top().getByRole('button', { name: 'Back', exact: true }), at = url + '/r/applicants/p1'
     await p.goto(url + '/r/applicants'); await p.goto(at); const link = (id: string) => p.locator(`a[href="/api/files/${id}"]`).first(), n = () => p.locator('dialog[open]').count(); await link(face.id).waitFor(); const had = await n()
@@ -24,6 +24,8 @@ try {
       await link(cv.id).click(); await p.locator('.cv-pages img').nth(1).waitFor(); await p.waitForFunction(() => { const i = document.querySelector<HTMLImageElement>('.peek img, .cv-pages img'); return !!i?.naturalWidth }); assert.equal(await p.locator('.cv-pages img').count(), 2); await fits(p, 'pdf'); await shot(p, 'phone-3-pdf'); await back().click(); await p.locator('.cv-pages').waitFor({ state: 'detached' })
       await link(odd.id).click(); await p.getByText('cannot be shown here').waitFor(); await shot(p, 'phone-4-other'); await back().click(); assert.equal(p.url(), at)
     }
+    // A picture in the client handbook opens the same way.
+    if (tag === 'phone') { await p.route('**/api/handbook/picture/**', (r) => r.fulfill({ contentType: 'image/png', body: tiny })); await p.evaluate(() => { const a = document.createElement('a'); a.id = 'hb'; a.href = '/api/handbook/picture/x'; a.target = '_blank'; a.innerHTML = '<img src="/api/handbook/picture/x" alt="Step 1">'; document.body.append(a); a.click() }); await p.locator('.peek img').waitFor(); await back().click(); await p.locator('.peek').waitFor({ state: 'detached' }); assert.equal(p.url(), at) }
     await p.context().close()
   }
   // The preview of a form has a way out too, also when it was opened in the same window.

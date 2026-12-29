@@ -21,7 +21,7 @@ try {
   const report = (id: string, title: string, at: string, done: string | null) => insert('update_runs', { id, title, scope: 'one', created_by: null, created_at: at, done_at: done, totals: done ? JSON.stringify({ added: 68, emails: 58, names: 12, phones: 68 }) : null })
   report('old', 'Update of Sample 01 (RI)', new Date(Date.now() - 9e6).toISOString(), new Date(Date.now() - 8e6).toISOString()); report('new', 'Update of Sample 02 (RI)', new Date(Date.now() - 6e6).toISOString(), new Date(Date.now() - 5e6).toISOString())
 
-  const p = await tab(desk), back = p.getByRole('button', { name: 'Back to the previous screen' }), x = p.getByRole('button', { name: 'Close this message' }), at = async (path: string) => { await p.waitForURL(url + path); await p.locator('#main').waitFor() }
+  const p = await tab(desk), back = p.getByRole('button', { name: 'Back to the previous screen' }), x = p.locator('.alert').filter({ hasText: 'Update of Sample' }).getByRole('button', { name: 'Close this message' }), at = async (path: string) => { await p.waitForURL(url + path); await p.locator('#main').waitFor() }
   const top = () => p.evaluate(() => document.getElementById('main')!.scrollTop)
 
   // Back: hidden on a dashboard opened first, then one screen at a time, with the scroll position kept.
@@ -44,14 +44,14 @@ try {
   const phone = await open(390, 844); assert.equal((await phone.request.post(url + '/api/login', { data: { email: account.email, username: account.email, login: account.email, password: account.password } })).status(), 200)
   const m = await tab(phone); await m.goto(url + '/data'); await m.getByText('Sample 59 (RI)').waitFor(); await m.waitForTimeout(300); assert.equal(await m.getByText('Update of Sample').count(), 0, 'closed on the phone too')
   // A new update shows, can be closed while it runs, and shows once more when it is finished.
-  report('live', 'Update of Sample 03 (RI)', now(), null); await m.reload(); const mx = m.getByRole('button', { name: 'Close this message' }); await mx.click(); await m.waitForTimeout(400); await m.reload(); await m.getByText('Sample 59 (RI)').waitFor(); assert.equal(await mx.count(), 0)
+  report('live', 'Update of Sample 03 (RI)', now(), null); await m.reload(); const mx = m.locator('.alert').filter({ hasText: 'Update of Sample' }).getByRole('button', { name: 'Close this message' }); await mx.click(); await m.waitForTimeout(400); await m.reload(); await m.getByText('Sample 59 (RI)').waitFor(); assert.equal(await mx.count(), 0)
   run("UPDATE update_runs SET done_at=?, totals='{\"added\":3}' WHERE id='live'", now()); await m.reload(); await m.getByText('Update of Sample 03 (RI) finished').waitFor(); if (shots) await m.screenshot({ path: join(shots, 'phone.png') })
 
   // Every page in the menu has the button in view, and the top bar fits, on a computer and on phones.
   const menu = readFileSync(new URL('../web/src/shell.tsx', import.meta.url), 'utf8').split('export const NAV')[1]!.split('export const onPage')[0]!
   const pages = [...new Set([...menu.matchAll(/to: '(\/[^']+)'/g)].map((y) => y[1]!)), '/me', '/notifications', '/brain/library', '/data/s1', '/data/updates/new'], bad: string[] = [], queue = [...pages], widths = [1440, 1280, 1100, 390, 360]
   // Moving inside the app instead of loading each page again keeps this quick. Each page is measured at every size.
-  await Promise.all([1, 2, 3].map(async () => { const t = await tab(desk); await t.goto(url + '/data'); const b = t.getByRole('button', { name: 'Back to the previous screen' }); await b.waitFor(); for (let to = queue.shift(); to; to = queue.shift()) { await t.evaluate((x) => { history.pushState({ n: 1 }, '', x); dispatchEvent(new PopStateEvent('popstate')) }, to); await t.waitForTimeout(150)
+  await Promise.all([1, 2, 3].map(async () => { const t = await tab(desk); await t.goto(url + '/data'); const b = t.getByRole('button', { name: 'Back to the previous screen' }); await b.waitFor(); for (let to = queue.shift(); to; to = queue.shift()) { await t.evaluate((x) => { history.pushState({ n: 1 }, '', x); dispatchEvent(new PopStateEvent('popstate')) }, to); await t.waitForTimeout(150); await t.locator('.top-back').waitFor() // Going in or out of the Naijomi profile loads the app again.
     for (const w of widths) { await t.setViewportSize({ width: w, height: 844 }); await t.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
       const r = await t.evaluate(() => { const h = document.querySelector('.top'), k = h ? [...h.children].map((c) => c.getBoundingClientRect()).filter((c) => c.width > 0) : [], y = document.querySelector('.top-back')?.getBoundingClientRect(); return { shown: !!y && y.width >= 34 && y.height >= 34, over: Math.round(Math.max(...k.map((c) => c.right)) - innerWidth), left: Math.round(Math.min(...k.map((c) => c.left))) } }); if (!r.shown || r.over > 0 || r.left < 0) bad.push(`${to} ${w}: ${JSON.stringify(r)}`)
       if (shots && to === '/data' ) await t.screenshot({ path: join(shots, `data-${w}.png`) }) } } await t.close() }))

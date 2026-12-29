@@ -4,6 +4,7 @@ import { BookUser, Check as Yes, ChevronLeft, ChevronRight, ExternalLink, FileTe
 import { FILES, say, type Item } from '../../shared/forms.ts'
 import { can, day, num, oops, size, when } from './lib.ts'
 import { A, Avatar, Button, Pick, Seg, Tag } from './ui.tsx'
+import { LoudVideo } from './loudvideo.tsx'
 import { RatingCard } from './rating.tsx'
 
 // ---------- moving from one to the next ----------
@@ -40,7 +41,7 @@ const isFilm = (i: Item, x: any) => !x.url && !!x.id && i.type === 'file' && (/^
 export function Answer({ i, v }: { i: Item; v: any }) {
   if (none(v)) return <span className="faint">No answer</span>
   if (FILES.includes(i.type) && !Array.isArray(v)) v = [{ name: i.label, url: String(v) }]
-  if (FILES.includes(i.type)) return <div className="stack tight">{v.map((x: any) => (isFilm(i, x) ? <video key={x.id} className="va-video" controls playsInline preload="metadata" src={`/api/files/${x.id}`} aria-label={i.label} /> : x.url ? <a key={x.url} className="link" href={x.url} target="_blank" rel="noopener noreferrer">{drive(x.url) ? 'Open in Google Drive' : 'Open'}</a> : i.type === 'sign' ? <img key={x.id} src={`/api/files/${x.id}`} alt="Signature" className="signed" /> : i.type === 'voice' || /\.(mp3|m4a|wav|ogg|opus|webm|aac)$/i.test(x.name) ? <audio key={x.id} controls preload="none" src={`/api/files/${x.id}`} style={{ width: '100%' }} /> : <a key={x.id} className="link" href={`/api/files/${x.id}`} target="_blank" rel="noopener">{x.name} ({size(x.size)})</a>))}</div>
+  if (FILES.includes(i.type)) return <div className="stack tight">{v.map((x: any) => (isFilm(i, x) ? <LoudVideo key={x.id} className="va-video" src={`/api/files/${x.id}`} aria-label={i.label} /> : x.url ? <a key={x.url} className="link" href={x.url} target="_blank" rel="noopener noreferrer">{drive(x.url) ? 'Open in Google Drive' : 'Open'}</a> : i.type === 'sign' ? <img key={x.id} src={`/api/files/${x.id}`} alt="Signature" className="signed" /> : i.type === 'voice' || /\.(mp3|m4a|wav|ogg|opus|webm|aac)$/i.test(x.name) ? <audio key={x.id} controls preload="none" src={`/api/files/${x.id}`} style={{ width: '100%' }} /> : <a key={x.id} className="link" href={`/api/files/${x.id}`} target="_blank" rel="noopener">{x.name} ({size(x.size)})</a>))}</div>
   const t = say(v), n = t.replace(/[^\d+]/g, ''); if (i.type === 'email' && /^\S+@\S+$/.test(t)) return <a className="link" href={`mailto:${t}`}>{t}</a>; if (i.type === 'phone' && n.length >= 8) return <a className="link" href={`tel:${n}`}>{t}</a>; if (/^https?:\/\/\S+$/.test(t)) return <a className="link" href={t} target="_blank" rel="noopener noreferrer">{t}</a>
   if (v && typeof v === 'object' && !Array.isArray(v)) return <dl className="pairs">{Object.entries(v).map(([k, x]) => <div key={k}><dt>{k}</dt><dd>{Array.isArray(x) ? x.join(', ') : String(x)}</dd></div>)}</dl>; if (Array.isArray(v) && i.type !== 'rank') return <span className="chips">{v.map((x: any) => <Tag key={String(x)} tone="idle">{String(x)}</Tag>)}</span>; return <span className="pre">{t}</span>
 }

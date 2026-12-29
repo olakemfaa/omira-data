@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { ArrowLeft, ArrowRight, Check, Clock, CornerDownLeft, Save, Share, UserRound } from 'lucide-react'
 import { KEPT_HOURS, empty, read, say, shown, shownFace, steps, type Answers, type Item, type Page, type Step } from '../../shared/forms.ts'
 import { copy, day, leavePreview, toast } from './lib.ts'
-import { Block, Question } from './publicform.tsx'
+import { Block, Question, Rules } from './publicform.tsx'
 import { Scene } from './formscene.tsx'
 import { by, look, type Keeper, type Mine } from './formsave.ts'
 
@@ -62,12 +62,12 @@ export function Flow(x: P) {
   const back = () => { setWrong(''); if (depth.current > 0) history.back(); else setCur(at > 0 ? L[at - 1]!.key : cur === 'check' && L.length ? L[L.length - 1]!.key : 'start') }
   useEffect(() => { const r = document.documentElement.style; r.setProperty('--flow-back', (x.style as any)['--fc']); return () => { r.removeProperty('--flow-back') } }, [])
   useEffect(() => { history.replaceState({ ...history.state, step: cur }, ''); const f = () => { const k = history.state?.step; if (k) { depth.current = Math.max(0, depth.current - 1); setWrong(''); setCur(k) } }; addEventListener('popstate', f); return () => removeEventListener('popstate', f) }, [])
-  useEffect(() => { if (first.current) { first.current = false; return } scrollTo(0, 0); const b = box.current, i = b?.querySelector<HTMLElement>('input.in, textarea.in, select.in'); (i ?? b?.querySelector<HTMLElement>('[data-head]'))?.focus({ preventScroll: true }) }, [cur, !!x.done])
+  useEffect(() => { if (first.current) { first.current = false; return } scrollTo(0, 0); const b = box.current, i = b?.querySelector<HTMLElement>(':is(input, textarea, select).in:not(.sk *)'); (i ?? b?.querySelector<HTMLElement>('[data-head]'))?.focus({ preventScroll: true }) }, [cur, !!x.done])
   useEffect(() => { if (x.over) { setChecked(false); setMiss({}); setCur('start') } }, [x.over])
   // The form gained a question while they were filling it in. Take them to it.
   const form = useRef(f); useEffect(() => { if (form.current === f) return; form.current = f; if (stop && ['check', 'late'].includes(cur)) to(stop.key) }, [f])
   const finish = () => { if (stop) return to(stop.key); const m = Object.fromEntries(late.flatMap((y) => { const e = y.q && wrongOf(y); return e ? [[y.q!.id, y.q!.type === 'file' && y.q!.kinds?.[0] === 'video' ? 'Add your video to finish.' : e]] : [] })) as Record<string, string>; setMiss(m); const k = Object.keys(m)[0]; if (k) document.getElementById(`q-${k}-box`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); else x.send() }
-  const next = () => { if (!s) return; const w = wrongOf(s); if (w) { setWrong(w); box.current?.querySelector<HTMLElement>('input, textarea, select')?.focus({ preventScroll: true }); return } if (checked) { const more = L.find((y) => wrongOf(y)); to(more ? more.key : 'check'); return } if (at + 1 < L.length) to(L[at + 1]!.key); else { setChecked(true); to('check') } }
+  const next = () => { if (!s) return; const w = wrongOf(s); if (w) { setWrong(w); box.current?.querySelector<HTMLElement>(':is(input, textarea, select):not(.sk *)')?.focus({ preventScroll: true }); return } if (checked) { const more = L.find((y) => wrongOf(y)); to(more ? more.key : 'check'); return } if (at + 1 < L.length) to(L[at + 1]!.key); else { setChecked(true); to('check') } }
   const latest = useRef(next), here = useRef(cur); latest.current = next; here.current = cur
   // A tap on one choice is enough to move on. Arrow keys only move the choice, so nobody is carried away while reading.
   const choose = (i: Item, v: any) => { setWrong(''); x.put(i.id, v); if (Date.now() - tap.current < 900 && TAP.includes(i.type) && !empty(v) && !String(v).startsWith('Other: ')) { const k = cur; setTimeout(() => { if (here.current === k) latest.current() }, 380) } }
@@ -96,7 +96,7 @@ export function Flow(x: P) {
         <div className="fl-acts"><button type="button" className="fl-go" disabled={x.busy} onClick={() => (stop ? to(stop.key) : late.length ? to('late') : x.send())}>{x.busy ? 'Sending' : stop ? 'Finish the questions' : late.length ? 'Continue' : editing ? 'Save my answers' : app ? 'Send application' : 'Send'}{stop || late.length ? <ArrowRight size={20} /> : <Check size={20} />}</button><button type="button" className="fl-plain" onClick={back}><ArrowLeft size={18} />Back</button></div>
       </> : cur === 'late' ? <form noValidate onSubmit={(e) => { e.preventDefault(); finish() }}>
         {late.map((y, n) => { const sec = x.P[y.page]!.section!, opens = !n || late[n - 1]!.page !== y.page; return <div key={y.key} className="fl-part">{opens && (n ? <h2>{sec.label}</h2> : <h1 data-head tabIndex={-1}>{sec.label}</h1>)}{opens && sec.help && <p className="fl-lead pre">{sec.help}</p>}
-          {y.notes.length > 0 && <div className="fl-guide">{y.notes.map((i) => (i.type === 'note' ? <section key={i.id}><h2>{i.label}</h2><Lines text={i.help ?? ''} /></section> : <Block key={i.id} i={i} slug={f.slug} />))}</div>}
+          {y.notes.some((i) => i.loud) && <Rules L={y.notes.filter((i) => i.loud)} />}{y.notes.some((i) => !i.loud) && <div className="fl-guide">{y.notes.filter((i) => !i.loud).map((i) => (i.type === 'note' ? <section key={i.id}><h2>{i.label}</h2><Lines text={i.help ?? ''} /></section> : <Block key={i.id} i={i} slug={f.slug} />))}</div>}
           {y.q && <Question i={y.q} value={A[y.q.id]} onChange={(v) => { setMiss({}); x.put(y.q!.id, v) }} wrong={miss[y.q.id]} slug={f.slug} positions={f.positions} order={x.order[y.q.id]} files={files[y.q.id]} onFiles={(l) => { setMiss({}); x.putFiles(y.q!.id, l) }} going={x.keep.going} />}</div> })}
         {!editing && <p className="fl-keep"><Clock size={20} /><span>Need more time? Your progress is saved until <b>{by(x.preview ? Date.now() + KEPT_HOURS * 36e5 : x.keep.until)}</b>. Come back before then, or you will have to start again.</span></p>}
         <div className="fl-acts"><button type="submit" className="fl-go" disabled={x.busy}>{x.busy ? (up !== null ? `Uploading ${up}%` : 'Sending') : editing ? 'Save my answers' : app ? 'Send application' : 'Send'}<Check size={20} /></button><button type="button" className="fl-plain" onClick={back}><ArrowLeft size={18} />Back</button></div>

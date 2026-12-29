@@ -2,12 +2,13 @@
 import { useEffect, useState } from 'react'
 import { FileText, Play } from 'lucide-react'
 import { profileUrl, useGet } from './lib.ts'
+import { LoudVideo } from './loudvideo.tsx'
 import { Alert, Button, Card, Dialog } from './ui.tsx'
 
 /** The video plays here. A phone or computer that cannot play the file can still download it. */
 export function Player({ id, src = `/api/files/${id}`, name }: { id?: string; src?: string; name?: string }) {
   const [bad, setBad] = useState(false); useEffect(() => setBad(false), [src])
-  return <div className="stack tight">{bad && <Alert tone="warn">This browser cannot play that kind of video. Download it to watch it.</Alert>}<video className="va-video" controls playsInline preload="metadata" src={src} aria-label={name ? `Intro video of ${name}` : 'Intro video'} onError={() => setBad(true)} /></div>
+  return <div className="stack tight">{bad && <Alert tone="warn">This browser cannot play that kind of video. Download it to watch it.</Alert>}<LoudVideo className="va-video" src={src} aria-label={name ? `Intro video of ${name}` : 'Intro video'} onError={() => setBad(true)} /></div>
 }
 /** Only there when they have a video or a CV. */
 export function TheirFilm({ kind, id }: { kind: 'staff' | 'placements' | 'interviews'; id: string }) {

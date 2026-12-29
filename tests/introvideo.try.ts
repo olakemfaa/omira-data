@@ -20,7 +20,7 @@ try {
     if (t === 'desk') { await slot.getByRole('button', { name: 'Remove' }).click(); await p.getByRole('dialog', { name: 'Remove this intro video?' }).getByRole('button', { name: 'Remove' }).click(); await slot.getByText('Not added yet').waitFor(); await slot.locator('input[type=file]').setInputFiles(clip(film)); await slot.locator('video').waitFor() }
     assert.match(one('SELECT answers FROM form_responses WHERE id=?', 'r' + t)!.answers, new RegExp(film)); await p.context().close()
   }
-  const r = await page(see.id, k.desk); await r.goto(url + '/r/applicants/desk'); await r.locator('#intro-video video').waitFor(); assert.equal(await r.locator('#intro-video input').count(), 0); assert.equal(await r.locator('#intro-video').getByRole('button', { name: 'Remove' }).count(), 0)
+  const r = await page(see.id, k.desk); await r.goto(url + '/r/applicants/desk'); await r.locator('#intro-video video').waitFor(); assert.equal(await r.locator('#intro-video input[type=file]').count(), 0); assert.equal(await r.locator('#intro-video').getByRole('button', { name: 'Remove' }).count(), 0)
   assert.deepEqual(k.errors, []); k.state.passed = true; console.log(`intro video on an application (${k.safari ? 'Safari engine' : 'Edge'}): PASS`)
 } finally { await k.stop() }
 process.exit(0)
