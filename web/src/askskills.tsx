@@ -1,5 +1,5 @@
 // Skills from people who applied before the form asked. The page they open, and the box where our team sends the links.
-import { useEffect, useState, type FormEvent } from 'react'
+import { useDeferredValue, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, Copy, Link2, ListChecks, MessageCircle } from 'lucide-react'
 import { FORM_GREEN, OTHER, type Item } from '../../shared/forms.ts'
 import { Scene } from './formscene.tsx'
@@ -44,11 +44,11 @@ export function AskThem({ id, name }: { id: string; name: string }) {
 }
 /** On the list of applications: everybody who still has no skills. */
 export function AskEveryone() {
-  const [open, setOpen] = useState(false), d = useGet<any>(can('candidates', 3) ? '/api/skill-asks' : null), x = d.data; if (!x?.people.length && !open) return null
+  const [open, setOpen] = useState(false), [q, setQ] = useState(''), find = useDeferredValue(q.trim()), d = useGet<any>(can('candidates', 3) ? '/api/skill-asks' + (find ? '?q=' + encodeURIComponent(find) : '') : null), old = useRef<any>(null), x = d.data ?? old.current; if (d.data) old.current = d.data; if (!x?.left && !open) return null
   const again = () => void d.reload(), shut = () => { setOpen(false); stale('/api/r/applicants') }
-  return <><Button icon={ListChecks} onClick={() => setOpen(true)}>{`Ask for skills (${num(x.people.length)})`}</Button>
-    {open && <Dialog wide title="Ask applicants for their skills" text="They applied before the form asked. What they tap shows on their application, their profile and every shortlist by itself." onClose={shut} foot={<Button kind="main" onClick={shut}>Done</Button>}><Load of={d}>{() => <div className="stack">
-      <Figures items={[{ label: 'Have skills', value: num(x.have), note: `of ${num(x.total)} people` }, { label: 'Still without', value: num(x.people.length) }, { label: 'Asked, no answer yet', value: num(x.asked) }, { label: 'Used the link', value: num(x.chose) }]} />
+  return <><Button icon={ListChecks} onClick={() => setOpen(true)}>{`Ask for skills (${num(x.left)})`}</Button>
+    {open && <Dialog wide title="Ask applicants for their skills" text="They applied before the form asked. What they tap shows on their application, their profile and every shortlist by itself." onClose={shut} foot={<Button kind="main" onClick={shut}>Done</Button>}>{x && <div className="stack">
+      <Figures items={[{ label: 'Have skills', value: num(x.have), note: `of ${num(x.total)} people` }, { label: 'Still without', value: num(x.left) }, { label: 'Asked, no answer yet', value: num(x.asked) }, { label: 'Used the link', value: num(x.chose) }]} />
       <section className="stack tight"><h3>One link for everybody</h3><p className="soft">Post it in your WhatsApp group. Each person finds their application with the email and WhatsApp number they applied with.</p><p className="sl-link">{x.link}</p><div className="row wrap"><Button kind="main" icon={Copy} onClick={() => copy(x.group, 'Message copied')}>Copy the message</Button><Button icon={Link2} onClick={() => copy(x.link, 'Link copied')}>Copy only the link</Button></div></section>
-      <section className="stack tight"><h3>Or ask one person</h3><p className="soft">WhatsApp opens with the message and their own private link in it. You press send.</p>{x.people.length ? <div className="ask-list">{x.people.map((p: Person) => <div key={p.id}><div><A className="link" to={`/r/applicants/${p.id}`}>{p.name}</A><small className="soft">{where(p)}</small></div><Tag v={p.stage} /><span className="row"><Ways p={p} then={again} /></span></div>)}</div> : <Empty icon={ListChecks} title="Everybody has skills now" />}</section></div>}</Load></Dialog>}</>
+      <section className="stack tight"><h3>Or ask one person</h3><p className="soft">WhatsApp opens with the message and their own private link in it. You press send.</p>{(x.left > 10 || q) && <input className="in" type="search" aria-label="Find somebody by name or email" placeholder="Find somebody by name or email" value={q} onChange={(e) => setQ(e.target.value)} />}{x.people.length ? <div className="ask-list">{x.people.map((p: Person) => <div key={p.id}><div><A className="link" to={`/r/applicants/${p.id}`}>{p.name}</A><small className="soft">{where(p)}</small></div><Tag v={p.stage} /><span className="row"><Ways p={p} then={again} /></span></div>)}</div> : <Empty icon={ListChecks} title={q ? 'Nobody by that name is still without skills' : 'Everybody has skills now'} />}{x.found > x.people.length && <p className="soft">Showing {num(x.people.length)} of {num(x.found)}. Type a name to find somebody else.</p>}</section></div>}</Dialog>}</>
 }

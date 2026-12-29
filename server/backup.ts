@@ -21,10 +21,10 @@ const keysFor = (salt: Buffer, pass?: string) => (pass ? [pass] : [...new Set([c
 /** The database goes in pieces and packed, so it can grow past what fits in memory and the copy stays small. */
 const PIECE = 48 * 1024 * 1024
 const files = (d: string): string[] => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)])) : [])
-/** Interview recordings and the intro videos of approved VAs: far too big to pack into every daily copy. */
+/** Interview recordings and intro videos, with the logo or without: far too big to pack into every daily copy. The ones with the logo can always be made again. */
 const BIG = "(resource='interviews' OR (resource IN ('approved_vas','applicants','form_responses') AND type LIKE 'video/%'))"
 /** The stored files a backup has to hold. */
-const wanted = () => { const apart = new Set(all(`SELECT sha FROM files WHERE ${BIG} AND sha NOT IN (SELECT sha FROM files WHERE COALESCE(${BIG},0)=0)`).map((x) => x.sha as string)); return files(config.filesDir).filter((f) => !apart.has(f.slice(-64)) && !(r2On() && known(fileKey(f.slice(-64))))) }
+const wanted = () => { const apart = new Set(all(`SELECT sha FROM files WHERE ${BIG} AND sha NOT IN (SELECT sha FROM files WHERE COALESCE(${BIG},0)=0) UNION SELECT marked FROM film_marks WHERE marked IS NOT NULL AND marked NOT IN (SELECT sha FROM files)`).map((x) => x.sha as string)); return files(config.filesDir).filter((f) => !apart.has(f.slice(-64)) && !(r2On() && known(fileKey(f.slice(-64))))) }
 /** At once and in place. The app itself uses makeBackup, which does not hold anybody up. */
 export const createBackup = (dir = config.backupsDir, pass?: string) => writeBackup({ dir, pass: pass || lockWith(), files: wanted(), keep: config.backupKeep, snapshot: (to) => database().exec(`VACUUM INTO '${to.replace(/'/g, "''")}'`) })
 export function writeBackup(o: { dir: string; pass: string; files: string[]; keep: number; snapshot: (to: string) => void }) {

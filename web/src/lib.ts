@@ -117,8 +117,8 @@ const above = () => { const p = location.pathname.split('/').filter(Boolean); re
 export const deep = () => depth() > 0
 export const useCanBack = () => { useUrl(); return depth() > 0 || location.pathname !== '/' }
 export const goBack = () => { if (depth() > 0) history.back(); else go(above(), { replace: true }) }
-/** Out of a form's preview: back to the form in an installed app, or closes the tab it was opened in. */
-export const leavePreview = () => { if (depth() > 0) return history.back(); window.close(); setTimeout(() => go('/forms', { replace: true }), 250) }
+/** Out of a form's preview in one press, however many questions were opened: back to the form in an installed app, or closes the tab it was opened in. */
+export const leavePreview = () => { if (depth() > 0) return history.go(-1 - (Number(history.state?.steps) || 0)); window.close(); setTimeout(() => go('/forms', { replace: true }), 250) }
 export const useUrl = () => useSyncExternalStore((f) => { moved.add(f); return () => moved.delete(f) }, here)
 export const usePath = () => useUrl().split('?')[0]!
 /** The settings of a page (filters, period, open record) live in the address, so Back works and links can be shared. */

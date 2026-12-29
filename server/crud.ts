@@ -4,7 +4,7 @@ import { AppError, denied, notFound, seal, unseal } from './config.ts'
 import { all, count, insert, json, now, one, run, tx, update, uuid } from './db.ts'
 import { part, partChosen, isAdmin, level, need, type Actor, viewOnly } from './auth.ts'
 import { csv, sendFile, type Route } from './http.ts'
-import { fileRow, onAttach, store, stream } from './files.ts'
+import { fileRow, onAttach, shownFilm, store, stream } from './files.ts'
 import { homeProblem, inZones, locate, ngState, rowZone, townsIn } from './geo.ts'
 import { NIGERIA } from '../shared/zones.ts'
 import { notify } from './notify.ts'
@@ -145,7 +145,7 @@ export function crudRoutes(route: Route) {
   route('POST', `${R}/:id/files`, { about: 'Attached a file' }, async (a, q) => { const r = resOf(q.params.resource!), row = getRow(a, r, q.params.id!, true), { files } = await q.files(); return { files: files.map((f) => { const s = store(f, { resource: r.key, recordId: row.id, by: a.userId }); onAttach.file(r.key, s); return s }), ...(r.key === 'applicants' ? (after.applicants?.(a, row, row), {}) : {}) } })
   route('POST', `${R}/:id/pin`, { body: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }), about: 'Moved a map pin' }, (a, q) => { const r = resOf(q.params.resource!); if (!['clients', 'staff'].includes(r.key)) throw notFound(); need(a, r.module, 3); getRow(a, r, q.params.id!); update(r.key, q.params.id!, { ...q.body, pinned: 1 }) })
   route('GET', `${R}/:id/private/:field`, { about: 'Showed a locked number', kind: 'money' }, (a, q) => { const r = resOf(q.params.resource!), f = r.fields.find((x) => x.k === q.params.field && x.t === 'private'); if (!f) throw notFound(); if (!canField(a, f)) throw denied(); if (!f.part || partChosen(a, f.part) !== 3) need(a, f.need ?? r.module, 4); const v = getRow(a, r, q.params.id!)[f.k]; return { value: v ? unseal(v) : '' } })
-  route('GET', '/api/files/:id', { kind: 'download' }, async (a, q) => { const f = fileFor(a, q.params.id!), s = await stream(f, q.req.headers.range); return sendFile(q.reply, s.body, f.type, { status: s.status, headers: s.headers, ...(q.query.download ? { download: f.name } : {}) }) })
+  route('GET', '/api/files/:id', { kind: 'download' }, async (a, q) => { const f = fileFor(a, q.params.id!), s = await stream(f, q.req.headers.range); return sendFile(q.reply, s.body, f.type, { status: s.status, headers: s.headers, ...(q.query.download ? { download: shownFilm(f).name } : {}) }) })
   route('DELETE', '/api/files/:id', { about: 'Removed a file' }, (a, q) => { const f = fileRow(q.params.id!), r = f.resource ? byKey[f.resource] : null; if (f.resource === 'clock') throw denied('Clock-in pictures are kept for good.'); if (f.resource === 'zoom_holds') throw denied(); if (f.resource === 'documents') throw denied('Remove it on the Documents page.'); if (f.created_by !== a.userId && !(r && level(a, r.module) >= 4) && !isAdmin(a)) throw denied(); update('files', f.id, { deleted_at: now() }); q.note({ target: f.name }) })
 }
 const scopeSoft = (a: Actor, r: Resource) => { if (level(a, r.module) >= 2 || ['clients', 'playbook'].includes(r.key)) return { sql: level(a, r.module) ? '1=1' : r.key === 'clients' ? `t.id IN (SELECT client_id FROM placements WHERE staff_id='${a.staffId ?? '-'}')` : '1=0', p: [] }; if (level(a, r.module) === 0) return { sql: r.key === 'staff' ? 't.id=?' : '1=0', p: r.key === 'staff' ? [a.staffId ?? '-'] : [] }; return scope(a, r) }

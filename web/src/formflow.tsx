@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Check, Clock, CornerDownLeft, Save, Share, UserRound } from 'lucide-react'
 import { KEPT_HOURS, empty, read, say, shown, shownFace, steps, type Answers, type Item, type Page, type Step } from '../../shared/forms.ts'
-import { copy, day, leavePreview, toast } from './lib.ts'
+import { copy, day, toast } from './lib.ts'
+import { PreviewBar, type Part, type Spot } from './formpreviewbar.tsx'
 import { Block, Question, Rules } from './publicform.tsx'
 import { Scene } from './formscene.tsx'
 import { by, look, type Keeper, type Mine } from './formsave.ts'
@@ -32,7 +33,7 @@ export function Card({ f, A, files, done, of, sent, live = true }: { f: any; A: 
 
 type P = {
   f: any; P: Page[]; A: Answers; files: Files; order: Record<string, string[]>; email: string; setEmail: (v: string) => void; put: (id: string, v: any) => void; putFiles: (id: string, l: Mine[]) => void; keep: Keeper; /** Counts up when their time ran out. */ over: number
-  busy: boolean; send: () => void; onPage: (n: number) => void; kept: boolean; restart: () => void; preview: boolean; /** The team going through a preview: nothing has to be answered. */ walk: boolean; editing: boolean; trap: string; setTrap: (v: string) => void; style: CSSProperties; light: boolean; done?: ReactNode; foot: ReactNode
+  busy: boolean; send: () => void; onPage: (n: number) => void; kept: boolean; restart: () => void; preview: boolean; /** The team going through a preview: nothing has to be answered. */ walk: boolean; editing: boolean; /** Back from the last screen, in a preview. */ reopen: () => void; trap: string; setTrap: (v: string) => void; style: CSSProperties; light: boolean; done?: ReactNode; foot: ReactNode
 }
 /** Text with lines that start with a number or a dash, set as proper lists. */
 export function Lines({ text }: { text: string }) {
@@ -58,10 +59,14 @@ export function Flow(x: P) {
   const at = L.findIndex((s) => s.key === cur), s = L[at], chapters = x.P.filter((p) => p.items.length && !p.section?.after), page = s ? x.P[s.page] : undefined, last = useRef(at); if (at >= 0) last.current = at
   // An answer can take the question they were on away. They carry on from the same place.
   useEffect(() => { if (at < 0 && !['start', 'check', 'late'].includes(cur)) setCur(L[Math.min(last.current, L.length - 1)]?.key ?? 'check') }, [at, cur])
-  const to = (k: string) => { setWrong(''); if (k === cur) return; depth.current++; history.pushState({ ...history.state, step: k }, ''); setCur(k); const n = k === 'late' ? late[0] : L.find((y) => y.key === k); if (n) x.onPage(n.page) }
-  const back = () => { setWrong(''); if (depth.current > 0) history.back(); else setCur(at > 0 ? L[at - 1]!.key : cur === 'check' && L.length ? L[L.length - 1]!.key : 'start') }
+  const to = (k: string) => { setWrong(''); if (k === cur) return; depth.current++; history.pushState({ ...history.state, step: k, steps: depth.current }, ''); setCur(k); const n = k === 'late' ? late[0] : L.find((y) => y.key === k); if (n) x.onPage(n.page) }
+  const back = () => { setWrong(''); if (x.walk) return turn(-1); if (depth.current > 0) history.back(); else setCur(at > 0 ? L[at - 1]!.key : cur === 'check' && L.length ? L[L.length - 1]!.key : 'start') }
   useEffect(() => { const r = document.documentElement.style; r.setProperty('--flow-back', (x.style as any)['--fc']); return () => { r.removeProperty('--flow-back') } }, [])
-  useEffect(() => { history.replaceState({ ...history.state, step: cur }, ''); const f = () => { const k = history.state?.step; if (k) { depth.current = Math.max(0, depth.current - 1); setWrong(''); setCur(k) } }; addEventListener('popstate', f); return () => removeEventListener('popstate', f) }, [])
+  useEffect(() => { depth.current = Number(history.state?.steps) || 0; history.replaceState({ ...history.state, step: cur, steps: depth.current }, ''); const f = () => { const k = history.state?.step; if (k) { depth.current = Number(history.state?.steps) || 0; setWrong(''); setCur(k); if (x.walk) x.reopen() } }; addEventListener('popstate', f); return () => removeEventListener('popstate', f) }, [])
+  // The team going through a preview: any screen, in any order, with nothing in the way.
+  const spots = ['start', ...L.map((y) => y.key), 'check', ...(late.length ? ['late'] : []), 'end'], spot = x.done ? spots.length - 1 : spots.indexOf(cur)
+  const goTo = (key: string) => { const [k, id] = key.split(' ') as [string, string?]; setChecked(false); setMiss({}); if (k === 'end') return x.send(); if (x.done) x.reopen(); to(k); if (id) setTimeout(() => document.getElementById(`q-${id}-box`)?.scrollIntoView({ block: 'center' }), 80); else if (k === cur) scrollTo(0, 0) }
+  const turn = (by: 1 | -1) => { const k = spots[spot + by]; if (k) goTo(k) }
   useEffect(() => { if (first.current) { first.current = false; return } scrollTo(0, 0); const b = box.current, i = b?.querySelector<HTMLElement>(':is(input, textarea, select).in:not(.sk *)'); (i ?? b?.querySelector<HTMLElement>('[data-head]'))?.focus({ preventScroll: true }) }, [cur, !!x.done])
   useEffect(() => { if (x.over) { setChecked(false); setMiss({}); setCur('start') } }, [x.over])
   // The form gained a question while they were filling it in. Take them to it.
@@ -74,16 +79,23 @@ export function Flow(x: P) {
   const keys = (e: React.KeyboardEvent) => { const el = e.target as HTMLElement, typing = el.matches('input:not([type=radio]):not([type=checkbox]), textarea, select'); if (e.key === 'Enter' && el.matches('textarea') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); next(); return } if (typing || e.ctrlKey || e.metaKey || e.altKey || !s?.q || !['select', 'yesno', 'multi', 'picture'].includes(s.q.type) || !/^[1-9]$/.test(e.key)) return; const b = box.current?.querySelectorAll<HTMLElement>('.pick input[type=radio], .pick input[type=checkbox]')[Number(e.key) - 1]; if (b) { e.preventDefault(); tap.current = Date.now(); b.click(); b.focus() } }
   const hidden = new Set(x.P.filter((p) => p.section?.after).flatMap((p) => p.items.map((i) => i.id))), need = (f.items as Item[]).filter((i) => i.type === 'file' && i.required && !i.show && !hidden.has(i.id)).map((i) => i.label.replace(/^(please )?(attach|upload|add) /i, '').replace(/[.?]$/, '').replace(/^./, (c) => c.toUpperCase())), name = nameOf(f.items, A, app), stop = L.find((y) => wrongOf(y)), begun = done > 0 && !editing, on = Object.values(files).flat().map((y) => x.keep.going(y)).find((g) => g && g.state !== 'ok' && g.state !== 'bad'), up = on ? on.pct : null
   const card = <Card f={f} A={A} files={files} done={done} of={asks.length} sent={x.done ? day(new Date().toISOString().slice(0, 10)) : undefined} live={!x.done} />
-  const shut = <button type="button" className="fl-plain fl-later" onClick={leavePreview}><ArrowLeft size={18} />Close preview</button>, pos = at >= 0 ? at : L.length
-  const top = <header className="fl-top"><img src={x.light ? '/naijomi-logo.svg' : '/naijomi-logo-white.svg'} alt="Naijomi. The Opportunities Are Endless" width={1280} height={447} />{x.preview && (x.done || cur === 'start') && shut}{!x.done && cur !== 'start' && <div className="fl-right">{s && page?.section?.label && <b>{page.section.label}</b>}{!editing && done > 0 && <button type="button" className="fl-plain fl-later" onClick={() => setLater(true)}><Save size={18} />Finish later</button>}{x.preview && shut}</div>}</header>
+  const pos = at >= 0 ? at : L.length, title = (y: Step) => (y.q ? y.q.label : y.key === 'your-email' ? 'Your email' : y.notes[0]?.label || 'Something to read')
+  const places = () => { const out: Part[] = [{ label: '', rows: [{ key: 'start', label: 'First page', on: !x.done && cur === 'start' }] }]; let n = 0, was: Page | undefined
+    const add = (y: Step, key: string, on: boolean) => { const p = x.P[y.page]; if (p !== was) { was = p; out.push({ label: p?.section?.label ?? 'Questions', rows: [] }) } const row: Spot = { key, label: title(y), on, n: y.q || y.key === 'your-email' ? ++n : undefined, hint: y.q?.show ? onlyIf(y.q, f.items) : undefined }; out[out.length - 1]!.rows.push(row) }
+    for (const y of L) add(y, y.key, !x.done && cur === y.key); const check: Spot = { key: 'check', label: stop ? 'Almost there' : 'Confirm your answers', on: !x.done && cur === 'check' }; out.push({ label: 'After the questions', rows: [check] }); was = undefined
+    late.forEach((y, i) => add(y, y.q ? `late ${y.q.id}` : 'late', !x.done && cur === 'late' && !i)); out.push({ label: 'The end', rows: [{ key: 'end', label: 'What they see after sending', on: !!x.done }] }); return out }
+  const asked = asks.length + late.filter((y) => y.q).length, nth = s ? asks.indexOf(s) + 1 : 0, where = x.done ? 'The end' : cur === 'start' ? 'First page' : cur === 'check' ? 'Confirm your answers' : cur === 'late' ? x.P[late[0]?.page ?? 0]?.section?.label ?? 'Last step' : s ? `${nth ? `${nth} of ${asked}: ` : ''}${title(s)}` : ''
+  const lost = Object.keys(all).some((k) => !empty(all[k])) ? (f.items as Item[]).filter((i) => i.type !== 'section' && !OPEN.includes(i.type) && !every.some((y) => y.q?.id === i.id)).length : 0
+  const strip = x.preview && (x.walk ? <PreviewBar here={where} parts={places()} go={goTo} back={spot > 0 ? () => turn(-1) : undefined} next={spot < spots.length - 1 ? () => turn(1) : undefined} gone={lost} clear={() => { x.restart(); goTo('start') }} /> : <PreviewBar />)
+  const top = <header className="fl-top"><img src={x.light ? '/naijomi-logo.svg' : '/naijomi-logo-white.svg'} alt="Naijomi. The Opportunities Are Endless" width={1280} height={447} />{!x.done && cur !== 'start' && <div className="fl-right">{s && page?.section?.label && <b>{page.section.label}</b>}{!editing && done > 0 && <button type="button" className="fl-plain fl-later" onClick={() => setLater(true)}><Save size={18} />Finish later</button>}</div>}</header>
   const bar = f.settings.progress !== false && !x.done && cur !== 'start' && <div className="fl-bar" role="progressbar" aria-label="How far along you are" aria-valuemin={0} aria-valuemax={asks.length} aria-valuenow={done}>{chapters.map((p) => { const own = asks.filter((y) => x.P[y.page] === p), got = own.filter((y) => (x.walk ? L.indexOf(y) < pos : y.key === 'your-email' ? !badMail : !empty(all[y.q!.id]))).length; return <span key={p.id} style={{ flexGrow: Math.max(1, p.items.length) }}><i style={{ transform: `scaleX(${own.length ? got / own.length : 0})` }} /></span> })}</div>
-  return <div className={`flow ${x.light ? 'light' : ''} ${x.done ? 'fl-sent' : cur === 'start' ? 'fl-cover' : cur === 'check' ? 'fl-check' : cur === 'late' ? 'fl-check fl-late' : 'fl-ask'}`} style={x.style} onPointerDown={() => { tap.current = Date.now() }} onKeyDown={x.done ? undefined : keys}>
+  return <>{strip}<div className={`flow ${x.light ? 'light' : ''} ${x.done ? 'fl-sent' : cur === 'start' ? 'fl-cover' : cur === 'check' ? 'fl-check' : cur === 'late' ? 'fl-check fl-late' : 'fl-ask'}`} style={x.style} onPointerDown={() => { tap.current = Date.now() }} onKeyDown={x.done ? undefined : keys}>
     <Scene color={(x.style as any)['--fc']} light={x.light} part={x.done ? 1 : asks.length ? done / asks.length : 0} />
     {top}{bar}{later && <Later keep={x.keep} preview={x.preview} onClose={() => setLater(false)} />}
     <main className="fl-main"><div className="fl-stage" ref={box} key={x.done ? 'done' : cur}>
-      {x.preview && <p className="fl-note">{x.done ? 'Preview. This is what they see at the end. Nothing was sent.' : x.walk ? 'Preview. Answers are not sent. Just press Next, no need to answer.' : 'Preview. Answers are not sent.'}</p>}
+      {x.preview && <p className="fl-note">{x.done ? 'Preview. This is what they see at the end. Nothing was sent.' : x.walk ? 'Preview. Answers are not sent. No need to answer: press Next, or pick any question at the top.' : 'Preview. Answers are not sent.'}</p>}
       {x.walk && !x.done && s?.q?.show && !shown(s.q, all) && <p className="fl-note">{onlyIf(s.q, f.items)}</p>}
-      {x.done ? <>{x.done}{x.walk && <div className="fl-acts"><button type="button" className="fl-go" onClick={() => location.reload()}>Go through it again<ArrowRight size={20} /></button></div>}</> : cur === 'start' ? <>
+      {x.done ? <>{x.done}{x.walk && <div className="fl-acts"><button type="button" className="fl-go" onClick={() => goTo('start')}>Go through it again<ArrowRight size={20} /></button></div>}</> : cur === 'start' ? <>
         <h1 data-head tabIndex={-1}>{f.title}</h1>
         {x.kept && begun && <p className="fl-lead">Welcome back{name ? `, ${name}` : ''}. You can carry on where you stopped.</p>}{x.over > 0 && !begun && <p className="fl-lead" role="status">Your saved answers were deleted after {KEPT_HOURS} hours. Please start again.</p>}
         <div className="fl-acts"><button type="button" className="fl-go" onClick={() => to(begun ? (stop?.key ?? (late.length ? 'late' : 'check')) : L[0]?.key ?? 'check')}>{begun ? 'Carry on' : 'Start'}<ArrowRight size={20} /></button>{begun && <button type="button" className="fl-plain" onClick={x.restart}>Start again</button>}</div>
@@ -110,7 +122,7 @@ export function Flow(x: P) {
       <div className="sr" aria-hidden><label>Leave this empty<input tabIndex={-1} autoComplete="off" value={x.trap} onChange={(e) => x.setTrap(e.target.value)} /></label></div>
     </div><aside className="fl-side">{card}</aside></main>
     <footer className="fl-foot">{x.foot}</footer>
-  </div>
+  </div></>
 }
 /** A small picture of a file they chose, so they can see it is the right one. */
 export function Thumb({ file }: { file: Mine }) { const [src, free] = useMemo(() => look(/^image\/(png|jpe?g|webp|gif)$/.test(file.type) ? file : undefined), [file]); useEffect(() => free, [src]); return src ? <img className="fl-thumb" src={src} alt="" /> : null }

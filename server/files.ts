@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, linkSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { AppError, config, denied, notFound } from './config.ts'
-import { insert, now, one, uuid } from './db.ts'
+import { insert, now, one, run, uuid } from './db.ts'
 import { sha, type Actor } from './auth.ts'
 import { inR2, pausedError, pullFile, pushSoon, r2On, storagePaused } from './r2.ts'
 const BAD = /\.(exe|dll|bat|cmd|ps1|vbs|js|mjs|jar|msi|scr|com|lnk|hta|reg|sh|apk|iso)$/i
@@ -35,9 +35,11 @@ export const kept = (h: string) => existsSync(pathOf(h)) || inR2(h)
 /** The file on this server's disk, fetched back from R2 first when the cache no longer has it. */
 export async function local(h: string) { const p = pathOf(h); if (existsSync(p)) return p; if (r2On()) { await pullFile(h); return p } throw notFound('That file') }
 export const fileRow = (id: string) => { const f = one('SELECT * FROM files WHERE id=? AND deleted_at IS NULL', id); if (!f || !kept(f.sha)) throw notFound('That file'); return f }
+/** An intro video as people see it: the copy with the Naijomi logo once that is made (filmmark.ts), and until then the one that was sent. */
+export function shownFilm<T extends { sha: string; type: string; name: string; size: number }>(f: T): T { const m = /^video\//.test(f.type) ? one("SELECT marked, size FROM film_marks WHERE sha=? AND state='done'", f.sha) : null; return m?.marked && kept(m.marked) ? { ...f, sha: m.marked, size: m.size, type: 'video/mp4', name: f.name.replace(/\.\w{1,5}$/, '') + '.mp4' } : f }
 /** Sends a file, or the part of it a player asks for, so long recordings can be skipped through. */
-export async function stream(f: any, range: string | undefined): Promise<{ body: NodeJS.ReadableStream; headers: Record<string, string>; status: number }> { return streamPath(await local(f.sha), range) }
+export async function stream(f: any, range: string | undefined): Promise<{ body: NodeJS.ReadableStream; headers: Record<string, string>; status: number }> { const x = shownFilm(f), s = streamPath(await local(x.sha), range); return x === f ? s : { ...s, headers: { ...s.headers, 'content-type': x.type } } }
 export function streamPath(p: string, range: string | undefined): { body: NodeJS.ReadableStream; headers: Record<string, string>; status: number } { const size = statSync(p).size, m = /^bytes=(\d*)-(\d*)$/.exec(range ?? ''); if (m && (m[1] || m[2])) { const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), end = m[1] && m[2] ? Math.min(size - 1, Number(m[2])) : size - 1; if (start <= end && start < size) return { body: createReadStream(p, { start, end }), status: 206, headers: { 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': String(end - start + 1) } } } return { body: createReadStream(p), status: 200, headers: { 'accept-ranges': 'bytes', 'content-length': String(size) } } }
 /** Removes this server's copy once no record uses it. The R2 copy stays, so older backups can still find it. */
-export const dropFile = (h: string) => { if (!one('SELECT 1 x FROM files WHERE sha=? AND deleted_at IS NULL', h)) rmSync(pathOf(h), { force: true }) }
+export const dropFile = (h: string) => { if (one('SELECT 1 x FROM files WHERE sha=? AND deleted_at IS NULL', h)) return; rmSync(pathOf(h), { force: true }); const m = one('SELECT marked FROM film_marks WHERE sha=?', h); if (!m) return; run('DELETE FROM film_marks WHERE sha=?', h); if (m.marked && m.marked !== h) dropFile(m.marked) }
 void denied; export type { Actor }

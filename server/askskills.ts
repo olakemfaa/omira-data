@@ -31,6 +31,7 @@ export function withSkills<T extends { items: Item[]; answers: Answers }>(row: a
   const at = i ?? { ...ASK, id: 'skills_later', label: 'Their skills', required: false }; return { ...x, items: i ? x.items : [...x.items, at], answers: { ...x.answers, [at.id]: have } }
 }
 
+const SHOWN = 40
 export function askSkillsRoutes(route: Route) {
   const pub = { open: true, limit: 60 } as const
   // Both have to match, and the answer never says which one was wrong, so nobody can use this to find out who applied.
@@ -51,9 +52,9 @@ export function askSkillsRoutes(route: Route) {
     }); q.note({ target: p.name, link: `/r/applicants/${p.id}` }); return { count: mine.length }
   })
   // ---- Our team ----
-  route('GET', '/api/skill-asks', { needs: ['candidates', 3] }, () => {
-    const L = people().filter((p) => p.stage !== 'Rejected'), left = L.filter((p) => !known(p))
-    return tx(() => ({ link: base(), group: `Hello! If you applied to be a virtual assistant with Naijomi, please tell us your skills so we can match you with the right clients. Open the link and tap the ones you have: ${base()}\n\nUse the same email and WhatsApp number you applied with.`, total: L.length, have: L.length - left.length, asked: left.filter((p) => p.asked_at).length, opened: left.filter((p) => p.opened_at).length, chose: L.filter((p) => p.done_at).length, people: left.map(brief) }))
+  route('GET', '/api/skill-asks', { needs: ['candidates', 3] }, (_a, r) => {
+    const L = people().filter((p) => p.stage !== 'Rejected'), left = L.filter((p) => !known(p)), q = String(r.query.q ?? '').trim().toLowerCase().slice(0, 100), found = q ? left.filter((p) => [p.name, p.email].some((x) => String(x ?? '').toLowerCase().includes(q))) : left
+    return tx(() => ({ link: base(), group: `Hello! If you applied to be a virtual assistant with Naijomi, please tell us your skills so we can match you with the right clients. Open the link and tap the ones you have: ${base()}\n\nUse the same email and WhatsApp number you applied with.`, total: L.length, have: L.length - left.length, asked: left.filter((p) => p.asked_at).length, opened: left.filter((p) => p.opened_at).length, chose: L.filter((p) => p.done_at).length, left: left.length, found: found.length, people: found.slice(0, SHOWN).map(brief) }))
   })
   const may = (a: Actor, id: string) => { need(a, 'candidates', 3); const p = getRow(a, byKey.applicants!, id, true); if (p.deleted_at) throw notFound('That applicant'); return p }
   route('GET', '/api/skill-asks/:id', {}, (a, q) => { const p = may(a, q.params.id!), v = vaOf(p.id), k = one('SELECT * FROM skill_links WHERE applicant_id=?', p.id); return { ...brief({ ...p, va: v?.id, asked_at: k?.asked_at, opened_at: k?.opened_at }), done: known({ skills: p.skills, va_skills: v?.skills }) } })

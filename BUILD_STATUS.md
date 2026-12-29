@@ -482,3 +482,13 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - What they tap goes on `applicants.skills`, then to Approved VAs through `carry` (skills our team set there stay), and to an empty skills box on their team record. `withSkills` shows it among the answers on the application.
 - Our team: Ask for skills on Applications, and a message on an application or profile without skills. WhatsApp opens with the message ready; the app sends nothing by itself. Rejected people are left out, and somebody who applied twice is one person.
 - Tests: `tests/askskills.test.ts`, `tests/askskills.try.ts`.
+
+## The Naijomi logo on intro videos, and the form preview (December 29, 2026)
+
+- `server/filmmark.py` puts `server/naijomi-watermark.png` in the top right corner of the picture itself, with the video tool that already reads recordings (PyAV in `/opt/audio`). It writes an upright MP4 every browser plays, at most 1080 x 1920 and 30 pictures a second, HDR brought back to normal colours, the sound taken over untouched.
+- `server/filmmark.ts` looks every minute for videos on applications, Approved VA profiles and application forms (the example) that have no logo, and does them one at a time in a job line of their own, at low priority. Table `film_marks`: fingerprint of what was sent, fingerprint of the copy with the logo, state.
+- What somebody sent is never changed. `shownFilm` and `stream` in `server/files.ts` show the copy wherever the video is played or downloaded. To take the logo off: delete the row. To make them all again after a new logo: delete all rows.
+- The copies are left out of the daily backup: they can be made again.
+- Form preview: `web/src/formpreviewbar.tsx`. Close preview leaves in one press (each question is its own step in the browser history, counted in `history.state.steps`), Back and Next go by the order of the form, and the list goes to any question.
+- Ask for skills shows 40 people at a time with a search, as there are over 2,000.
+- Tests: `tests/filmmark.test.ts`, `tests/filmmark.try.ts` (needs FILMS), `tests/formpreview.try.ts`.
