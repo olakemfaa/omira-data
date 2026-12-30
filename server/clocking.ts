@@ -22,7 +22,7 @@ export const badgeOf = (s: any, role?: string) => s?.badge || (role === 'hr' ? '
 export const watchers = () => [...new Set([...admins(), ...all("SELECT u.id FROM users u LEFT JOIN staff s ON s.user_id=u.id AND s.deleted_at IS NULL WHERE u.status='active' AND (u.role='hr' OR s.badge='HR')").map((u) => u.id as string), ...peopleWith('teamclock', 3)])]
 export const openShift = (a: { userId: string; staffId: string | null }) => one('SELECT * FROM clock WHERE ended_at IS NULL AND (user_id=? OR staff_id=?) ORDER BY started_at DESC LIMIT 1', a.userId, a.staffId ?? '-') ?? null
 
-export type Plan = { start: string; end: string; client?: string }
+export type Plan = { start: string; end: string; client?: string; /** No finish time is set, so the end is only a guess. */ open?: boolean }
 /** The shift somebody should be working around a moment: from their own working hours, or else from their client assignments. */
 export function planned(staffId: string | null, at = now()): Plan | null {
   if (!staffId) return null; const s = one('SELECT * FROM staff WHERE id=?', staffId), t = DateTime.fromISO(at, { zone: 'utc' }); if (!s) return null
@@ -30,7 +30,7 @@ export function planned(staffId: string | null, at = now()): Plan | null {
   for (const r of rows) for (const back of [-1, 0, 1]) {
     const d = t.setZone(r.tz).startOf('day').plus({ days: back }), days = json<string[]>(r.days, []), day = d.toISODate()!; if ((days.length && !days.includes(d.toFormat('ccc'))) || (r.a && r.a > day) || (r.b && r.b < day)) continue
     const on = (v: string) => d.set({ hour: Number(v.slice(0, 2)), minute: Number(v.slice(3, 5)) || 0 }), start = on(r.from); let end = r.to ? on(r.to) : start.plus({ hours: 8 }); if (end <= start) end = end.plus({ days: 1 })
-    if (t >= start.minus({ hours: 3 }) && t < end) hit.push({ start: start.toUTC().toISO()!, end: end.toUTC().toISO()!, client: r.client })
+    if (t >= start.minus({ hours: 3 }) && t < end) hit.push({ start: start.toUTC().toISO()!, end: end.toUTC().toISO()!, client: r.client, ...(r.to ? {} : { open: true }) })
   }
   return hit.sort((x, y) => x.start.localeCompare(y.start))[0] ?? null
 }
@@ -40,18 +40,24 @@ export function judge(staffId: string | null, at = now(), not = ''): { due_at: s
   return { due_at: p.start, late_min: lateBy(p.start, at) }
 }
 export const lateBy = (due: string, at: string) => { const m = Math.floor((Date.parse(at) - Date.parse(due)) / 60_000); return m > grace() ? m : 0 }
+/** How late a clock-out is, against the finish time of the shift that was worked. Nobody is judged without a finish time, or when they forgot to clock out. */
+export function judgeOut(k: any, at: string | null, forgot = false): { out_due_at: string | null; out_late_min: number | null } {
+  const p = at && !forgot ? planned(k.staff_id, k.started_at) : null; return p && !p.open ? { out_due_at: p.end, out_late_min: lateBy(p.end, at!) } : { out_due_at: null, out_late_min: null }
+}
+/** Judges a corrected shift again. It keeps the times that were due on that day, so changing somebody's hours later never changes the past. */
+export const rejudge = (k: any, from: string, to: string | null) => ({ ...(k.due_at ? { late_min: lateBy(k.due_at, from) } : judge(k.staff_id, from, k.id)), ...(to && k.out_due_at ? { out_late_min: lateBy(k.out_due_at, to) } : judgeOut({ ...k, started_at: from }, to)) })
 export const long = (min: number) => (min < 60 ? `${min} ${min === 1 ? 'minute' : 'minutes'}` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`)
 
 /** Tells HR and the admins. Somebody who is late gets a message that says so, with how late and when they were due. */
 export function announce(k: any, what: 'in' | 'out') {
-  const u = one('SELECT name FROM users WHERE id=?', k.user_id), name = u?.name ?? one('SELECT name FROM staff WHERE id=?', k.staff_id)?.name ?? 'Somebody', late = what === 'in' && k.late_min > 0
-  notify(watchers(), { title: late ? `${name} is late` : `${name} clocked ${what}`, body: what === 'in' ? `Clocked in at ${ngTime(k.started_at)} Nigeria time${late ? `. Due at ${ngTime(k.due_at)}, ${long(k.late_min)} late.` : '.'}` : `Clocked out at ${ngTime(k.ended_at)} Nigeria time, after ${long(Math.round(workedIn(k) / 60))} of work.`, link: '/team/clock', kind: 'people', except: k.user_id })
+  const u = one('SELECT name FROM users WHERE id=?', k.user_id), name = u?.name ?? one('SELECT name FROM staff WHERE id=?', k.staff_id)?.name ?? 'Somebody', late = what === 'in' && k.late_min > 0, over = what === 'out' && k.out_late_min > 0
+  notify(watchers(), { title: late ? `${name} is late` : over ? `${name} clocked out late` : `${name} clocked ${what}`, body: what === 'in' ? `Clocked in at ${ngTime(k.started_at)} Nigeria time${late ? `. Due at ${ngTime(k.due_at)}, ${long(k.late_min)} late.` : '.'}` : `Clocked out at ${ngTime(k.ended_at)} Nigeria time, after ${long(Math.round(workedIn(k) / 60))} of work.${over ? ` Due to finish at ${ngTime(k.out_due_at)}, ${long(k.out_late_min)} late.` : ''}`, link: '/team/clock', kind: 'people', except: k.user_id })
 }
 /** Ends an ordinary shift and puts the hours in the work log, where pay is worked out from. */
 export function endShift(a: Actor, k: any, at: string, o: { summary?: string | null; blockers?: string | null; set?: Record<string, any> } = {}) {
   const rest = Math.min(secs(k.started_at, at), (k.break_seconds ?? 0) + (k.break_at && k.break_at < at ? secs(k.break_at, at) : 0)), hours = Math.min(24, Math.round((secs(k.started_at, at) - rest) / 36) / 100)
   tx(() => {
-    update('clock', k.id, { ended_at: at, break_at: null, break_seconds: rest, ...(o.summary ? { note: o.summary } : {}), ...o.set })
+    update('clock', k.id, { ended_at: at, break_at: null, break_seconds: rest, ...judgeOut(k, at), ...(o.summary ? { note: o.summary } : {}), ...o.set })
     if (k.staff_id && !k.worklog_id) { const w = save({ ...a, staffId: k.staff_id, grants: { ...a.grants, worklog: 1 as const } }, byKey.worklogs!, { work_date: dayOf(k.started_at), staff_id: k.staff_id, client_id: k.client_id, hours, summary: o.summary || 'Clocked out on the team clock', blockers: o.blockers ?? null, clock_in: k.started_at, clock_out: at, status: 'Submitted' }); update('clock', k.id, { worklog_id: w.id }) }
   }); return hours
 }

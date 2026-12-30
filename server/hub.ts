@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { AppError, denied, notFound } from './config.ts'
 import { all, count, insert, now, one, tx, update, uuid } from './db.ts'
-import { announce, judge, noPhoto } from './clocking.ts'
+import { announce, judge, judgeOut, noPhoto, rejudge } from './clocking.ts'
 import { asActor, level, peopleWith, type Actor } from './auth.ts'
 import { byKey, setterGoal, SETTER_DIALS } from '../shared/schema.ts'
 import { save, scope, shape } from './crud.ts'
@@ -37,15 +37,15 @@ const results = (where: string, ...p: any[]) => all(`SELECT c.outcome k, COUNT(*
 /** One line for each person and day: first in, last out, hours and everything done. */
 const days = (L: Shift[]) => [...group(L, (x) => `${x.day}|${x.user_id}`).values()].map((S) => { const t = add(S), g = setterGoal(t); return { day: S[0]!.day, user_id: S[0]!.user_id, name: S[0]!.name, in: S.at(-1)!.started_at, out: S.some((x) => !x.ended_at) ? null : S[0]!.ended_at, shifts: S, notes: S.map((x) => x.note).filter(Boolean), met: g.met, reason: g.reason, ...t } })
 
-/** Setters call on the clock, so every call counts for a day. The shift opens by itself on the first
- * call (there is no clock-in button anymore) and closes by itself; calling while on a break ends it. */
+/** Setters call on the clock, so every call counts for a day. Somebody who
+ * calls without clocking in is clocked in by the call, late if they are late. Calling while on a break ends it. */
 export function onTheClock(a: Actor) { if (!isSetter(a)) return; const k = open(a.userId); if (!k) { const id = uuid(), t = now(); insert('clock', { id, calling: 1, staff_id: a.staffId, user_id: a.userId, client_id: null, started_at: t, break_seconds: 0, ...judge(a.staffId, t) }); announce(one('SELECT * FROM clock WHERE id=?', id), 'in'); return } if (k.break_at) update('clock', k.id, { break_at: null, break_seconds: (k.break_seconds ?? 0) + secs(k.break_at, now()) }) }
 export const busy = (userId: string) => !!one("SELECT 1 x FROM dial_sessions WHERE user_id=? AND ended_at IS NULL AND state IN ('dialing','talking','wrapping')", userId) || !!one("SELECT 1 x FROM calls WHERE user_id=? AND deleted_at IS NULL AND confirmed_at IS NULL AND zoom_recovery IS NULL AND ended_at IS NULL AND direction='Outbound' AND COALESCE(provider,'')<>'upload' AND started_at>?", userId, new Date(Date.now() - 3 * 36e5).toISOString())
 const said = (k: Shift) => `${k.dials} dials, ${k.spoken} spoken to, ${k.callbacks} callbacks, ${k.bookings} meetings booked.${k.note ? ` ${k.note}` : ''}`
 /** Ends the shift. Somebody with a staff record also gets the hours in the work log, where pay is worked out from. */
 export function finish(a: Actor, k: any, at: string, set: Record<string, any> = {}) {
   tx(() => {
-    update('clock', k.id, { ended_at: at, break_at: null, break_seconds: Math.min(secs(k.started_at, at), (k.break_seconds ?? 0) + (k.break_at && k.break_at < at ? secs(k.break_at, at) : 0)), ...set }); stopDialing(a.userId)
+    update('clock', k.id, { ended_at: at, break_at: null, break_seconds: Math.min(secs(k.started_at, at), (k.break_seconds ?? 0) + (k.break_at && k.break_at < at ? secs(k.break_at, at) : 0)), ...judgeOut(k, at, !!set.auto_out), ...set }); stopDialing(a.userId)
     if (a.staffId && !k.worklog_id) { const s = shifts('k.id=?', k.id)[0]!, w = save({ ...a, grants: { ...a.grants, worklog: 1 as const } }, byKey.worklogs!, { work_date: s.day, staff_id: a.staffId, hours: Math.min(24, Math.round(s.worked / 36) / 100), summary: said(s), clock_in: s.started_at, clock_out: at, status: 'Submitted' }); update('clock', k.id, { worklog_id: w.id }) }
   })
 }
@@ -96,7 +96,7 @@ export function hubRoutes(route: Route) {
     const k = one('SELECT * FROM clock WHERE id=? AND calling=1', q.params.id); if (!k) throw notFound('That shift'); const b = q.body, from = new Date(b.started_at).toISOString(), to = b.ended_at ? new Date(b.ended_at).toISOString() : null, t = now()
     if (a.userId === k.user_id && a.role !== 'owner') throw denied('Ask somebody else to correct your own hours.'); if (k.ended_at && !to) throw new AppError(422, 'time', 'Give the time they clocked out.'); if (from > t || (to && to > t)) throw new AppError(422, 'time', 'That time has not happened yet.'); if (to && to <= from) throw new AppError(422, 'time', 'Clocking out must be after clocking in.'); if (secs(from, to ?? t) > 24 * 3600) throw new AppError(422, 'time', 'A shift cannot be longer than 24 hours.'); if (b.breakMinutes * 60 > secs(from, to ?? t)) throw new AppError(422, 'time', 'The break is longer than the shift.')
     if (one("SELECT 1 x FROM clock WHERE calling=1 AND user_id=? AND id<>? AND started_at<? AND COALESCE(ended_at,'9999')>?", k.user_id, k.id, to ?? '9999', from)) throw new AppError(409, 'overlap', 'That overlaps another shift of the same person.')
-    tx(() => { const u = asActor(one('SELECT * FROM users WHERE id=?', k.user_id)); if (!k.ended_at && to) finish(u, { ...k, started_at: from, break_at: null }, to, { started_at: from, break_seconds: b.breakMinutes * 60, fixed_by: a.userId }); else update('clock', k.id, { started_at: from, ended_at: to, break_seconds: b.breakMinutes * 60, fixed_by: a.userId, ...(to ? { auto_out: 0 } : {}) }); const s = shifts('k.id=?', k.id)[0]!, w = k.worklog_id ? one("SELECT id FROM worklogs WHERE id=? AND status<>'Approved' AND deleted_at IS NULL", k.worklog_id) : null; if (w && to) update('worklogs', w.id, { work_date: s.day, hours: Math.round(s.worked / 36) / 100, clock_in: from, clock_out: to, updated_at: t }) })
+    tx(() => { const u = asActor(one('SELECT * FROM users WHERE id=?', k.user_id)); if (!k.ended_at && to) finish(u, { ...k, started_at: from, break_at: null }, to, { started_at: from, break_seconds: b.breakMinutes * 60, fixed_by: a.userId, ...rejudge(k, from, to) }); else update('clock', k.id, { ...rejudge(k, from, to), started_at: from, ended_at: to, break_seconds: b.breakMinutes * 60, fixed_by: a.userId, ...(to ? { auto_out: 0 } : {}) }); const s = shifts('k.id=?', k.id)[0]!, w = k.worklog_id ? one("SELECT id FROM worklogs WHERE id=? AND status<>'Approved' AND deleted_at IS NULL", k.worklog_id) : null; if (w && to) update('worklogs', w.id, { work_date: s.day, hours: Math.round(s.worked / 36) / 100, clock_in: from, clock_out: to, updated_at: t }) })
     q.note({ target: one('SELECT name FROM users WHERE id=?', k.user_id)?.name, detail: { from, to } })
   })
   route('GET', '/api/hub/export.csv', { ...D, kind: 'download', about: 'Downloaded the daily log' }, (a, q) => { const f = (v: string | null) => (v ? local(v).toFormat('h:mm a') : 'Still in'); return sendFile(q.reply, csv([['Day', 'Person', 'Clocked in', 'Clocked out', 'Hours worked', 'Break minutes', 'Dials', 'Dials an hour', 'Spoken to', 'Decision makers', 'Emails', 'Callbacks', 'Meetings', 'Talk minutes', 'Pick-up %', 'Booking %', 'Goal met', 'Note'], ...log(a, q.query).days.map((d) => [d.day, d.name, f(d.in), f(d.out), Math.round(d.worked / 36) / 100, Math.round(d.rest / 60), d.dials, d.perHour, d.spoken, d.dms, d.emails, d.callbacks, d.bookings, Math.round(d.talk / 60), d.connectRate, d.bookingRate, d.met ? 'Yes' : 'No', d.notes.join(' ')])]), 'text/csv', { download: 'setter-daily-log.csv' }) })

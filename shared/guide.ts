@@ -50,7 +50,7 @@ Most calls are not answered. That is normal and it is not about you. In our call
 - When somebody says "call me at 2", they mean **2 on their clock**. Type it as they said it. The app turns it into your time.
 - Say the time zone when you book: "2 PM your time, Eastern".
 - People answer more at some hours than others. [Winning lists](/sales/winning) shows which hours work best, if you can see that page.` },
-  { id: 'screen', group: 'Using the app', title: 'The Dialer, step by step', text: 'What each button does.', body: `1. Open [Dialer](/sales/dialer), choose your campaign and press **Start calling**. Your work day starts by itself with the first call. There is no clock-in button.
+  { id: 'screen', group: 'Using the app', title: 'The Dialer, step by step', text: 'What each button does.', body: `1. [Clock in](/team/clock) with a picture when you start work. Then open [Dialer](/sales/dialer), choose your campaign and press **Start calling**. If you forget, your first call clocks you in at that time. Clock out when you finish.
 2. Look at the business for a few seconds: name, town, owner's name, their time, earlier notes. If it says we know them from another sheet, read what happened there first.
 3. The first call starts by itself after 3 seconds, or press **Call now**. After every logged call the next one is dialed.
 4. They pick up: use the script on the right. Press **Objections** for the answers and **About them** for earlier calls and notes.
