@@ -92,7 +92,9 @@ export function save(a: Actor, r: Resource, body: any, id?: string) {
   const t = now(), rid = id ?? uuid(); tx(() => {
     if (old) { const ch: any = {}; for (const [k, v] of Object.entries(set)) { const x = v !== null && typeof v === 'object' ? JSON.stringify(v) : v; if ((old[k] ?? null) !== (x ?? null) && !['lat', 'lon', 'phone_norm'].includes(k)) ch[k] = r.fields.find((f) => f.k === k)?.t === 'private' ? ['[hidden]', '[hidden]'] : [old[k] ?? null, v] } if (!Object.keys(ch).length) return; update(r.key, rid, { ...set, updated_at: t }); keepHistory(a, r.key, rid, 'changed', ch) }
     else { insert(r.key, { id: rid, ...set, created_at: t, updated_at: t, created_by: a.userId }); keepHistory(a, r.key, rid, 'added', {}) } after[r.key]?.(a, one(`SELECT * FROM ${r.key} WHERE id=?`, rid), old)
-  }); return one(`SELECT * FROM ${r.key} WHERE id=?`, rid)
+  })
+  if(r.key==='staff')void import('./staff-ids.ts').then(({prepareID})=>prepareID(rid))
+  return one(`SELECT * FROM ${r.key} WHERE id=?`, rid)
 }
 /** A plain day in a filter on a date and time means that whole day in the business time zone. */
 const edge = (v: string, op: string) => { const d = DateTime.fromISO(v, { zone: zone() }).startOf('day'); return (op === 'lte' || op === 'gt' ? d.plus({ days: 1 }).minus({ milliseconds: 1 }) : d).toUTC().toISO()! }
