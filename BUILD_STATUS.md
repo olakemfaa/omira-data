@@ -512,3 +512,10 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - `aboutOther` in shared/forms.ts: a question about a guarantor or a reference. Its picture is never taken for the face of the applicant, the browser does not fill in the applicant's own details there, and the application warns when the phone number is their own or the two are the same.
 - `forAssistant`: applications for another job are not asked for assistant skills and do not show Move to Approved VAs. A form with parts of its own opens in form order.
 - Tests: `tests/formflow.test.ts`, `tests/askskills.test.ts`, `tests/formflow.try.ts`.
+
+## A guide inside a form (December 30, 2026)
+
+- A text note with `fold: true` is a guide people open and close in place (`web/src/formguide.tsx`). Its text is read by `guideParts` in shared/forms.ts: a number starts a part, - is something to do, x is something to avoid, and lines above the first part always show.
+- Parts about the background, the light, the phone and how to look get a pair of drawings, chosen by the words in the title.
+- It is first on the intro video page of the full-time form: how to look professional to a foreign client. The text lives in the form, so the team can change it.
+- Tests: `tests/formflow.test.ts`, `tests/formlast.try.ts`.

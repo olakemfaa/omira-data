@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { guideParts } from '../shared/forms.ts'
 import { aboutOther, pages, shownFace, steps, type Item } from '../shared/forms.ts'
 
 const q = (id: string, more: Partial<Item> = {}): Item => ({ id, type: 'text', label: id, ...more }) as Item
@@ -19,4 +20,8 @@ test('a guarantor or a reference is never taken for the applicant', () => {
   const pic = (label: string) => q('f', { type: 'file', kinds: ['picture'], label })
   assert.equal(shownFace(pic("Attach a CLEAR picture of your guarantor's FULL face")), false); assert.equal(shownFace(pic('Attach a CLEAR picture of your FULL face')), true)
   assert.equal(aboutOther(q('a', { label: "What is your reference's phone number?" })), true); assert.equal(aboutOther(q('b', { label: 'Phone number for normal calls' })), false)
+})
+
+test('the text of a guide becomes parts with what to do and what to avoid', () => {
+  assert.deepEqual(guideParts('Read this first.\n\n1. Your light\n- Face a window.\nx In the dark.\nX-ray lamps are fine.\n2) Your phone\nStand it up.'), { lead: ['Read this first.'], parts: [{ title: 'Your light', yes: ['Face a window.', 'X-ray lamps are fine.'], no: ['In the dark.'] }, { title: 'Your phone', yes: ['Stand it up.'], no: [] }] })
 })

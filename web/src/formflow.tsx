@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Check, Clock, CornerDownLeft, Save, Share, UserR
 import { KEPT_HOURS, empty, read, say, shown, shownFace, steps, type Answers, type Item, type Page, type Step } from '../../shared/forms.ts'
 import { copy, day, toast } from './lib.ts'
 import { PreviewBar, type Part, type Spot } from './formpreviewbar.tsx'
+import { Guide } from './formguide.tsx'
 import { Block, Question, Rules } from './publicform.tsx'
 import { Scene } from './formscene.tsx'
 import { by, look, type Keeper, type Mine } from './formsave.ts'
@@ -108,7 +109,7 @@ export function Flow(x: P) {
         <div className="fl-acts"><button type="button" className="fl-go" disabled={x.busy} onClick={() => (stop ? to(stop.key) : late.length ? to('late') : x.send())}>{x.busy ? 'Sending' : stop ? 'Finish the questions' : late.length ? 'Continue' : editing ? 'Save my answers' : app ? 'Send application' : 'Send'}{stop || late.length ? <ArrowRight size={20} /> : <Check size={20} />}</button><button type="button" className="fl-plain" onClick={back}><ArrowLeft size={18} />Back</button></div>
       </> : cur === 'late' ? <form noValidate onSubmit={(e) => { e.preventDefault(); finish() }}>
         {late.map((y, n) => { const sec = x.P[y.page]!.section!, opens = !n || late[n - 1]!.page !== y.page; return <div key={y.key} className="fl-part">{opens && (n ? <h2>{sec.label}</h2> : <h1 data-head tabIndex={-1}>{sec.label}</h1>)}{opens && sec.help && <p className="fl-lead pre">{sec.help}</p>}
-          {y.notes.some((i) => i.loud) && <Rules L={y.notes.filter((i) => i.loud)} />}{y.notes.some((i) => !i.loud) && <div className="fl-guide">{y.notes.filter((i) => !i.loud).map((i) => (i.type === 'note' ? <section key={i.id}><h2>{i.label}</h2><Lines text={i.help ?? ''} /></section> : <Block key={i.id} i={i} slug={f.slug} />))}</div>}
+          {y.notes.filter((i) => i.fold).map((i) => <Guide key={i.id} i={i} />)}{y.notes.some((i) => i.loud && !i.fold) && <Rules L={y.notes.filter((i) => i.loud && !i.fold)} />}{y.notes.some((i) => !i.loud && !i.fold) && <div className="fl-guide">{y.notes.filter((i) => !i.loud && !i.fold).map((i) => (i.type === 'note' ? <section key={i.id}><h2>{i.label}</h2><Lines text={i.help ?? ''} /></section> : <Block key={i.id} i={i} slug={f.slug} />))}</div>}
           {y.q && <Question i={y.q} value={A[y.q.id]} onChange={(v) => { setMiss({}); x.put(y.q!.id, v) }} wrong={miss[y.q.id]} slug={f.slug} positions={f.positions} order={x.order[y.q.id]} files={files[y.q.id]} onFiles={(l) => { setMiss({}); x.putFiles(y.q!.id, l) }} going={x.keep.going} />}</div> })}
         {!editing && <p className="fl-keep"><Clock size={20} /><span>Need more time? Your progress is saved until <b>{by(x.preview ? Date.now() + KEPT_HOURS * 36e5 : x.keep.until)}</b>. Come back before then, or you will have to start again.</span></p>}
         <div className="fl-acts"><button type="submit" className="fl-go" disabled={x.busy}>{x.busy ? (up !== null ? `Uploading ${up}%` : 'Sending') : editing ? 'Save my answers' : app ? 'Send application' : 'Send'}<Check size={20} /></button><button type="button" className="fl-plain" onClick={back}><ArrowLeft size={18} />Back</button></div>
