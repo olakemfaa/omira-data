@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'school-question', on: '2026-12-30', page: '/r/applicants', needs: ['candidates', 1], title: 'Which school they went to', text: 'Applicants who are graduates now choose their school from a list they can search, or type it. It shows on their application and follows them to Approved VAs.' },
   { id: 'form-script', on: '2026-12-30', page: '/forms', needs: ['forms', 2], title: 'A script inside a form', text: 'A text note can be a script that people read out loud: large letters, one phrase on each line, and short pauses marked. It stays on the screen while they record on a computer.' },
   { id: 'louder-videos', on: '2026-12-30', page: '/r/applicants', needs: ['candidates', 1], title: 'Intro videos start louder', text: 'Every intro video now plays louder from the start, for the team and for clients. The control under it also makes a bigger difference in both directions.' },
   { id: 'form-guide', on: '2026-12-30', page: '/forms', needs: ['forms', 2], title: 'A guide inside a form', text: 'A text note can be a guide that people open and close, with what to do and what to avoid. The intro video page uses it to show how to look professional to a foreign client.' },

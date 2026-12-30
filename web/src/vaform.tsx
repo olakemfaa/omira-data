@@ -32,7 +32,7 @@ const PARTS: [string, string, string[]][] = [
   ['Who they are', '', ['first_name', 'last_name', 'birthday', 'gender', 'phone', 'whatsapp', 'email', 'telegram']],
   ['Home address', '', ['address', 'city', 'state', 'country']],
   ['What they can do', 'Choose everything that fits. These are what you filter by.', ['skills', 'other_skills', 'tools', 'english', 'languages']],
-  ['Experience', '', ['experience', 'education', 'industries', 'work_history', 'intro', 'portfolio', 'linkedin']],
+  ['Experience', '', ['experience', 'education', 'school', 'industries', 'work_history', 'intro', 'portfolio', 'linkedin']],
   ['When they can work', '', ['availability', 'hours_week', 'us_hours', 'days', 'can_start', 'pay_wanted']],
   ['Their setup', '', ['computer', 'internet', 'power', 'headset', 'webcam', 'quiet_place']],
   ['Emergency contact', '', ['emergency_name', 'emergency_phone', 'emergency_relation']],

@@ -15,7 +15,7 @@ import { shownFace, type Answers, type Item } from '../shared/forms.ts'
 import { byKey, ENGLISH, VA_TOOLS, WEEK } from '../shared/schema.ts'
 
 const R = byKey.approved_vas!, PIC = /\.(png|jpe?g|webp)$/i, PAPER = /\.(pdf|docx|png|jpe?g|webp)$/i, blank = (v: any) => v === null || v === undefined || v === '' || v === '[]' || (Array.isArray(v) && !v.length)
-const SAME = ['email', 'phone', 'whatsapp', 'gender', 'birthday', 'address', 'city', 'state', 'country', 'experience', 'education', 'internet', 'power', 'computer', 'can_start']
+const SAME = ['email', 'phone', 'whatsapp', 'gender', 'birthday', 'address', 'city', 'state', 'country', 'experience', 'education', 'school', 'internet', 'power', 'computer', 'can_start']
 
 /** Their own words about why somebody should choose them, for a client to read. What they say about pay is left out. */
 const inWords = (t: any) => { const L = String(t).replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]*\s*/g) ?? []; let s = ''; for (const x of L) if (!/[$\u20a6]|\b(salary|salaries|pay|paid|naira|dollars?|usd|ngn)\b/i.test(x)) { if (s && (s + x).length > 700) break; s += x } return s.trim().length >= 20 ? s.trim().slice(0, 900) : null }

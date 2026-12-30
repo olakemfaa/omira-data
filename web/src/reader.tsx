@@ -51,7 +51,7 @@ const TOOLS = /\b(computer|laptop|internet|wi-?fi|smart ?phone|headset|power|ele
 function groupOf(i: Item, v: any) {
   const l = i.label; if (FILES.includes(i.type)) return 'docs'; if (aboutOther(i) || /\bvouch\b/i.test(l)) return 'ref'; if (i.type === 'long' || (['text', 'other'].includes(i.type) && say(v).length > 110)) return 'words'
   if (['computer', 'internet', 'power', 'us_hours', 'can_start'].includes(i.maps ?? '') || TOOLS.test(l) || NEED.test(l) || /how soon|when (can|could|will|would) you (start|begin|resume)|to start\b/i.test(l)) return 'ready'
-  if (['experience', 'education', 'skills', 'position', 'pay_expected'].includes(i.maps ?? '') || /experience|employ|graduate|degree|school|youth service|nysc|educat|skill|job|salary|\bpay\b|worked/i.test(l)) return 'work'
+  if (['experience', 'education', 'school', 'skills', 'position', 'pay_expected'].includes(i.maps ?? '') || /experience|employ|graduate|degree|school|youth service|nysc|educat|skill|job|salary|\bpay\b|worked/i.test(l)) return 'work'
   if (['name', 'birthday', 'gender', 'email', 'phone', 'whatsapp', 'address', 'city', 'state', 'country'].includes(i.maps ?? '') || ['email', 'phone'].includes(i.type) || /marital|married|children|telegram|birth|live in/i.test(l)) return 'about'; return 'more'
 }
 /** The answers. Applications are grouped by topic, unless their form has parts of its own; other forms keep their own order and sections. */

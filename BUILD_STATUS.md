@@ -516,6 +516,8 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 ## A guide inside a form (December 30, 2026)
 
 - A text note with `fold: true` is a guide people open and close in place (`web/src/formguide.tsx`). Its text is read by `guideParts` in shared/forms.ts: a number starts a part, - is something to do, x is something to avoid, and lines above the first part always show.
+- A text note with `script: true` is a script people read out loud (`Script` in formguide.tsx): each line on its own, `//` drawn as a short pause. On the last page it always sits right above the video question, and while the camera is on both share one screen. Check: `tests/script.try.ts`.
+- **Standard for every application form: "Are you a graduate?" is followed by `schoolAfter()` from shared/forms.ts.** It is a short answer with `list: 'schools'`, shown only for a graduate, saved as `school` on the applicant and carried to Approved VAs. The list is `shared/schools.ts` (name, short name, other words). `schoolOf` turns "unilag" into the full name only when it can mean one school; anything else stays as typed. Checks: `tests/schools.test.ts`, `tests/school.try.ts`.
 - Parts about the background, the light, the phone and how to look get a pair of drawings, chosen by the words in the title.
 - It is first on the intro video page of the full-time form: how to look professional to a foreign client. The text lives in the form, so the team can change it.
 - Tests: `tests/formflow.test.ts`, `tests/formlast.try.ts`.
