@@ -8,7 +8,7 @@ import { Bars } from './charts.tsx'
 import { Flow, Thumb } from './formflow.tsx'
 import { PreviewBar } from './formpreviewbar.tsx'
 import { Film, How } from './film.tsx'
-import { Guide } from './formguide.tsx'
+import { Guide, Script } from './formguide.tsx'
 import { asksSkills, SkillChoice } from './formskills.tsx'
 import { LoudVideo } from './loudvideo.tsx'
 import { by, bytes, look, useKept, type Going, type Mine } from './formsave.ts'
@@ -60,7 +60,7 @@ export function Question({ i, value, onChange, wrong, slug, positions, order, fi
 function Clip({ src, name, cover }: { src: string; name: string; cover?: string }) { const [bad, setBad] = useState(false); return bad ? <p className="clip-bad">This phone or browser could not play the video. Check your connection and open this page again.</p> : <LoudVideo bare className="clip" controlsList="nodownload" poster={cover} src={src} aria-label={name} onError={() => setBad(true)} /> }
 /** Rules nobody should miss, big and in color. */
 export const Rules = ({ L }: { L: Item[] }) => <div className="fl-rules">{L.map((i) => { const t = `${i.label} ${i.help ?? ''}`, I = /\b(wear|attire|dress|clothes)\b/i.test(i.label) ? Shirt : /\b(speak|loud|sound|voice)\b/i.test(t) ? Volume2 : TriangleAlert; return <section key={i.id}><I size={34} aria-hidden /><div><h2>{i.label}</h2>{i.help && <p className="pre">{i.help}</p>}</div></section> })}</div>
-export const Block = ({ i, slug }: { i: Item; slug: string }) => i.type === 'note' && i.fold ? <Guide i={i} /> : i.type === 'note' && i.loud ? <Rules L={[i]} /> : <div className="q">{i.label && <h3 style={{ fontSize: 18 }}>{i.label}</h3>}{i.help && <p className="pre soft" style={{ marginTop: 4 }}>{i.help}</p>}{i.type === 'image' && i.image && <img src={`/api/f/${slug}/image/${i.image}`} alt={i.label} style={{ borderRadius: 'var(--r2)', marginTop: 12 }} />}{i.type === 'video' && i.film && <Clip src={`/api/f/${slug}/film/${i.film}`} name={i.label || 'Video'} cover={i.image ? `/api/f/${slug}/image/${i.image}` : undefined} />}{i.type === 'video' && !i.film && ytId(i.url) && <iframe title={i.label || 'Video'} src={`https://www.youtube-nocookie.com/embed/${ytId(i.url)}`} allow="fullscreen" style={{ width: '100%', aspectRatio: '16/9', border: 0, borderRadius: 'var(--r2)', marginTop: 12 }} />}</div>
+export const Block = ({ i, slug }: { i: Item; slug: string }) => i.type === 'note' && i.fold ? <Guide i={i} /> : i.type === 'note' && i.script ? <Script i={i} /> : i.type === 'note' && i.loud ? <Rules L={[i]} /> : <div className="q">{i.label && <h3 style={{ fontSize: 18 }}>{i.label}</h3>}{i.help && <p className="pre soft" style={{ marginTop: 4 }}>{i.help}</p>}{i.type === 'image' && i.image && <img src={`/api/f/${slug}/image/${i.image}`} alt={i.label} style={{ borderRadius: 'var(--r2)', marginTop: 12 }} />}{i.type === 'video' && i.film && <Clip src={`/api/f/${slug}/film/${i.film}`} name={i.label || 'Video'} cover={i.image ? `/api/f/${slug}/image/${i.image}` : undefined} />}{i.type === 'video' && !i.film && ytId(i.url) && <iframe title={i.label || 'Video'} src={`https://www.youtube-nocookie.com/embed/${ytId(i.url)}`} allow="fullscreen" style={{ width: '100%', aspectRatio: '16/9', border: 0, borderRadius: 'var(--r2)', marginTop: 12 }} />}</div>
 
 const bright = (c: string) => { const n = parseInt(c.slice(1), 16); return (((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 >= 150 }
 /** The green logo on the usual black, the white one on a color of its own, and the plain one on a light color. */

@@ -1,7 +1,7 @@
 // A guide that opens and closes on a form: what to do and what to avoid, with a small drawing where one helps.
 // Written as a note: a line with a number starts a part, a line with "-" is something to do, a line with "x" is something to avoid.
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { BookOpen, Check, ChevronDown, Image as Wall, ListChecks, MessageCircle, Shirt, Smartphone, Sun, X } from 'lucide-react'
+import { BookOpen, Check, Mic, Pause, ChevronDown, Image as Wall, ListChecks, MessageCircle, Shirt, Smartphone, Sun, X } from 'lucide-react'
 import { guideParts, type Item } from '../../shared/forms.ts'
 
 const SKIN = '#8a5a3c', HAIR = '#1d1512', SUIT = '#22314a'
@@ -33,4 +33,9 @@ export function Guide({ i }: { i: Item }) {
       <div className={p.no.length ? 'gd-two' : undefined}>{([['yes', p.yes, 'Do this', Check], ['no', p.no, 'Not this', X]] as [string, string[], string, typeof Check][]).map(([c, L, word, M], n) => (L.length ? <div key={c} className={`gd-${c}`}>{two && <div className="gd-pic">{two[n]}</div>}<h4><M size={18} strokeWidth={3.2} aria-hidden />{word}</h4><ul>{L.map((x) => <li key={x}>{x}</li>)}</ul></div> : null))}</div></div> })}
       <div className="gd-shut"><button type="button" className="gd-btn" onClick={shut}><X size={20} aria-hidden />Close the guide</button></div></>}</div>
   </section>
+}
+
+/** Words people read out loud, such as a call script for a video. Large, one line for each line that was written, with // shown as a short pause. */
+export function Script({ i }: { i: Item }) {
+  return <section className="sc"><h2><Mic size={22} aria-hidden />{i.label}</h2>{(i.help ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((l, n) => <p key={n}>{l.split('//').map((w, k) => <span key={k}>{k > 0 && <span className="sc-wait"><Pause size={15} fill="currentColor" aria-hidden />Short pause</span>}{w}</span>)}</p>)}</section>
 }
