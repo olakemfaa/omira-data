@@ -1,10 +1,12 @@
-# Puts the Naijomi logo in the top right corner of an intro video, into the picture itself, so it stays there in full screen and on a saved copy.
+# Puts the Omira Staffing logo, with nothing behind it, in the top right corner of an intro video, into the picture itself, so it stays there in full screen and on a saved copy.
 # The result is an MP4 every browser plays. The sound is taken over as it is. The original file is only read.
 import sys, os, json, struct
 import av
 
-FACE = 0.27   # how wide the logo is, against the short side of the picture
-EDGE = 0.045  # how far it stays from the edges
+FACE = 0.31   # how wide the logo is, against the short side of the picture
+EDGE = 0.035  # how far it stays from the edges
+
+LIGHT = 135   # how light (0 to 255) nearly all of that corner has to be before the logo with black letters can be read on it
 
 def turns(frame):
     """Phones film sideways and say how to hold the picture. The new picture is stored upright."""
@@ -43,6 +45,27 @@ class Marker:
             try: got.append(self.out.pull())
             except (av.error.BlockingIOError, av.error.EOFError): return got
 
+def corner_is_light(src):
+    """Looks at the corner where the logo goes, at five moments. Black letters only when it is light all over; anything else gets the white letters."""
+    try:
+        with av.open(src) as i:
+            v = next(s for s in i.streams.video if 'attached_pic' not in str(s.disposition).lower()); long = i.duration or 0; seen = []
+            def look(f):
+                t = turns(f); g = av.filter.Graph(); a = g.add_buffer(width=f.width, height=f.height, format=f.format.name, time_base=v.time_base); k = 160 / min(f.width, f.height)
+                end = chain(g, a, [('scale', f'{round(f.width * k / 2) * 2}:{round(f.height * k / 2) * 2}:flags=area:out_range=pc'), ('format', 'gray')] + t); out = g.add('buffersink'); end.link_to(out); g.configure(); g.push(f); g.push(None); p = out.pull(); d = bytes(p.planes[0]); line = p.planes[0].line_size
+                short = min(p.width, p.height); e = round(short * EDGE); w = round(short * FACE); h = round(w * 0.584)
+                for y in range(e, e + h): seen.extend(d[y * line + p.width - e - w:y * line + p.width - e])
+            if long:
+                for part in (0.1, 0.3, 0.5, 0.7, 0.9):
+                    try: i.seek(int(long * part + (i.start_time or 0))); look(next(i.decode(v)))
+                    except (av.error.FFmpegError, StopIteration): continue
+            else:  # a film made in a browser does not say how long it is
+                for n, f in enumerate(i.decode(v)):
+                    if n % 30 == 0: look(f)
+                    if n >= 120: break
+            seen.sort(); return bool(seen) and seen[len(seen) // 12] >= LIGHT
+    except Exception: return False
+
 def cut_short(src):
     """True when an MP4 or MOV says it is longer than the file that arrived: it was cut off on the phone, before it was sent."""
     size = os.path.getsize(src); at = 0
@@ -58,8 +81,9 @@ def cut_short(src):
             at += n
     return False
 
-def main(src, logo_file, out_file):
-    with av.open(logo_file) as p: logo = next(p.decode(video=0)).reformat(format='rgba')
+def main(src, black, white, out_file):
+    light = corner_is_light(src)
+    with av.open(black if light else white) as p: logo = next(p.decode(video=0)).reformat(format='rgba')
     with av.open(src) as i:
         films = [s for s in i.streams.video if 'attached_pic' not in str(s.disposition).lower()]
         if not films: return {'error': 'That file has no picture in it.'}
@@ -110,8 +134,8 @@ def main(src, logo_file, out_file):
     with av.open(out_file) as c:
         now = float(c.duration or 0) / 1e6
         if not frames or (was and abs(now - was) > max(1.0, was * 0.03)): return {'error': f'The new video is {now:.1f} seconds long and the first one {was:.1f}.'}
-        return {'seconds': round(now, 2), 'width': mark.w, 'height': mark.h, 'frames': frames, 'sound': bool(c.streams.audio), 'short': short}
+        return {'seconds': round(now, 2), 'width': mark.w, 'height': mark.h, 'frames': frames, 'sound': bool(c.streams.audio), 'short': short, 'letters': 'black' if light else 'white'}
 
 if __name__ == '__main__':
     if hasattr(os, 'nice'): os.nice(15)  # the app itself always goes first
-    print(json.dumps(main(*sys.argv[1:4])))
+    print(json.dumps(main(*sys.argv[1:5])))

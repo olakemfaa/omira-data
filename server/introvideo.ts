@@ -24,7 +24,7 @@ export function withVideo(a: Actor, row: any, items: Item[], answers: Answers, f
   const f = videoOf(row.id), edit = level(a, 'candidates') >= 3 && !row.deleted_at, i = items.find(asksVideo) ?? form.find(asksVideo) ?? ({ id: 'intro_video', type: 'file', label: 'Intro video', kinds: ['video'] } as Item)
   const inside = items.includes(i); if (!f && !edit && !inside) return { items, answers }
   const { [i.id]: _old, ...rest } = answers
-  return { items, answers: f ? { ...rest, [i.id]: [brief(shownFilm(f))] } : rest, film: { item: i.id, /** The Naijomi logo: done, waiting or failed. */ logo: f ? markOf(f.sha) : null, /* A place for it when their form never asked. */ ...(inside ? {} : { extra: i }), asked: form.some(asksVideo), edit, team: !!f?.created_by, sent: !!f?.created_by && sentToo(row.id), who: f?.who ?? null, at: f?.created_at ?? null, resume: edit ? unfinished(row.id, a.userId) : null } }
+  return { items, answers: f ? { ...rest, [i.id]: [brief(shownFilm(f))] } : rest, film: { item: i.id, /** The Omira logo: done, waiting or failed. */ logo: f ? markOf(f.sha) : null, /* A place for it when their form never asked. */ ...(inside ? {} : { extra: i }), asked: form.some(asksVideo), edit, team: !!f?.created_by, sent: !!f?.created_by && sentToo(row.id), who: f?.who ?? null, at: f?.created_at ?? null, resume: edit ? unfinished(row.id, a.userId) : null } }
 }
 /** The same video on the answers they sent, when their form has a place for it. */
 function answer(p: any, f: any | null) {

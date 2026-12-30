@@ -1,4 +1,4 @@
-// The Naijomi logo on intro videos: which ones get it, what is shown, and that what was sent is never touched. A made-up stamper, so no video tool is needed.
+// The Omira logo on intro videos: which ones get it, what is shown, and that what was sent is never touched. A made-up stamper, so no video tool is needed.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,5 +35,14 @@ test('a video that cannot be done still plays, one saved from the app is not sta
   person('cy'); const c = film('applicants', 'cy', 'broken'); await go(); assert.deepEqual([mark(c.id)!.state, (await get(c.id)).body], ['failed', 'broken']); assert.equal(await go(), 0); assert.equal(ok(await req(boss, 'GET', '/api/applicants/cy/application')).film.logo, 'failed')
   person('dan'); const before = ran, d = film('applicants', 'dan', 'LOGO ada film', 'saved.mp4'); await go(); assert.equal(ran, before); assert.equal((await get(d.id)).body, 'LOGO ada film')
   person('eve'); const e = film('applicants', 'eve', 'eve film'); await go(); const f = one('SELECT * FROM files WHERE id=?', e.id) as any, m = mark(e.id)!; assert.ok(existsSync(pathOf(m.marked))); run('UPDATE files SET deleted_at=? WHERE id=?', now(), e.id); dropFile(f.sha); assert.deepEqual([existsSync(pathOf(f.sha)), existsSync(pathOf(m.marked)), one('SELECT 1 x FROM film_marks WHERE sha=?', f.sha)], [false, false, undefined]); assert.equal(shownFilm(f), f)
+})
+test('a new logo goes on every video again, from the one that was sent, and the old copies go away', async () => {
+  person('gus'); const g = film('applicants', 'gus', 'gus film'); await go(); const f = one('SELECT * FROM files WHERE id=?', g.id) as any
+  // As it was before: a copy with the Naijomi logo, no name of a logo in the row, and one of those copies saved and added again.
+  const old = film('applicants', 'gus', 'NAIJOMI gus film', 'saved.mp4'), was = (one('SELECT sha FROM files WHERE id=?', old.id) as any).sha; run("UPDATE film_marks SET logo=NULL, marked=? WHERE sha=?", was, f.sha); run('INSERT INTO film_copies (copy, src) VALUES (?,?)', was, f.sha); assert.equal((await get(g.id)).body, 'NAIJOMI gus film')
+  const gone = store({ name: 'x.mp4', data: Buffer.from('NAIJOMI ada film') }, { resource: 'none', recordId: 'x' }), goneSha = (one('SELECT sha FROM files WHERE id=?', gone.id) as any).sha, ada = one("SELECT sha FROM files WHERE record_id='ada' AND name LIKE '%.MOV'") as any; run('DELETE FROM files WHERE id=?', gone.id); run('UPDATE film_marks SET logo=NULL, marked=? WHERE sha=?', goneSha, ada.sha); assert.ok(existsSync(pathOf(goneSha)))
+  assert.equal(markFilms(), 3); await settle(); assert.deepEqual([(await get(g.id)).body, (await get(old.id)).body], ['LOGO gus film', 'LOGO gus film'], 'both made from what was sent, never two logos'); assert.equal(await go(), 0)
+  assert.equal(shownFilm(one('SELECT * FROM files WHERE sha=?', ada.sha) as any).size, 13); assert.equal(existsSync(pathOf(goneSha)), false, 'the old copy is gone'); assert.ok(existsSync(pathOf(f.sha)) && existsSync(pathOf(ada.sha)), 'what was sent is not'); assert.ok(existsSync(pathOf(was)), 'a file somebody added is never removed')
+  assert.equal((one("SELECT COUNT(*) n FROM film_marks WHERE COALESCE(logo,'')<>'omira'") as any).n, 0)
   stamper.ready = () => false; person('flo'); film('applicants', 'flo', 'flo film'); assert.equal(markFilms(), 0, 'nothing waits on a computer without the video tool')
 })
