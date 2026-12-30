@@ -61,10 +61,7 @@ test('new member approvals and invitations stay separate from account administra
   await req(owner,'PUT',path + '/executive',{id: executive.id})
   for (const who of [executive, hr]) {
     const id = uuid()
-    const {store}=await import('../server/files.ts')
-    const data=await (await import('sharp')).default({create:{width:160,height:160,channels:3,background:'#026734'}}).jpeg().toBuffer()
-    const photo=store({name:'test.jpg',data},{resource:'avatar',recordId:id}).id
-    insert('account_requests',{id,photo,birthday:'1995-06-24',job_title:'Support', email:id+'@example.test',name:'Test Member',phone:'1234567890',address:'Private address',created_at:now(),status:'pending',password_hash:'unused'})
+    insert('account_requests',{id, email:id+'@example.test',name:'Test Member',phone:'1234567890',address:'Private address',created_at:now(),status:'pending',password_hash:'unused'})
     const rows = (await req(who,'GET','/api/requests')).rows
     assert.ok(rows.find((x:any) => x.id === id && !x.address && !x.phone && !x.password_hash))
     for (const extra of [{role:'admin'}, {role:'hr'}, {grants:{team:4}}, {staffId:'other'}, {staff:{badge:'HR'}}])
