@@ -519,3 +519,10 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Parts about the background, the light, the phone and how to look get a pair of drawings, chosen by the words in the title.
 - It is first on the intro video page of the full-time form: how to look professional to a foreign client. The text lives in the form, so the team can change it.
 - Tests: `tests/formflow.test.ts`, `tests/formlast.try.ts`.
+
+## Intro videos start louder (December 30, 2026)
+
+- `web/src/loudvideo.tsx`, the one player for every intro video. 100% is now about 5 decibels louder than before on real speech (-14.5 to -9.2), measured with the whole chain offline. The old 100% is about the new 50%.
+- One hold alone could not go louder: doubling the control gave 2 decibels. Now the voice is held, pushed up twice as far, held again, and the last step is rounded off. A small lift around 2.8 kHz keeps words clear.
+- The control works at the end of the chain below 100%, so turning down really is quieter.
+- Test: `tests/skillvideo.try.ts` measures what comes out.
