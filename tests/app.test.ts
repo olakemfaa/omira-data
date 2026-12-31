@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
-import { after, before, test } from 'node:test'
+import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { strToU8, zipSync } from 'fflate'
 
@@ -30,7 +30,7 @@ await new Promise<void>((ok) => tg.listen(0, '127.0.0.1', ok)); process.env.TELE
 
 // The laptop's own writing model would take minutes here, and the server has none.
 { const { config } = await import('../server/config.ts'); config.llama = '' }
-const { build } = await import('../server/main.ts'), { all, one, run, count, closeDb, insert, uuid, now, saveSetting } = await import('../server/db.ts'), sales = await import('../server/sales.ts'), { weigh, findQuote, zoomNoticeOnly } = await import('../server/callai.ts'), { readVtt } = await import('../server/engines.ts'), geo = await import('../server/geo.ts'), rules = await import('../server/rules.ts'), backup = await import('../server/backup.ts'), { createBackup, restoreBackup } = backup, shop = await import('../server/workshop.ts'), mind = await import('../server/mind.ts'), engines = await import('../server/engines.ts'), { settle } = await import('../server/jobs.ts'), time = await import('../server/time.ts'), auth = await import('../server/auth.ts')
+const { build } = await import('../server/main.ts'), { all, one, run, count, closeDb, insert, uuid, now, saveSetting, setting } = await import('../server/db.ts'), sales = await import('../server/sales.ts'), { weigh, findQuote, zoomNoticeOnly } = await import('../server/callai.ts'), { readVtt } = await import('../server/engines.ts'), geo = await import('../server/geo.ts'), rules = await import('../server/rules.ts'), backup = await import('../server/backup.ts'), { createBackup, restoreBackup } = backup, shop = await import('../server/workshop.ts'), mind = await import('../server/mind.ts'), engines = await import('../server/engines.ts'), { settle } = await import('../server/jobs.ts'), time = await import('../server/time.ts'), auth = await import('../server/auth.ts')
 const { GRANTS } = await import('../shared/schema.ts')
 const app = await build(), PW = 'a quiet river at noon 42'
 type Me = { cookie: string; csrf: string; id: string }
@@ -956,6 +956,13 @@ test('alerts: admins hear about a problem once, and again when it is fixed', asy
   checkAlerts(); assert.equal(mine(), start + 1, 'the same problem is not sent again right away'); assert.equal(count(`SELECT COUNT(*) n FROM notifications WHERE user_id=? AND kind='system'`, setter.id), 0, 'only admins are told')
   taskOk('RingCentral check'); checkAlerts(); assert.equal(mine(), start + 2); assert.equal(one(`SELECT title FROM notifications WHERE user_id=? ORDER BY at DESC, rowid DESC LIMIT 1`, boss.id)!.title, 'Back to normal')
   for (let i = 0; i < 4; i++) insert('jobs', { id: uuid(), kind: 'call', ref: 'x', state: 'failed', created_at: now(), finished_at: now(), attempts: 3 }); assert.ok(checkAlerts().some((x) => x.key === 'jobs')); run("DELETE FROM jobs WHERE ref='x'"); checkAlerts()
+  // Out of credit: one alert however many recordings are tried, a reminder the next morning, and one message when Claude answers again.
+  const was = [setting('claude_on', false), setting('claude_trouble', null)], fail = () => { for (let i = 0; i < 4; i++) insert('jobs', { id: uuid(), kind: 'call', ref: 'x', state: 'failed', error: 'The Claude account is out of credit.', created_at: now(), finished_at: now(), attempts: 3 }) }, hour = (iso: string, f: () => void) => { mock.timers.enable({ apis: ['Date'], now: Date.parse(iso) }); try { f() } finally { mock.timers.reset() } }
+  saveSetting('claude_on', true); saveSetting('alerts', {}); const c0 = mine(), put = (text: string | null) => saveSetting('claude_trouble', text && { at: now(), text })
+  hour('2030-03-05T08:00:00Z', () => { put('The Claude account is out of credit'); fail(); assert.deepEqual(checkAlerts().map((x) => x.key).filter((k) => ['jobs', 'credit'].includes(k)), ['credit']); assert.ok(mine() > c0) }); const c1 = count("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND title='The Claude account is out of credit'", boss.id), told = () => count("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND title='The Claude account is out of credit'", boss.id) - c1, over = () => count("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND body LIKE '%out of credit. It started%'", boss.id)
+  hour('2030-03-05T20:00:00Z', () => { run("DELETE FROM jobs WHERE ref='x'"); checkAlerts(); put('Claude could not be reached'); checkAlerts(); fail(); checkAlerts(); assert.equal(told(), 0, 'nothing more the same day'); assert.equal(over(), 0, 'and it is not called fixed') })
+  hour('2030-03-06T09:00:00Z', () => { checkAlerts(); assert.equal(told(), 0, 'not in the middle of the night') }); hour('2030-03-06T14:30:00Z', () => { checkAlerts(); checkAlerts(); assert.equal(told(), 1, 'once the next morning') })
+  hour('2030-03-06T15:00:00Z', () => { put(null); checkAlerts(); assert.equal(over(), 1) }); run("DELETE FROM jobs WHERE ref='x'"); saveSetting('claude_on', was[0]); saveSetting('claude_trouble', was[1]); saveSetting('alerts', {})
   const { healthBeat, freeDiskIfLow } = await import('../server/alerts.ts'); const h = healthBeat(); assert.equal(typeof h.diskFreePct, 'number'); assert.ok(h.errors1h >= 0 && h.jobsFailing >= 0, 'health snapshot counts are sane'); const heal = freeDiskIfLow(); assert.ok(heal === null || Array.isArray(heal.actions), 'self-heal returns nothing or a list of actions it took')
 })
 

@@ -2,6 +2,10 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Out of credit is one alert a day · December 31, 2026 (Claude)
+
+- Recordings are retried every half hour while Claude has no credit, so "Background work is failing" and "Back to normal" took turns all night. `alerts.ts` now has one problem, `credit`, that stays until Claude answers again. It is sent once, then at most once a day after 9:00 AM Eastern (`daily`). Failures for any other reason still alert as before.
+
 ## The look of the company calendar · December 31, 2026 (Claude)
 
 - One idea: the month wears the colors of what is in it. `Hero` in `company-calendar.tsx` washes the top with the four most used colors of the month, names it large, counts what is in it and shows the next three things from today (always from today, whatever month is open). No animation.
