@@ -1,25 +1,16 @@
-// What the main admins set for everybody: the colors and their names, the usual reminder times, and the days off.
+// What the main admins set for everybody: the usual reminder times, and the days off.
 import { useState } from 'react'
 import { CalendarOff, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
-import { MOST_LABELS, OFF_TIMES, PALETTE, TIMES, offSay, span, timesSay, type HolidayRow, type OffDay } from '../../shared/calendar.ts'
+import { OFF_TIMES, TIMES, offSay, span, timesSay, type HolidayRow, type OffDay } from '../../shared/calendar.ts'
 import { api, many, stale, useAct, useGet } from './lib.ts'
 import { Alert, Button, Dialog, Empty, Icon, Load, Pick, Switch, Text } from './ui.tsx'
 import { TimeChips, beforeSay, sayDay, type Setup } from './calendar-form.tsx'
 
 export function CalendarSetup({ setup, onClose, onSaved }: { setup: Setup; onClose: () => void; onSaved: () => void }) {
-  const [L, setL] = useState<{ id?: string; name: string; color: string }[]>(setup.labels), [usual, setUsual] = useState(setup.usual), [off, setOff] = useState(setup.offUsual), [open, setOpen] = useState(-1), [busy, act] = useAct()
-  const put = (i: number, o: any) => setL(L.map((x, n) => (n === i ? { ...x, ...o } : x))), silent = setup.people.filter((p) => !p.phone)
-  return <Dialog title="Calendar settings" onClose={onClose} foot={<><Button onClick={onClose}>Cancel</Button><Button kind="main" busy={busy} disabled={L.some((x) => !x.name.trim())} onClick={() => act(async () => { await api('PATCH', '/api/company-calendar/setup', { labels: L, usual, offUsual: off }); onSaved() }, 'Calendar settings saved')}>Save</Button></>}>
+  const [usual, setUsual] = useState(setup.usual), [off, setOff] = useState(setup.offUsual), [busy, act] = useAct()
+  const silent = setup.people.filter((p) => !p.phone)
+  return <Dialog title="Reminders" onClose={onClose} foot={<><Button onClick={onClose}>Cancel</Button><Button kind="main" busy={busy} onClick={() => act(async () => { await api('PATCH', '/api/company-calendar/setup', { usual, offUsual: off }); onSaved() }, 'Reminders saved')}>Save</Button></>}>
     <div className="stack">
-      <section className="stack tight"><h3>Colors</h3><p className="soft">Name each color anything you like. Events change with it.</p>
-        {L.map((x, i) => <div key={x.id ?? 'new' + i} className="cal-color">
-          <button type="button" className="cal-swatch" style={{ background: x.color }} aria-label={`Change the color of ${x.name || 'this label'}`} aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)} />
-          <input className="in" aria-label="Name of this color" value={x.name} maxLength={40} placeholder="Training" onChange={(e) => put(i, { name: e.target.value })} />
-          <Icon small icon={Trash2} label={`Remove ${x.name || 'this color'}`} onClick={() => { setL(L.filter((_, n) => n !== i)); setOpen(-1) }} />
-          {open === i && <div className="cal-palette" role="group" aria-label="Pick a color">{[...new Set([...PALETTE, x.color])].map((c) => <button key={c} type="button" style={{ background: c }} aria-label={`Color ${c}`} aria-pressed={x.color === c} onClick={() => { put(i, { color: c }); setOpen(-1) }} />)}</div>}
-        </div>)}
-        {L.length < MOST_LABELS && <div><Button size="small" icon={Plus} onClick={() => setL([...L, { name: '', color: PALETTE.find((c) => !L.some((x) => x.color === c)) ?? PALETTE[0]! }])}>Add a color</Button></div>}
-      </section>
       <section className="stack tight"><h3>Usual reminders for events</h3><TimeChips label="Usual reminders" value={usual} options={TIMES} say={beforeSay} onChange={setUsual} /><p className="soft">{timesSay(usual)}. You can still choose other times for any event.</p></section>
       <section className="stack tight"><h3>Reminders for days off</h3><TimeChips label="Reminders for days off" value={off} options={OFF_TIMES} say={(m) => (m ? `${span(m)} before` : 'On the day')} onChange={setOff} /><p className="soft">{offSay(off)}. Everybody gets them.</p></section>
       <section className="stack tight"><h3>Who gets them on their phone</h3>

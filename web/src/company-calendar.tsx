@@ -1,12 +1,13 @@
 // The company calendar. Everybody opens it. Whoever may post adds events and chooses who sees each one.
 import './calendar.css'
 import { useState } from 'react'
-import { BellRing, Cake, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, PartyPopper, Pencil, Plus, Settings2, Trash2, Users } from 'lucide-react'
+import { BellRing, Cake, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, PartyPopper, Pencil, Plus, Tags, Trash2, Users } from 'lucide-react'
 import { BIRTHDAY_COLOR, HOLIDAY_COLOR, OFF_COLOR, PLAIN, repeatSay, timesSay } from '../../shared/calendar.ts'
 import { dayNames, dayNumber, weekDay } from '../../shared/recurrence.ts'
 import { sameClock, timeIn, zoneName, E } from '../../shared/zones.ts'
 import { Bars } from './charts.tsx'
 import { DeleteEvent, EventForm, sayDay, type Setup } from './calendar-form.tsx'
+import { Categories } from './calendar-categories.tsx'
 import { CalendarSetup, DaysOff } from './calendar-setup.tsx'
 import { can, many, stale, useGet, useParams, zone } from './lib.ts'
 import { A, Button, Card, Empty, Figures, Head, Icon, Load, Seg } from './ui.tsx'
@@ -37,7 +38,7 @@ function Row({ x, setup, onEdit, onDelete }: { x: any; setup: Setup; onEdit: () 
 /** The month in numbers. */
 function Numbers({ rows, setup, month }: { rows: any[]; setup: Setup; month: string }) {
   const L = rows.filter(isEvent), closed = new Set(rows.filter((x) => x.category === 'off').map((x) => x.local.slice(0, 10))), count = (f: (x: any) => string) => { const m = new Map<string, number>(); for (const x of L) m.set(f(x), (m.get(f(x)) ?? 0) + 1); return m }
-  const by = count((x) => setup.labels.find((l) => l.id === x.label)?.name ?? 'No label'), days = count((x) => dayNames[weekDay(dayNumber(x.local.slice(0, 10)))]!)
+  const by = count((x) => setup.labels.find((l) => l.id === x.label)?.name ?? 'No category'), days = count((x) => dayNames[weekDay(dayNumber(x.local.slice(0, 10)))]!)
   return <details className="cal-numbers"><summary>{month} in numbers</summary><div className="stack">
     <Figures items={[{ label: 'Events', value: String(L.length) }, { label: 'Hours planned', value: (L.reduce((n, x) => n + x.minutes, 0) / 60).toFixed(1).replace(/\.0$/, '') }, { label: 'Days off', value: String(closed.size) }, { label: 'Birthdays', value: String(rows.filter((x) => x.category === 'birthdays').length) }] as any} />
     {L.length > 0 && <div className="cols"><div className="s6"><Card title="By color"><Bars rows={[...by].sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ k, n }))} /></Card></div><div className="s6"><Card title="By weekday"><Bars pct={false} rows={dayNames.filter((d) => days.has(d)).map((k) => ({ k, n: days.get(k)! }))} /></Card></div></div>}
@@ -46,7 +47,7 @@ function Numbers({ rows, setup, month }: { rows: any[]; setup: Setup; month: str
 
 export function Calendar() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: E }), [q, put] = useParams(), day = /^\d{4}-\d\d-\d\d$/.test(q.day ?? '') ? q.day! : today, mode = q.view === 'list' ? 'list' : 'month'
-  const [only, setOnly] = useState(''), [form, setForm] = useState<{ old?: any } | null>(null), [gone, setGone] = useState<any>(null), [colors, setColors] = useState(false), [off, setOff] = useState(false)
+  const [only, setOnly] = useState(''), [form, setForm] = useState<{ old?: any } | null>(null), [gone, setGone] = useState<any>(null), [colors, setColors] = useState(false), [cats, setCats] = useState(false), [off, setOff] = useState(false)
   const first = day.slice(0, 7) + '-01', start = shift(first, -date(first).getUTCDay()), month = date(first).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
   const open = can('calendar'), s = useGet<Setup>(open ? '/api/company-calendar/setup' : null), d = useGet<any[]>(open ? '/api/company-calendar?day=' + start : null, 45)
   const go = (to: string) => put({ day: to === today ? null : to }), move = (n: number) => { const m = date(first); m.setUTCMonth(m.getUTCMonth() + n); const to = iso(m); go(to.slice(0, 7) === today.slice(0, 7) ? today : to) }
@@ -54,15 +55,15 @@ export function Calendar() {
   return <div className="stack">
     <Head title="Company calendar" text="Times are Eastern. Your own time shows next to them.">
       <Button icon={CalendarOff} onClick={() => setOff(true)}>Days off</Button>
-      {s.data?.runs && <Icon icon={Settings2} label="Calendar settings" onClick={() => setColors(true)} />}
+      {s.data?.runs && <><Button icon={Tags} onClick={() => setCats(true)}>Categories</Button><Button icon={BellRing} onClick={() => setColors(true)}>Reminders</Button></>}
       {s.data?.post && <Button kind="main" icon={Plus} onClick={() => setForm({})}>Add event</Button>}
     </Head>
     <div className="cal-bar"><div className="row"><Icon icon={ChevronLeft} label="Previous month" onClick={() => move(-1)} /><h2>{month}</h2><Icon icon={ChevronRight} label="Next month" onClick={() => move(1)} /></div><Button size="small" onClick={() => go(today)}>Today</Button><Seg label="View" value={mode} onChange={(v) => put({ view: v === 'list' ? 'list' : null })} options={[['month', 'Month'], ['list', 'List']]} /></div>
     <Load of={s}>{(setup) => <Load of={d}>{(data) => {
-      const keyOf = (x: any) => (isEvent(x) ? x.label ?? 'none' : x.category), here = data.filter((x) => x.local.startsWith(first.slice(0, 7))), kinds: [string, string, string][] = [...setup.labels.map((l): [string, string, string] => [l.id, l.name, l.color]), ...(data.some((x) => isEvent(x) && !x.label) ? [['none', 'No label', PLAIN] as [string, string, string]] : []), ['off', 'Days off', OFF_COLOR], ['birthdays', 'Birthdays', BIRTHDAY_COLOR], ['holidays', 'Holidays', HOLIDAY_COLOR]]
+      const keyOf = (x: any) => (isEvent(x) ? x.label ?? 'none' : x.category), here = data.filter((x) => x.local.startsWith(first.slice(0, 7))), kinds: [string, string, string][] = [...setup.labels.map((l): [string, string, string] => [l.id, l.name, l.color]), ...(data.some((x) => isEvent(x) && !x.label) ? [['none', 'No category', PLAIN] as [string, string, string]] : []), ['off', 'Days off', OFF_COLOR], ['birthdays', 'Birthdays', BIRTHDAY_COLOR], ['holidays', 'Holidays', HOLIDAY_COLOR]]
       const rows = kinds.some(([k]) => k === only) ? data.filter((x) => keyOf(x) === only) : data, shown = rows.filter((x) => x.local.startsWith(mode === 'month' ? day : first.slice(0, 7))), days = [...new Set(shown.map((x) => x.local.slice(0, 10)))], line = (x: any) => <Row key={x.id} x={x} setup={setup} onEdit={() => setForm({ old: x })} onDelete={() => setGone(x)} />
       return <>
-        <div className="chips cal-key" role="group" aria-label="Show only one color">{kinds.map(([k, name, color]) => <button key={k} type="button" className="chip" aria-pressed={only === k} onClick={() => setOnly(only === k ? '' : k)}><i className="cal-dot" style={{ background: color }} />{name}</button>)}</div>
+        <div className="chips cal-key" role="group" aria-label="Show only one category">{kinds.map(([k, name, color]) => <button key={k} type="button" className="chip" aria-pressed={only === k} onClick={() => setOnly(only === k ? '' : k)}><i className="cal-dot" style={{ background: color }} />{name}</button>)}</div>
         {mode === 'month' && <div className="cal-month">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((x) => <small key={x}>{x}</small>)}{Array.from({ length: 42 }, (_, i) => {
           const on = shift(start, i), L = rows.filter((x) => x.local.startsWith(on)), shut = L.some((x) => x.category === 'off')
           return <button key={on} type="button" aria-pressed={day === on} aria-label={`${sayDay(on)}${shut ? ', no work' : ''}, ${many(L.length, 'entry', 'entries')}`} className={[on === today && 'today', on.slice(0, 7) !== first.slice(0, 7) && 'out', shut && 'shut'].filter(Boolean).join(' ')} onClick={() => go(on)}>
@@ -74,8 +75,9 @@ export function Calendar() {
         {mode === 'month' ? <Card title={sayDay(day)} acts={setup.post && <Button size="small" icon={Plus} onClick={() => setForm({})}>Add</Button>}>{shown.length ? <div className="cal-list">{shown.map(line)}</div> : <p className="soft">Nothing on this day.</p>}</Card>
           : <Card title={month}>{days.length ? days.map((k) => <section key={k} className="cal-day"><h3 className={k === today ? 'now' : ''}>{sayDay(k)}{k === today && ' (today)'}</h3><div className="cal-list">{shown.filter((x) => x.local.startsWith(k)).map(line)}</div></section>) : <p className="soft">Nothing this month.</p>}</Card>}
         {(setup.post || setup.runs) && <Numbers rows={here} setup={setup} month={month} />}
-        {form && <EventForm old={form.old} day={day} setup={setup} onClose={() => setForm(null)} onColors={() => setColors(true)} onSaved={(to) => { setForm(null); if (to) go(to); void d.reload() }} />}
+        {form && <EventForm old={form.old} day={day} setup={setup} onClose={() => setForm(null)} onColors={() => setCats(true)} onSaved={(to) => { setForm(null); if (to) go(to); void d.reload() }} />}
         {gone && <DeleteEvent x={gone} onClose={() => setGone(null)} onGone={() => { setGone(null); void d.reload() }} />}
+        {cats && <Categories setup={setup} onClose={() => { setCats(false); void s.reload(); void d.reload() }} />}
         {colors && <CalendarSetup setup={setup} onClose={() => setColors(false)} onSaved={() => { setColors(false); stale('/api/company-calendar'); void s.reload(); void d.reload() }} />}
         {off && <DaysOff year={Number(day.slice(0, 4))} onClose={() => { setOff(false); void d.reload() }} />}
       </>

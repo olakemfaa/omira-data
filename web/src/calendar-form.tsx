@@ -1,9 +1,10 @@
 // Adding or changing one event: what, when, which color, who sees it, and when phones are reminded.
 import { useMemo, useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { Pencil, Plus } from 'lucide-react'
 import { REPEATS, TIMES, repeatSay, sorted, span, timesSay, type Label } from '../../shared/calendar.ts'
 import { dayNames, dayNumber, easternNow, firstDate, nextStart, ordinals, patterns, validDate, weekDay, type Pattern, type Schedule } from '../../shared/recurrence.ts'
 import { api, many, useAct } from './lib.ts'
+import { NewCategory } from './calendar-categories.tsx'
 import { Avatar, Button, Confirm, Dialog, Field, Pick, SearchBox, Seg, Text } from './ui.tsx'
 
 export type Person = { id: string; name: string; avatar: string | null; phone: boolean; admin: boolean }
@@ -48,7 +49,7 @@ export function DeleteEvent({ x, onClose, onGone }: { x: any; onClose: () => voi
 
 export function EventForm({ old, day, setup, onClose, onSaved, onColors }: { old?: any; day: string; setup: Setup; onClose: () => void; onSaved: (day?: string) => void; onColors: () => void }) {
   const [v, setV] = useState<any>(() => ({ title: old?.title ?? '', minutes: old?.minutes ?? 30, notes: old?.notes ?? '', label: old ? old.label : setup.labels[0]?.id ?? null, people: old?.people ?? null, remind: old?.remind ?? null, ...(old ? from(old, false) : { series: false, pattern: 'Once', ordinal: 0, until: '', ...fresh(day) }) }))
-  const [busy, act] = useAct(), [gone, setGone] = useState(false), put = (o: any) => setV((x: any) => ({ ...x, ...o }))
+  const [busy, act] = useAct(), [gone, setGone] = useState(false), [newCat, setNewCat] = useState(false), [made, setMade] = useState<Label[]>([]), labels = [...setup.labels, ...made.filter((m) => !setup.labels.some((l) => l.id === m.id))], put = (o: any) => setV((x: any) => ({ ...x, ...o }))
   const rule = useMemo<Schedule>(() => ({ pattern: v.pattern, startDate: v.startDate, time: v.time, until: v.pattern === 'Once' ? '' : v.until, weekday: v.weekday ?? (validDate(v.startDate) ? weekDay(dayNumber(v.startDate)) : 1), ordinal: v.ordinal, monthDay: v.monthDay ?? (Number(v.startDate.slice(8)) || 1) }), [v])
   const next = rule.time && validDate(rule.startDate) && (!rule.until || validDate(rule.until)) ? firstDate(rule) : '', only = v.people as string[] | null, times: number[] = v.remind ?? setup.usual
   const wrong = !v.title.trim() ? 'Write a title.' : !v.startDate ? 'Choose the date.' : !v.time ? 'Choose the time.' : !next ? 'No date matches. Change the repeat or the end date.' : only && !only.length ? 'Choose who sees it.' : ''
@@ -72,11 +73,12 @@ export function EventForm({ old, day, setup, onClose, onSaved, onColors }: { old
         {v.pattern === 'Monthly' && <Field label="On">{(id) => <Pick id={id} value={String(v.ordinal)} options={[['0', `Day ${rule.monthDay} of the month`], ...ordinals.map((n, i): [string, string] => [String(i + 1), `${n} ${dayNames[rule.weekday]}`])]} onChange={(n) => put({ ordinal: Number(n) })} />}</Field>}
         {v.pattern !== 'Once' && <Text type="date" label="Last date (leave empty for no end)" min={v.startDate} value={v.until} onChange={(until) => put({ until })} />}
       </div>}
-      <Field label="Color">{() => <div className="chips" role="group" aria-label="Color">
-        {setup.labels.map((l) => <button key={l.id} type="button" className="chip" aria-pressed={v.label === l.id} onClick={() => put({ label: l.id })}><i className="cal-dot" style={{ background: l.color }} />{l.name}</button>)}
-        <button type="button" className="chip" aria-pressed={v.label === null} onClick={() => put({ label: null })}><i className="cal-dot none" />No label</button>
-        {setup.runs && <button type="button" className="chip" onClick={onColors}><Pencil size={14} />Edit colors</button>}
+      <Field label="Category">{() => <div className="chips" role="group" aria-label="Category">
+        {labels.map((l) => <button key={l.id} type="button" className="chip" aria-pressed={v.label === l.id} onClick={() => put({ label: l.id })}><i className="cal-dot" style={{ background: l.color }} />{l.name}</button>)}
+        <button type="button" className="chip" aria-pressed={v.label === null} onClick={() => put({ label: null })}><i className="cal-dot none" />None</button>
+        {setup.runs && <><button type="button" className="chip" aria-expanded={newCat} onClick={() => setNewCat(!newCat)}><Plus size={14} />New category</button><button type="button" className="chip" onClick={onColors}><Pencil size={14} />Edit categories</button></>}
       </div>}</Field>
+      {newCat && <NewCategory setup={setup} onClose={() => setNewCat(false)} onAdded={(s, id) => { setMade(s.labels); put({ label: id }); setNewCat(false) }} />}
       <Field label="Who sees it">{() => <div className="stack tight"><Seg label="Who sees it" value={only ? 'some' : 'all'} options={[['all', 'Everyone'], ['some', 'Only people I choose']]} onChange={(x) => put({ people: x === 'all' ? null : old?.people ?? [] })} />
         {only && <><People people={setup.people} value={only} me={setup.me.id} onChange={(people) => put({ people })} /><p className="soft">Whoever posts it and the main admins can always see it.</p></>}</div>}</Field>
       <Field label="Phone reminders">{() => <div className="stack tight"><TimeChips label="Phone reminders" value={times} options={TIMES} say={beforeSay} onChange={(L) => put({ remind: L })} />

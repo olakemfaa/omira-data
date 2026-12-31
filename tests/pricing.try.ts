@@ -6,7 +6,7 @@ try {
   saveSetting('fx_manual', 1480)
   const boss = user('Olive Owner', 'owner'),
     sam = user('Sam Setter', 'setter', { dialer: 3, leads: 2 })
-  run("UPDATE staff SET emergency_name='Kin Person', emergency_phone='2015550199', emergency_relation='Parent', address='1 Demo Road', city='Enugu', state='Enugu', lat=6.45, lon=7.5, pinned=1, birthday='2000-05-01', telegram='@demo', phone='2015550188'")
+  run("UPDATE staff SET gender='Female', work_days='[\"Mon\",\"Tue\",\"Wed\",\"Thu\",\"Fri\"]', work_start='08:00', work_end='16:00', work_zone='America/New_York', emergency_name='Kin Person', emergency_phone='2015550199', emergency_relation='Parent', address='1 Demo Road', city='Enugu', state='Enugu', lat=6.45, lon=7.5, pinned=1, birthday='2000-05-01', telegram='@demo', phone='2015550188'")
   for (const [kind, o, look] of [
     ['desk', desk, 'dark'],
     ['phone', phone, 'light']

@@ -172,12 +172,12 @@ export function calendarRoutes(route: Route) {
   }
   route('GET', '/api/company-calendar/setup', { needs: ['calendar', 2] }, setup)
   route('PATCH', '/api/company-calendar/setup', { needs: ['calendar', 2], about: 'Changed the company calendar settings', kind: 'people', body: z.object({
-    labels: z.array(z.object({ id: z.string().max(60).optional(), name: z.string().trim().min(1, 'Give every color a name.').max(40), color: Color })).max(MOST_LABELS, `Use up to ${MOST_LABELS} colors.`).optional(),
+    labels: z.array(z.object({ id: z.string().max(60).optional(), name: z.string().trim().min(1, 'Give every category a name.').max(40), color: Color })).max(MOST_LABELS, `Use up to ${MOST_LABELS} categories.`).optional(),
     usual: Times.optional(), offUsual: Times.optional() }) }, (a, q) => {
     if (!runsCalendar(a)) throw denied('Only the main admins can change the calendar settings.')
     const b = q.body
     if (b.labels) {
-      if (new Set(b.labels.map((l) => l.name.toLowerCase())).size !== b.labels.length) throw new AppError(422, 'twice', 'Two colors have the same name. Change one of them.')
+      if (new Set(b.labels.map((l) => l.name.toLowerCase())).size !== b.labels.length) throw new AppError(422, 'twice', 'Two categories have the same name. Change one of them.')
       const had = new Set(labels().map((l) => l.id))
       saveSetting(own('calendar_labels'), b.labels.map((l) => ({ id: l.id && (had.has(l.id) || LABELS.some((x) => x.id === l.id)) ? l.id : uuid(), name: l.name, color: l.color })))
     }
@@ -280,7 +280,7 @@ export function calendarRoutes(route: Route) {
       if (old) remove(old, b.id!)
       if (old?.shortlist && b.pattern !== 'Once') throw invalid()
       const tag = b.label ? labels().find((l) => l.id === b.label) : null
-      if (b.label && !tag) throw new AppError(422, 'label', 'That color was removed. Choose another one.')
+      if (b.label && !tag) throw new AppError(422, 'label', 'That category was deleted. Choose another one.')
       // Interviews never overlap, because clients book them from a shortlist.
       const k = b.label === 'interview' || old?.shortlist ? 'interviews' : 'general'
       const known = new Set(readers().map((u) => u.id)), people = b.people && [...new Set(b.people)].filter((id) => known.has(id))
