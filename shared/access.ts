@@ -24,13 +24,16 @@ export const PAGE_GROUPS: [string, PageRow[]][] = AREAS.map(([title, keys]) => [
 const at = (g: Grants, k: string) => g[k] ?? 0
 export const choicesOf = (r: PageRow, now?: Choice): [Choice, string][] => {
   const all: [Choice, string][] = [['hidden', 'Hidden'], ['see', 'Can see'], ['edit', r.key === 'calendar' ? 'Can see and post' : r.key in TOOL ? 'Can use' : 'Can edit']]
+  // Everybody on the team can see what they were paid, so this page is never hidden from them.
+  if (r.key === 'staff_payments' && now !== undefined && now !== 'hidden') all.shift()
   return all.filter(([c]) => c === now || !(c === 'edit' && r.key in LOOK) && !(c === 'see' && r.key in TOOL))
 }
 export function choiceOf(r: PageRow, g: Grants): Choice {
   const n = Math.max(...r.keys.map((k) => at(g, k))), k = r.key
   if (!n) return 'hidden'
   if (k in LOOK) return 'see'
-  if (k === 'chat' || k === 'brain') return 'edit'
+  if (k === 'chat' || k === 'brain') return 'edit'
+
   if (k === 'guide' && n < 3) return 'see'
   if (n >= 3) return 'edit'
   return n === 1 && r.keys.length === 1 && k !== 'teamclock' && k !== 'staff' && !READ_OWN.includes(k) && g['view:' + k] !== 1 ? 'edit' : 'see'

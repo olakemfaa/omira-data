@@ -149,7 +149,7 @@ export function accountRoutes(route: Route) {
       WHERE u.status='active' AND u.role NOT IN ('admin','owner') AND COALESCE(s.status,'')<>'Former' ORDER BY u.created_at DESC`)
       .filter(u=>admin || (['member','va','setter'].includes(u.role) && (access.approve || u.issuer===a.userId)))
       .map(u=>({id:u.id,name:u.name,kind:'Accepted',invited:!!u.issuer,linked:!!u.staff,
-        assigned:Object.entries(grantsFor(u)).some(([k,v])=>!['teamclock','calendar'].includes(k) && !k.startsWith('view:') && v>0),
+        assigned:Object.entries(grantsFor(u)).some(([k,v])=>!['teamclock','calendar'].includes(k) && !(k==='staff_payments' && v===1) && !k.startsWith('view:') && v>0),
         complete:!!u.staff && !leftToDo(u).length,clocked:!!u.clocked}))
     return {rows:[...pending,...invites,...users]}
   })
