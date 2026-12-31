@@ -10,7 +10,7 @@ import { store } from './files.ts'
 import { byKey, LEADER_BADGE } from '../shared/schema.ts'
 import { keepHistory, save, scope } from './crud.ts'
 import type { Route } from './http.ts'
-import { notify } from './notify.ts'
+import { notify, owners } from './notify.ts'
 import { userZone, DateTime, local, period, today } from './time.ts'
 import { rowZone } from './geo.ts'
 import { bothTimes, E, timeIn, zoneName } from '../shared/zones.ts'
@@ -34,7 +34,9 @@ export function meetingHeld(a: Actor, m: any) {
   if (inIcl() || !m.setter_id) return
   const r = payRules(), d = local(m.starts_at).toISODate()!, t = now()
   const give = (user: string | null, kind: string, amount: number) => { if (!user || !(amount > 0) || one('SELECT 1 x FROM commissions WHERE meeting_id=? AND kind=? AND deleted_at IS NULL', m.id, kind)) return false; insert('commissions', { id: uuid(), meeting_id: m.id, user_id: user, kind, amount, month: d.slice(0, 7), held_on: d, title: m.title, status: 'Unpaid', marked_by: a.userId, created_at: t }); return true }
-  if (give(m.setter_id, 'Booked the meeting', r.setter)) { if (r.leaderId !== m.setter_id) give(r.leaderId, 'Setter leader', r.leader); /* Ola, December 20, 2026: the leader's share comes only from other setters' meetings. */ notify(m.setter_id, { title: 'Meeting held: commission earned', body: `${m.title}. ₦${r.setter.toLocaleString('en-US')} added for you.`, link: `/r/meetings/${m.id}`, kind: 'sales', except: a.userId }) }
+  if (give(m.setter_id, 'Booked the meeting', r.setter)) { const led = r.leaderId !== m.setter_id && give(r.leaderId, 'Setter leader', r.leader), naira = (n: number) => '₦' + n.toLocaleString('en-US'), who = (id: string | null) => one('SELECT name FROM users WHERE id=?', id)?.name ?? 'somebody';
+    notify(owners(), { title: `Commission logged: ${naira(r.setter + (led ? r.leader : 0))}`, body: `${m.title}. ${naira(r.setter)} for ${who(m.setter_id)}${led ? ` and ${naira(r.leader)} for ${who(r.leaderId)}` : ''}. Marked held by ${a.name}.`, link: '/sales/commissions', kind: 'money' })
+    /* Ola, December 20, 2026: the leader's share comes only from other setters' meetings. */ notify(m.setter_id, { title: 'Meeting held: commission earned', body: `${m.title}. ₦${r.setter.toLocaleString('en-US')} added for you.`, link: `/r/meetings/${m.id}`, kind: 'sales', except: a.userId }) }
 }
 /** The meeting is no longer marked held: unpaid commissions for it go away; paid ones stay, with a note. */
 export function meetingUnheld(m: any) {

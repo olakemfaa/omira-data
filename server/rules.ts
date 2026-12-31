@@ -6,7 +6,7 @@ import { AppError, config, log } from './config.ts'
 import { all, insert, json, now, one, run, saveSetting, setting, update, uuid } from './db.ts'
 import { grantsFor, peopleWith, type Actor } from './auth.ts'
 import { after, before, gone, keepHistory } from './crud.ts'
-import { notify, admins } from './notify.ts'
+import { notify, admins, owners } from './notify.ts'
 import { DateTime, local, month, today, zone } from './time.ts'
 import { rowZone } from './geo.ts'
 import { callFirst } from './callfirst.ts'
@@ -59,7 +59,11 @@ before.staff_payments = (_a, s, o) => { const m = { ...o, ...s }; if (!m.staff_i
   if (!typed('amount_usd') && typed('amount_ngn') && m.rate && (!o || Number(s.amount_ngn) !== Number(o.amount_ngn))) { s.amount_usd = Math.round((Number(s.amount_ngn) / m.rate) * 100) / 100; m.amount_usd = s.amount_usd }
   if (m.amount_usd === null || m.amount_usd === undefined || m.amount_usd === '') throw new AppError(422, 'missing', typed('amount_ngn') ? 'Set the naira rate on Team members first.' : 'Write how much was paid.')
   if (m.amount_usd !== null && m.rate && (!('amount_ngn' in s) || !s.amount_ngn) && (!o || 'amount_usd' in s || 'rate' in s)) s.amount_ngn = Math.round(m.amount_usd * m.rate) }
-after.staff_payments = (a, r, o) => { if (!o && r.staff_id) notify(one('SELECT user_id FROM staff WHERE id=?', r.staff_id)?.user_id, { title: r.category === COMPANY ? 'Money was sent to you for company work' : 'A payment was sent to you', body: r.category === COMPANY ? `${r.what_for}, sent ${r.paid_on}` : `${r.category}, paid ${r.paid_on}`, link: '/r/staff_payments', kind: 'money', except: a.userId }) }
+after.staff_payments = (a, r, o) => { if (o) return
+  // The owner hears about every payment that is logged, whoever logged it, their own too (Ola, December 31, 2026). Commissions that are paid land here as well.
+  const boss = owners(), to = r.staff_id ? one('SELECT user_id FROM staff WHERE id=?', r.staff_id)?.user_id : null, day = DateTime.fromISO(r.paid_on)
+  notify(boss, { title: `${r.category === 'Commission' ? 'Commission paid' : 'Payment logged'}: ₦${Number(r.amount_ngn).toLocaleString('en-US')}`, body: `${r.category === COMPANY ? `Company work: ${r.what_for}. Sent to ${r.recipient}` : `${r.category} for ${r.recipient}`}${day.isValid ? `, paid ${day.toFormat('LLL d')}` : ''}. Logged by ${a.name}.`, link: `/r/staff_payments/${r.id}`, kind: 'money' })
+  if (to && !boss.includes(to)) notify(to, { title: r.category === COMPANY ? 'Money was sent to you for company work' : 'A payment was sent to you', body: r.category === COMPANY ? `${r.what_for}, sent ${r.paid_on}` : `${r.category}, paid ${r.paid_on}`, link: '/r/staff_payments', kind: 'money', except: a.userId }) }
 before.client_payments = (_a, s, o) => { const m = { ...o, ...s }; if (one('SELECT 1 x FROM client_payments WHERE client_id=? AND month=? AND id<>? AND deleted_at IS NULL', m.client_id, m.month, o?.id ?? '')) throw new AppError(409, 'exists', 'That client already has a payment line for that month. Open it instead.'); if ((s.actual !== undefined && s.status === undefined && m.status !== 'Refunded') || (!o && s.actual && s.status === 'Not paid')) s.status = Number(s.actual ?? 0) >= Number(m.expected) && Number(m.expected) > 0 ? 'Paid' : Number(s.actual ?? 0) > 0 ? 'Part paid' : 'Not paid'; if (s.status === 'Paid') { if (!m.actual) s.actual = m.expected; if (!m.paid_on) s.paid_on = today() } }
 before.deals = (_a, s, o) => { if (s.stage && s.stage !== o?.stage && (s.probability === undefined || (!o && s.probability === null))) s.probability = CHANCE[s.stage]; if (s.stage === 'Lost' && !(s.lost_reason ?? o?.lost_reason)) s.lost_reason = 'Other' }
 after.deals = (a, r, o) => { if (r.stage === o?.stage) return; leadStage(r.lead_id, r.stage, a); if (r.stage === 'Won') clientFrom(a, r as any); dealMoved(a, r) }

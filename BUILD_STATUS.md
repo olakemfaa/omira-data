@@ -569,3 +569,6 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 ## People from a removed form (December 31, 2026)
 - They stay saved but leave the Applications list and every number: `server/current.ts` (`CURRENT`). `?f.gone=yes` lists them, one press from the Applications page. Restoring the form brings them back. Any new query that counts applicants must use `CURRENT`. Test: `tests/removedform.test.ts`.
 - A photo on a plain white background is lifted off it in the browser (`web/src/lift.ts`), only when that is certain; white clothes on white stay as they came. The stored picture never changes.
+
+## Alerts for payments and commissions (December 31, 2026)
+- Every owner is told when a payment is logged in the payment tracker (`after.staff_payments` in `server/rules.ts`), when a commission is earned (`meetingHeld` in `server/setters.ts`) and when it is paid (it lands in the tracker). Their own entries too. Changes to an old payment do not send one. Test: `tests/moneyalerts.test.ts`.

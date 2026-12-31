@@ -15,7 +15,7 @@ const KINDS: [string, string, string, (() => boolean)?][] = [
   ['task', 'Tasks', 'Work given to you and work that is due'],
   ['people', 'People and applications', 'Applications, team news and time clock'],
   ['ops', 'Clients and operations', 'Client starts, handbooks and complaints'],
-  ['money', 'Payments', 'Money that came in or is late'],
+  ['money', 'Payments and commissions', 'Payments and commissions that are logged, and clients who are late'],
   ['chat', 'Chat messages', 'Messages from the team'],
   ['system', 'App and account', 'Sign-ins, access and app health'],
 ]
