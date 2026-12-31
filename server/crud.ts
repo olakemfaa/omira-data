@@ -1,4 +1,5 @@
 // The engine behind every ordinary section: list, open, add, change, delete, restore, export, comment and attach, with the same rules everywhere.
+import { CURRENT } from './current.ts'
 import { z } from 'zod'
 import { AppError, denied, notFound, seal, unseal } from './config.ts'
 import { all, count, insert, json, now, one, run, tx, update, uuid } from './db.ts'
@@ -100,7 +101,7 @@ const OPS: Record<string, string> = { eq: '=', not: '<>', gte: '>=', gt: '>', lt
 /** The first birthday a person can have and still be this old today. */
 const bornBefore = (age: number) => { const d = new Date(today() + 'T12:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() - age); return d.toISOString().slice(0, 10) }
 export function where(a: Actor, r: Resource, q: Record<string, string>) {
-  const tab = r.key === 'leads' ? level(a, q.all === '1' ? 'sheets' : 'leads') : level(a, r.module), s0 = scope(a, r, 't', tab), s = r.key === 'leads' && q.all !== '1' ? { ...s0, sql: `${s0.sql} AND t.lead_at IS NOT NULL` } : s0, w = [s.sql, q.trash === '1' ? 't.deleted_at IS NOT NULL' : 't.deleted_at IS NULL'], p: any[] = [...s.p], have = new Map(r.fields.map((f) => [f.k, f]))
+  const tab = r.key === 'leads' ? level(a, q.all === '1' ? 'sheets' : 'leads') : level(a, r.module), s0 = scope(a, r, 't', tab), s = r.key === 'leads' && q.all !== '1' ? { ...s0, sql: `${s0.sql} AND t.lead_at IS NOT NULL` } : r.key === 'applicants' ? { ...s0, sql: `${s0.sql} AND ${q['f.gone'] ? 'NOT ' : ''}${CURRENT('t.')}` } : s0, w = [s.sql, q.trash === '1' ? 't.deleted_at IS NOT NULL' : 't.deleted_at IS NULL'], p: any[] = [...s.p], have = new Map(r.fields.map((f) => [f.k, f]))
   for (const [k, v] of Object.entries(q)) {
     if (!v || !k.startsWith('f.')) continue; if (k.startsWith('f.ans.') && r.key === 'applicants') { const L = v.split('|'); w.push(`EXISTS (SELECT 1 FROM json_each(COALESCE(t.answers,'[]')) j WHERE json_extract(j.value,'$.id')=? AND (${L.map(() => "json_extract(j.value,'$.value')=? OR json_extract(j.value,'$.value') LIKE ?").join(' OR ')}))`); p.push(k.slice(6), ...L.flatMap((x) => [x, `%"${x.replace(/["%]/g, '')}"%`])); continue } const [, key, op = 'eq'] = k.split('.'), f = have.get(key!)
     if (key === 'tz' && r.key === 'leads') { const L = new Set(v.split('|')), sid = q['f.sheet_id'], z = inZones('t', all(`SELECT DISTINCT state FROM leads${sid ? ' WHERE sheet_id=?' : ''}`, ...(sid ? [sid] : [])).map((x) => x.state), (tz) => L.has(tz)); w.push(z?.sql ?? '0'); if (z) p.push(...z.p); continue }

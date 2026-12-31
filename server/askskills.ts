@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { need, randomToken, type Actor } from './auth.ts'
 import { AppError, config, notFound } from './config.ts'
 import { getRow, keepHistory } from './crud.ts'
+import { CURRENT } from './current.ts'
 import { all, insert, json, now, one, run, tx, update } from './db.ts'
 import { carryFrom } from './fromapplication.ts'
 import { limit, type Route } from './http.ts'
@@ -18,7 +19,7 @@ function tokenOf(id: string): string { const had = one('SELECT token FROM skill_
 const byToken = (t: string) => { const l = one('SELECT * FROM skill_links WHERE token=?', t), p = l && one('SELECT * FROM applicants WHERE id=? AND deleted_at IS NULL', l.applicant_id); if (!p) throw notFound('That page'); return { l: l!, p } }
 /** Only people who applied to be an assistant: other jobs, such as a driver, have no use for these skills. Somebody who applied twice is one person. The application behind their approved profile counts, then the newest. */
 function people() {
-  const L = all("SELECT p.id, p.name, p.email, p.phone, p.whatsapp, p.stage, p.skills, p.created_at, v.id va, v.skills va_skills, k.asked_at, k.opened_at, k.done_at FROM applicants p LEFT JOIN approved_vas v ON v.applicant_id=p.id AND v.deleted_at IS NULL LEFT JOIN skill_links k ON k.applicant_id=p.id WHERE p.deleted_at IS NULL AND (v.id IS NOT NULL OR p.form_id IS NULL OR COALESCE(p.position,'')='' OR p.position LIKE '%assistant%') ORDER BY v.id IS NULL, p.created_at DESC"), seen = new Set<string>()
+  const L = all("SELECT p.id, p.name, p.email, p.phone, p.whatsapp, p.stage, p.skills, p.created_at, v.id va, v.skills va_skills, k.asked_at, k.opened_at, k.done_at FROM applicants p LEFT JOIN approved_vas v ON v.applicant_id=p.id AND v.deleted_at IS NULL LEFT JOIN skill_links k ON k.applicant_id=p.id WHERE p.deleted_at IS NULL AND (v.id IS NOT NULL OR (" + CURRENT('p.') + " AND (p.form_id IS NULL OR COALESCE(p.position,'')='' OR p.position LIKE '%assistant%'))) ORDER BY v.id IS NULL, p.created_at DESC"), seen = new Set<string>()
   return L.filter((p) => { const k = mail(p.email) || digits(p.whatsapp || p.phone) || p.id; if (seen.has(k)) return false; seen.add(k); return true })
 }
 const known = (p: any) => listed(p.skills).length > 0 || listed(p.va_skills).length > 0

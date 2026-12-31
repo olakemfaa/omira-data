@@ -4,6 +4,7 @@ import { notFound } from './config.ts'
 import { getRow } from './crud.ts'
 import { all, json, now, one } from './db.ts'
 import type { Route } from './http.ts'
+import { CURRENT } from './current.ts'
 import { byKey } from '../shared/schema.ts'
 
 const count = (sql: string, ...p: any[]) => one(sql, ...p)!.n as number, OPEN = 'deleted_at IS NULL AND off=0'
@@ -29,7 +30,7 @@ export function vaPathRoutes(route: Route) {
   route('GET', '/api/va-path/lists', { needs: ['shortlists', 2] }, () => listsByVa())
   // How many are at each step, for the bar on top of the four pages. A step somebody may not open is left out.
   route('GET', '/api/va-path/steps', {}, (a: Actor) => ({
-    applications: level(a, 'candidates') >= 2 ? count("SELECT COUNT(*) n FROM applicants WHERE deleted_at IS NULL AND stage='New'") : null,
+    applications: level(a, 'candidates') >= 2 ? count("SELECT COUNT(*) n FROM applicants WHERE deleted_at IS NULL AND stage='New' AND " + CURRENT()) : null,
     approved: level(a, 'approved_vas') >= 2 ? count("SELECT COUNT(*) n FROM approved_vas WHERE deleted_at IS NULL AND status='Ready to assign'") : null,
     shortlists: level(a, 'shortlists') >= 2 ? count(`SELECT COUNT(*) n FROM shortlists WHERE ${OPEN} AND (expires_at IS NULL OR expires_at>=?)`, now()) : null,
     client: level(a, 'approved_vas') >= 2 ? count("SELECT COUNT(*) n FROM approved_vas WHERE deleted_at IS NULL AND status='With a client'") : null,

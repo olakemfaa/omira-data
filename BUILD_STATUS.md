@@ -560,3 +560,11 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - One hold alone could not go louder: doubling the control gave 2 decibels. Now the voice is held, pushed up twice as far, held again, and the last step is rounded off. A small lift around 2.8 kHz keeps words clear.
 - The control works at the end of the chain below 100%, so turning down really is quieter.
 - Test: `tests/skillvideo.try.ts` measures what comes out.
+
+## The page a client opens, new look (December 31, 2026)
+- `web/src/publicshortlist.tsx` and `web/src/shortlist.css`: always Omira black, red and white (`useOurColors` keeps staff colors, team green and holidays off it, also in a staff preview, and gives them back after). One stage with everybody on it, the light moves to each person and stops where the client points; a press goes to the person. Their own light comes on when they are reached. The intro video opens on a dark screen with the interview button under it. Side by side table for two or more people. What happens next in three steps that tick off.
+- A picture with no background is measured in the browser (`standing`) and stood on the stage; the picture itself is not changed.
+- Check: `tests/clientpage.try.ts` (ONLY=desk, phone or small; ENGINE=webkit for Safari).
+
+## People from a removed form (December 31, 2026)
+- They stay saved but leave the Applications list and every number: `server/current.ts` (`CURRENT`). `?f.gone=yes` lists them, one press from the Applications page. Restoring the form brings them back. Any new query that counts applicants must use `CURRENT`. Test: `tests/removedform.test.ts`.

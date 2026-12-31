@@ -4,6 +4,8 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'removed-forms', on: '2026-12-31', page: '/r/applicants', needs: ['candidates', 1], title: 'Applications only counts the forms you use', text: 'People who applied on a form that was removed no longer count in any number. They are still saved: press See them under the numbers.' },
+  { id: 'client-page', on: '2026-12-31', page: '/team/shortlists', needs: ['shortlists', 2], title: 'A new look for the page clients open', text: 'The people you picked stand on one stage in Omira black and red. Clients can watch, compare them side by side and book. Open a shortlist and press its link to see it.' },
   { id: 'calendar-simple', on: '2026-12-31', page: '/company-calendar', needs: ['calendar', 2], title: 'One calendar for the whole team', text: 'Meetings, days off, holidays and birthdays are all here, in your own time too. Turn on notifications on your phone to be reminded before each one.' },
   { id: 'shortlist-interview', on: '2026-12-31', page: '/team/shortlists', needs: ['shortlists', 2], title: 'Clients book the interview themselves', text: 'One press saves who they want, and your phone tells you. Then they pick a time within the next five business days. Both of you see who was selected and when.' },
   { id: 'bell-settings', on: '2026-12-31', page: '/notifications', needs: ['calendar', 2], title: 'All notification settings are in the bell', text: 'Press the bell at the top, then Settings. Turn each device and each kind of notification on or off.' },
