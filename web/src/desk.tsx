@@ -102,7 +102,7 @@ function Prospects() {
                   )}
                   <small>
                     {l.owner || 'Unassigned'} · {l.last_called_at ? 'Called ' + ago(l.last_called_at) : 'No calls yet'} ·{' '}
-                    {l.picked_at ? 'VA selected · arrange interview' : l.reason || 'Review and reach out'}{' '}
+                    {l.picked_at ? 'VA selected for an interview' : l.reason || 'Review and reach out'}{' '}
                     {l.at ? ' · marked ' + ago(l.at) : ''}
                   </small>
                   {l.due && <strong>Follow up {when(l.due)}</strong>}

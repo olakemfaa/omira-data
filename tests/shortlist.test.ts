@@ -6,7 +6,7 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 
 const dir = mkdtempSync(join(tmpdir(), 'omira-shortlist-')); Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', LOG_LEVEL: 'fatal', PUBLIC_URL: 'https://demo.example.test' })
-const { build } = await import('../server/main.ts'), { all, closeDb, count, insert, now, one, run, uuid } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts'), { settle } = await import('../server/jobs.ts')
+const { build } = await import('../server/main.ts'), { all, closeDb, count, insert, now, one, run, uuid } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts'), { settle } = await import('../server/jobs.ts'), { pickBeat } = await import('../server/shortlist.ts'), { DateTime } = await import('../server/time.ts')
 const app = await build(); after(async () => { await settle(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) })
 type Me = { cookie: string; csrf: string; id: string }
 async function req(me: Me | null, method: string, url: string, body?: any, o: any = {}) { const r = await app.inject({ method: method as any, url, headers: { host: '127.0.0.1:4780', ...(me ? { cookie: me.cookie, 'x-csrf': me.csrf } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...o.headers }, payload: o.raw ?? (body !== undefined ? JSON.stringify(body) : undefined) }); let j: any; try { j = r.json() } catch { j = r.body } return { s: r.statusCode, j, r } }
@@ -58,18 +58,37 @@ test('opened, looked at, and chosen', async () => {
   const v = ok(await req(null, 'POST', `/api/shortlist/${token}/open`, {})).id; assert.ok(v); ok(await req(null, 'POST', `/api/shortlist/${token}/seen`, { id: v, seconds: 95, saw: ['cv:0', 'video:1'] })); ok(await req(null, 'POST', `/api/shortlist/${token}/seen`, { id: v, seconds: 40, saw: ['cv:0'] }))
   const x = ok(await req(sam, 'GET', `/api/shortlists/${list.id}`)); assert.equal(x.state, 'Opened'); assert.equal(x.visits[0].seconds, 95); assert.deepEqual(x.visits[0].saw, ['Ada Okafor: CV', 'Ben Eze: intro video']); assert.ok(one("SELECT 1 x FROM notifications WHERE user_id=? AND title LIKE 'Pat Jones opened%'", sam.id))
   assert.equal((await req(null, 'POST', `/api/shortlist/${token}/pick`, { picks: [] })).s, 422); assert.equal((await req(sam, 'POST', `/api/shortlist/${token}/pick`, { picks: [0] })).s, 409); assert.deepEqual(ok(await req(null, 'POST', `/api/shortlist/${token}/pick`, { picks: [0], note: 'Tuesday works' })).names, ['Ada Okafor'])
-  const y = ok(await req(sam, 'GET', `/api/shortlists/${list.id}`)); assert.deepEqual(y.picked, ['Ada Okafor']); assert.equal(y.picked_note, 'Tuesday works'); const f = one("SELECT * FROM followups WHERE lead_id=? AND kind='Next step'", list.lead_id)!; assert.match(f.reason, /Ada Okafor/); assert.equal(f.owner_id, sam.id); ok(await req(null, 'POST', `/api/shortlist/${token}/pick`, { picks: [1] })); assert.equal(count("SELECT COUNT(*) n FROM followups WHERE lead_id=?", list.lead_id), 1, 'one follow-up only')
+  const y = ok(await req(sam, 'GET', `/api/shortlists/${list.id}`)); assert.deepEqual(y.picked, ['Ada Okafor']); assert.equal(y.picked_note, 'Tuesday works'); assert.equal(y.state, 'Chosen for interview'); assert.equal(count('SELECT COUNT(*) n FROM followups WHERE lead_id=?', list.lead_id), 0, 'they still have time to pick a time'); ok(await req(null, 'POST', `/api/shortlist/${token}/pick`, { picks: [1] })); assert.deepEqual(ok(await req(sam, 'GET', `/api/shortlists/${list.id}`)).picked, ['Ada Okafor', 'Ben Eze'])
+  // Nobody picked a time for 15 minutes: one call to make, and only one.
+  pickBeat(); assert.equal(count('SELECT COUNT(*) n FROM followups WHERE lead_id=?', list.lead_id), 0); run('UPDATE shortlists SET picked_at=? WHERE id=?', new Date(Date.now() - 20 * 60_000).toISOString(), list.id); pickBeat(); pickBeat(); const f = one("SELECT * FROM followups WHERE lead_id=? AND kind='Next step'", list.lead_id)!; assert.match(f.reason, /Ada Okafor and Ben Eze/); assert.match(f.reason, /Tuesday works/); assert.equal(f.owner_id, sam.id); assert.equal(count('SELECT COUNT(*) n FROM followups WHERE lead_id=?', list.lead_id), 1, 'one follow-up only')
 })
-test('a prospect books selected assistants together and the slot closes',async()=>{
- const base='/api/shortlist/'+token,day=new Date(Date.now()+86400000*2).toISOString().slice(0,10)
- const slots=ok(await req(null,'GET',base+'/slots?day='+day))
- assert.equal(slots.length,24)
- const b={picks:[0,1],slot:slots[0].at,note:'Test interview'}
- const booked=ok(await req(null,'POST',base+'/pick',b))
- assert.equal(booked.names.length,2);assert.match(booked.meeting,/8:00 AM/)
- assert.equal((await req(null,'POST',base+'/pick',b)).s,409)
- assert.equal(ok(await req(null,'GET',base+'/slots?day='+day)).length,23)
- assert.equal(count('SELECT count(*) n FROM company_events WHERE shortlist=?',list.id),1)
+test('every visit is told, to the person who made it and to the admins', async () => {
+  const about = (id: string) => all("SELECT title, kind FROM notifications WHERE user_id=? AND title LIKE '%opened the shortlist%'", id), was = about(boss.id).length; assert.equal(was, 1); assert.equal(about(sam.id).length, 1); assert.equal(about(tia.id).length, 0); assert.equal(about(sam.id)[0]!.kind, 'shortlist')
+  run('UPDATE shortlist_opens SET at=? WHERE shortlist_id=?', new Date(Date.now() - 3 * 36e5).toISOString(), list.id); run('UPDATE shortlists SET last_open=? WHERE id=?', new Date(Date.now() - 3 * 36e5).toISOString(), list.id)
+  ok(await req(null, 'POST', `/api/shortlist/${token}/open`, {})); assert.equal(about(boss.id).length, 2); assert.match(about(sam.id)[1]!.title, /again$/)
+})
+test('one tap chooses, and can be undone', async () => {
+  const base = '/api/shortlist/' + token, chosen = async () => ok(await req(null, 'GET', base)).picked, news = (t: string) => count('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND title LIKE ?', boss.id, t)
+  ok(await req(null, 'POST', base + '/choose', { n: 0, on: false })); ok(await req(null, 'POST', base + '/choose', { n: 1, on: false })); assert.deepEqual(await chosen(), []); assert.equal(ok(await req(sam, 'GET', `/api/shortlists/${list.id}`)).state, 'Opened')
+  assert.equal((await req(sam, 'POST', base + '/choose', { n: 0, on: true })).s, 409, 'our own preview changes nothing'); assert.equal((await req(null, 'POST', base + '/choose', { n: 6, on: true })).s, 404)
+  const was = news('Pat Jones wants to interview Ada Okafor'); ok(await req(null, 'POST', base + '/choose', { n: 0, on: true })); ok(await req(null, 'POST', base + '/choose', { n: 0, on: true })); assert.equal(news('Pat Jones wants to interview Ada Okafor'), was + 1, 'told once for each choice'); assert.deepEqual(await chosen(), [0])
+})
+test('the calendar: the next five business days, 8 to 5 Eastern, and never the same time twice', async () => {
+  const base = '/api/shortlist/' + token, times = async () => ok(await req(null, 'GET', base + '/times')).days as { day: string; times: { at: string; label: string }[] }[], D = await times(), E = (at: string) => DateTime.fromISO(at).setZone('America/New_York')
+  assert.equal(D.length, 5); assert.ok(D[0]!.day > DateTime.now().setZone('America/New_York').toISODate()!)
+  for (const d of D) { assert.ok(E(d.times[0]!.at).weekday <= 5); assert.equal(d.times.length, 18); assert.equal(d.times[0]!.label, '8:00 AM'); assert.equal(d.times.at(-1)!.label, '4:30 PM'); assert.ok(d.times.every((t) => E(t.at).toISODate() === d.day)) }
+  // A day off that the company sets is skipped, and the next business day takes its place.
+  const off = uuid(); insert('company_off' as any, { id: off, workspace: 'omira', title: 'Team day', first_day: D[1]!.day, last_day: D[1]!.day, saved_at: now() }); const O = await times(); assert.equal(O.length, 5); assert.ok(!O.some((d) => d.day === D[1]!.day)); assert.ok(O.at(-1)!.day > D.at(-1)!.day); run('DELETE FROM company_off WHERE id=?', off)
+  const at = D[2]!.times[4]!.at, bad = async (slot: string, n = 0) => (await req(null, 'POST', base + '/book', { n, slot })).s
+  assert.equal(await bad(E(D[0]!.day + 'T07:30').toUTC().toISO()!), 409); assert.equal(await bad(DateTime.fromISO(D[0]!.day + 'T17:00', { zone: 'America/New_York' }).toUTC().toISO()!), 409, 'nothing starts at 5'); assert.equal(await bad(DateTime.fromISO(D.at(-1)!.day + 'T10:00', { zone: 'America/New_York' }).plus({ days: 7 }).toUTC().toISO()!), 409, 'not after the fifth day'); assert.equal((await req(sam, 'POST', base + '/book', { n: 0, slot: at })).s, 409)
+  ok(await req(null, 'POST', base + '/book', { n: 0, slot: at, note: 'Ask about invoices' })); assert.equal(await bad(at), 409); assert.equal(await bad(at, 1), 409, 'the time is taken'); assert.equal((await times())[2]!.times.length, 17)
+  const pub = ok(await req(null, 'GET', base)); assert.deepEqual(pub.interviews, [{ n: 0, at }]); const s = ok(await req(sam, 'GET', `/api/shortlists/${list.id}`)); assert.equal(s.state, 'Interview booked'); assert.equal(s.vas[0].interview, at); assert.equal(s.vas[1].interview, null); assert.equal(s.picked_note, 'Ask about invoices')
+  const n = one("SELECT * FROM notifications WHERE user_id=? AND title='Interview booked: Ada Okafor'", boss.id)!; assert.match(n.body, /Pat Jones, Demo Cleaning/); assert.match(n.body, /10:00 AM/); assert.match(n.body, /Ask about invoices/); assert.equal((await req(null, 'POST', base + '/choose', { n: 0, on: false })).s, 409, 'a booked one is changed with us')
+  // A second person gets their own time.
+  ok(await req(null, 'POST', base + '/book', { n: 1, slot: D[2]!.times[5]!.at })); assert.equal(count('SELECT count(*) n FROM company_events WHERE shortlist=?', list.id), 2); assert.deepEqual((await req(null, 'GET', base)).j.picked, [0, 1])
+  // Another VA on the page keeps the choices that were made.
+  const more = await add({ first_name: 'Cal', last_name: 'Obi', phone: '08030000009' }), y = ok(await req(sam, 'PATCH', `/api/shortlists/${list.id}`, { contact_name: 'Pat Jones', business: 'Demo Cleaning', lead_id: list.lead_id, email: 'pat@demo.test', vas: [{ id: more.id }, { id: ada.id }, { id: ben.id }] })); assert.deepEqual(y.picked, ['Ada Okafor', 'Ben Eze']); assert.equal(y.vas[1].interview, at)
+  ok(await req(sam, 'PATCH', `/api/shortlists/${list.id}`, { contact_name: 'Pat Jones', business: 'Demo Cleaning', lead_id: list.lead_id, email: 'pat@demo.test', vas: [{ id: ada.id }, { id: ben.id }] }))
 })
 test('sending, and the numbers', async () => {
   const x = ok(await req(sam, 'GET', `/api/shortlists/${list.id}`)); assert.match(x.message_ready.subject, /^Two virtual assistants we picked for Demo Cleaning$/); assert.match(x.message_ready.text, /^Hi Pat,/); assert.ok(x.message_ready.text.includes(list.link)); assert.match(x.message_ready.text, /and CV/); assert.doesNotMatch(x.message_ready.text, /video/); assert.doesNotMatch(x.message_ready.text, /\{\w+\}/)

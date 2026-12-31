@@ -14,7 +14,7 @@ export function listsByVa(only?: string) {
   const out: Record<string, any[]> = {}
   for (const s of all(`SELECT * FROM shortlists WHERE ${OPEN} ORDER BY created_at DESC LIMIT 500`)) {
     const P = json<{ id: string }[]>(s.vas, []), said = json<number[]>(s.picked, []); if (!P.length || (only && !P.some((p) => p.id === only))) continue; const c = clientOf(s), sent = !!one("SELECT 1 x FROM outbox WHERE shortlist_id=? AND state IN ('sent','opened')", s.id)
-    P.forEach((p, n) => { if (only && p.id !== only) return; const picked = said.includes(n); (out[p.id] ??= []).push({ id: s.id, business: s.business || s.contact_name, client_id: c?.id ?? null, client_name: c?.name ?? null, picked, step: picked ? 'Wants to meet them' : s.expires_at && s.expires_at < now() ? 'Page closed' : s.opens ? 'Opened by them' : sent ? 'Sent' : 'Not sent yet' }) })
+    P.forEach((p, n) => { if (only && p.id !== only) return; const picked = said.includes(n); (out[p.id] ??= []).push({ id: s.id, business: s.business || s.contact_name, client_id: c?.id ?? null, client_name: c?.name ?? null, picked, step: picked ? 'Chosen for an interview' : s.expires_at && s.expires_at < now() ? 'Page closed' : s.opens ? 'Opened by them' : sent ? 'Sent' : 'Not sent yet' }) })
   } return out
 }
 

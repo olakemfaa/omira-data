@@ -9,13 +9,13 @@ let ready: { pub: string; subject: string } | null = null
 function keys() { if (ready) return ready; let k = setting<any>('push_keys', null); if (!k) { const g = webpush.generateVAPIDKeys(); k = { pub: g.publicKey, priv: seal(g.privateKey) }; saveSetting('push_keys', k) } ready = { pub: k.pub, subject: config.publicUrl || 'https://omirastaffing.com' }; webpush.setVapidDetails(ready.subject, k.pub, unseal(k.priv)); return ready }
 export const pushKey = () => keys().pub
 const hostOf = (url: string) => { try { return new URL(url).host } catch { return '?' } }
-export function subscribe(userId: string, s: { endpoint: string; keys: any }, device: string) { if (!/^https:\/\/[\w.-]+\.(push\.apple\.com|googleapis\.com|mozilla\.com|windows\.com|notify\.windows\.com)\//.test(s.endpoint)) { log('warn', 'a device could not be signed up for notifications: its push address was not recognised', { host: hostOf(s.endpoint) }); return false } run('DELETE FROM push_subs WHERE endpoint=?', s.endpoint); insert('push_subs', { id: uuid(), user_id: userId, endpoint: s.endpoint, keys: s.keys, device, created_at: now() }); log('info', 'a device was signed up for notifications', { host: hostOf(s.endpoint), device }); return true }
+export function subscribe(userId: string, s: { endpoint: string; keys: any }, device: string, asked = false) { if (!/^https:\/\/[\w.-]+\.(push\.apple\.com|googleapis\.com|mozilla\.com|windows\.com|notify\.windows\.com)\//.test(s.endpoint)) { log('warn', 'a device could not be signed up for notifications: its push address was not recognised', { host: hostOf(s.endpoint) }); return false } const was = one('SELECT id, off, created_at FROM push_subs WHERE endpoint=? AND user_id=?', s.endpoint, userId), off = was?.off && !asked ? 1 : 0; run('DELETE FROM push_subs WHERE endpoint=?', s.endpoint); insert('push_subs', { off, id: was?.id ?? uuid(), user_id: userId, endpoint: s.endpoint, keys: s.keys, device, created_at: was?.created_at ?? now() }); log('info', 'a device was signed up for notifications', { host: hostOf(s.endpoint), device }); return true }
 type SendResult = { host: string; ok: boolean; status?: number; error?: string }
 async function push(userId: string, p: object): Promise<SendResult[]> {
   let subject = ''
   try { subject = keys().subject } catch (e: any) { log('error', 'notifications are not set up: the signing keys could not be loaded', { error: String(e?.message || e) }); return [{ host: '-', ok: false, error: 'keys: ' + String(e?.message || e) }] }
   const out: SendResult[] = []
-  for (const s of all('SELECT * FROM push_subs WHERE user_id=?', userId)) {
+  for (const s of all('SELECT * FROM push_subs WHERE user_id=? AND off IS NOT 1', userId)) {
     const host = hostOf(s.endpoint)
     try { await webpush.sendNotification({ endpoint: s.endpoint, keys: json(s.keys, {} as any) }, JSON.stringify(p), { TTL: 3600, urgency: 'high' }); run('UPDATE push_subs SET last_ok=?, fails=0 WHERE id=?', now(), s.id); out.push({ host, ok: true }) }
     catch (e: any) { const status = e.statusCode ?? 0, error = String(e.body || e.message || e).replace(/\s+/g, ' ').slice(0, 180); if (status === 404 || status === 410 || s.fails > 8) run('DELETE FROM push_subs WHERE id=?', s.id); else run('UPDATE push_subs SET fails=fails+1 WHERE id=?', s.id); log('warn', 'a phone notification was not delivered', { host, code: status, error, subject }); out.push({ host, ok: false, status, error }) }
@@ -29,7 +29,7 @@ export function pushDiag(userId: string) {
   const mine = all('SELECT device, endpoint, last_ok, fails, created_at FROM push_subs WHERE user_id=?', userId).map((s) => ({ device: s.device, host: hostOf(s.endpoint), last_ok: s.last_ok, fails: s.fails, since: s.created_at }))
   return { keysOk, vapidPub, subject, publicUrl: config.publicUrl || '(not set)', yourDevices: mine.length, devices: mine, everyoneTotal: all('SELECT COUNT(*) n FROM push_subs')[0]?.n ?? 0 }
 }
-export type Kind = 'task' | 'sales' | 'ops' | 'people' | 'money' | 'chat' | 'system' | 'calendar'
+export type Kind = 'task' | 'sales' | 'ops' | 'people' | 'money' | 'chat' | 'system' | 'calendar' | 'shortlist'
 /** Text that is the same for everyone, or that is written for the time zone of the person who gets it. */
 export type Words = string | ((tz: string) => string)
 /** Tells one person or several. People choose in Preferences which kinds also go to their phone. */

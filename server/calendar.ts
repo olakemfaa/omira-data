@@ -11,7 +11,7 @@ import { AppError, denied, notFound } from './config.ts'
 import { grantsFor, isAdmin, level, peopleWith, type Actor } from './auth.ts'
 import type { Route } from './http.ts'
 import { notify } from './notify.ts'
-import { closedOn, offBetween, runsCalendar } from './offdays.ts'
+import { closedOn, holidaysOf, offBetween, runsCalendar } from './offdays.ts'
 import { biz, own } from './senders.ts'
 import { hasIcl } from './workspaces.ts'
 
@@ -57,26 +57,45 @@ function busy(start: string, end: string, includeSeries = true) {
       : [])
   ].map((x) => [Date.parse(x.starts), x.ends ? Date.parse(x.ends) : Date.parse(x.starts) + (x.minutes || 30) * 60000] as const)
 }
+/** The free half hours for interviews on one day: 8 AM to 5 PM Eastern, so the last one starts at 4:30. */
 export function slots(day: string) {
   const base = local(day).startOf('day')
   if (!base.isValid || base.toISODate() !== day) throw invalid()
   if (closedOn(day)) return []
   const taken = busy(base.toUTC().toISO()!, base.plus({ days: 1 }).toUTC().toISO()!)
-  return Array.from({ length: 24 }, (_, i) => base.plus({ hours: 8, minutes: i * 30 }))
+  return Array.from({ length: 18 }, (_, i) => base.set({ hour: 8 }).plus({ minutes: i * 30 }))
     .filter((t) => +t > Date.now() && !taken.some(([s, e]) => s < +t + 1800000 && e > +t))
     .map((t) => ({ at: t.toUTC().toISO()!, label: t.toFormat('h:mm a') }))
 }
-export function reserve(s: any, at: string, names: string[], note: string) {
+/** Holidays when U.S. offices are closed. */
+const OFFICES = /^(New Year|Martin Luther|Presidents|Memorial|Juneteenth|Independence|Labor|Thanksgiving|Christmas).*· US/
+const officesClosed = (day: string) => [...holidaysOf(Number(day.slice(0, 4)))].some(([name, h]) => OFFICES.test(name) && h.days.includes(day))
+/** The next five business days, starting tomorrow, and only those with a free time left. */
+export function interviewDays() {
+  const out: { day: string; times: { at: string; label: string }[] }[] = []
+  let d = DateTime.now().setZone(E).startOf('day')
+  for (let n = 0, tries = 0; n < 5 && tries < 60; tries++) {
+    d = d.plus({ days: 1 })
+    const day = d.toISODate()!
+    if (d.weekday > 5 || closedOn(day) || officesClosed(day)) continue
+    n++
+    const times = slots(day)
+    if (times.length) out.push({ day, times })
+  }
+  return out
+}
+/** Books one person for one time. */
+export function reserve(s: any, at: string, va: { id: string; name: string }, note: string) {
   return tx(() => {
     const t = local(at)
-    if (!t.isValid || !slots(t.toISODate()!).some((x) => x.at === at)) throw conflict()
-    if (one('SELECT id FROM company_events WHERE workspace=? AND shortlist=? AND ends>?', biz(), s.id, now()))
-      throw new AppError(409, 'booked', 'An interview is already scheduled. Contact the team to change it.')
+    if (!t.isValid || !interviewDays().some((d) => d.times.some((x) => x.at === at))) throw new AppError(409, 'occupied', 'Somebody just took that time. Choose another one.')
+    if (one('SELECT id FROM company_events WHERE workspace=? AND shortlist=? AND va=? AND ends>?', biz(), s.id, va.id, now()))
+      throw new AppError(409, 'booked', 'This interview is already booked. Contact us to change the time.')
     insert('company_events', {
       id: uuid(),
       workspace: biz(),
       category: 'interviews',
-      title: (s.business || s.contact_name) + ' · ' + names.join(', '),
+      title: (s.business || s.contact_name) + ' · ' + va.name,
       starts: at,
       ends: t.plus({ minutes: 30 }).toUTC().toISO(),
       notes: note,
@@ -85,9 +104,9 @@ export function reserve(s: any, at: string, names: string[], note: string) {
       label: 'interview',
       people: peopleWith('shortlists', 2),
       timed_at: now(),
-      shortlist: s.id
+      shortlist: s.id,
+      va: va.id
     })
-    return t.toFormat('ccc, LLL d, yyyy · h:mm a ZZZZ')
   })
 }
 const event = z.object({
@@ -164,7 +183,7 @@ const Times = z.array(z.number().int().min(0).max(FARTHEST)).max(MOST_TIMES, `Us
 export function calendarRoutes(route: Route) {
   const setup = (a: Actor) => {
     const post = level(a, 'calendar') >= 3, runs = runsCalendar(a)
-    const phones = new Map(all('SELECT user_id, COUNT(*) n FROM push_subs GROUP BY user_id').map((r) => [r.user_id, Number(r.n)]))
+    const phones = new Map(all('SELECT user_id, COUNT(*) n FROM push_subs WHERE off IS NOT 1 GROUP BY user_id').map((r) => [r.user_id, Number(r.n)]))
     return {
       labels: labels(), usual: usual(), offUsual: offUsual(), post, runs, me: { id: a.userId, phone: (phones.get(a.userId) ?? 0) > 0 },
       people: post || runs ? readers().map((u) => ({ id: u.id, name: u.name, avatar: u.avatar, phone: phones.has(u.id), admin: u.role === 'owner' || u.role === 'admin' })).sort((x, y) => String(x.name).localeCompare(String(y.name))) : []
@@ -301,7 +320,7 @@ export function calendarRoutes(route: Route) {
           ends = first.plus({ minutes: b.minutes }).toUTC().toISO()!
         if (k === 'interviews' && busy(starts, ends).some(([s, e]) => s < Date.parse(ends) && e > +first)) throw conflict()
         const moved = !old || (old.whole && old.series) || old.starts !== starts
-        const row = { ...fields, starts, ends, pattern: 'Once', shortlist: old?.shortlist || null, timed_at: moved ? now() : old.timed_at }
+        const row = { ...fields, starts, ends, pattern: 'Once', shortlist: old?.shortlist || null, va: old?.va || null, timed_at: moved ? now() : old.timed_at }
         insert('company_events', row)
         return { out: { count: 1, firstDay }, row, old, moved, series: null as Series | null }
       }

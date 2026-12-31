@@ -47,7 +47,7 @@ function Numbers({ rows, setup, month }: { rows: any[]; setup: Setup; month: str
 
 export function Calendar() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: E }), [q, put] = useParams(), day = /^\d{4}-\d\d-\d\d$/.test(q.day ?? '') ? q.day! : today, mode = q.view === 'list' ? 'list' : 'month'
-  const [only, setOnly] = useState(''), [form, setForm] = useState<{ old?: any } | null>(null), [gone, setGone] = useState<any>(null), [colors, setColors] = useState(false), [cats, setCats] = useState(false), [off, setOff] = useState(false)
+  const [only, setOnly] = useState(''), [form, setForm] = useState<{ old?: any } | null>(null), [gone, setGone] = useState<any>(null), [colors, setColors] = useState(q.reminders === '1'), [cats, setCats] = useState(false), [off, setOff] = useState(false)
   const first = day.slice(0, 7) + '-01', start = shift(first, -date(first).getUTCDay()), month = date(first).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
   const open = can('calendar'), s = useGet<Setup>(open ? '/api/company-calendar/setup' : null), d = useGet<any[]>(open ? '/api/company-calendar?day=' + start : null, 45)
   const go = (to: string) => put({ day: to === today ? null : to }), move = (n: number) => { const m = date(first); m.setUTCMonth(m.getUTCMonth() + n); const to = iso(m); go(to.slice(0, 7) === today.slice(0, 7) ? today : to) }

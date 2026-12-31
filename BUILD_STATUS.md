@@ -2,6 +2,14 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## A client chooses and books the interview; notification settings in the bell · December 31, 2026 (Claude)
+
+- Why: a client said they had chosen somebody, and nothing was saved. The old page only sent the choice after three presses (choose, "Ask to meet", then a date box). Now the first press saves it.
+- Client page (`publicshortlist.tsx`, `pickinterview.tsx`): "I'd like to interview Ada" calls `POST /api/shortlist/:token/choose`, then the calendar opens. `GET …/times` gives `interviewDays()` in `server/calendar.ts`: the next five business days from tomorrow, without weekends, company days off and U.S. office holidays; half hours from 8:00 AM, the last one 4:30 PM Eastern; never a time that is taken. `POST …/book` books one person for one time (`company_events.va`). A person who is booked shows "Selected for an interview" with the time. Undo works until a time is booked. `/slots` and `/pick` stay for pages that were already open.
+- Alerts: every opening (a reload within 20 minutes is the same visit), every choice, every booking and an undone choice go to whoever made the shortlist, the closer and all admins, as kind `shortlist`. Chosen without a time for 15 minutes makes one follow-up call (`pickBeat`).
+- These pages never take the holiday colors (`applyHoliday`).
+- The bell opens a panel with New and Settings. `notifysettings.tsx` is the one block with every switch: each device on or off (`push_subs.off`, a device that was turned off stays off when the app opens), each kind, sounds. The Notifications page and Profile use the same block. Alerts sent with `must` always reach the phone.
+
 ## One company calendar, and no half-finished accounts · December 31, 2026 (Claude)
 
 - **One permission, "Company calendar"** (`calendar`): hidden, can see, can see and post. On for every account by default (`startsWith` in `server/auth.ts`), and it can be turned off. The five `cal_` permissions are gone; `grants_calendar_v1` in `server/db.ts` moved them once and kept each old event with the people who could see it.

@@ -100,7 +100,8 @@ export function holidayCalendar(now = new Date()) {
 }
 /** Recolor the whole app for today's holiday. Called whenever the app paints its colors. */
 export function applyHoliday() {
-  const h = holidayNow(), d = document.documentElement
+  // Pages for prospects always stay in Omira's own colors.
+  const h = /^\/(shortlist|stop)\//.test(location.pathname) ? null : holidayNow(), d = document.documentElement
   // A chosen Nigerian palette keeps its colors on calendar holidays. An explicit
   // preview temporarily shows the entire holiday, including its palette.
   if (h && (!d.hasAttribute('data-nigerian') || preview())) d.dataset.holiday = h.look
