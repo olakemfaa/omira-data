@@ -5,24 +5,16 @@ import { AppError, notFound } from './config.ts'
 import { all, count, insert, now, one, tx, update, uuid } from './db.ts'
 import { level, sha, type Actor } from './auth.ts'
 import { fileRow, kept, store } from './files.ts'
-import { sendFile, type Q, type Route } from './http.ts'
+import { sendFile, type Route } from './http.ts'
 import { cvPage, range } from './shortlist.ts'
+import { paper } from './paper.ts'
 import { DateTime, dayOf, period } from './time.ts'
-import { DOC_KINDS, DOC_MB, docKind } from '../shared/documents.ts'
+import { DOC_KINDS, docKind } from '../shared/documents.ts'
 
 const NAME = 160, Kind = z.enum(DOC_KINDS)
 const named = (v: unknown) => { const n = String(v ?? '').replace(/\s+/g, ' ').trim(); if (n.length < 2) throw new AppError(422, 'name', 'Give the document a name.'); if (n.length > NAME) throw new AppError(422, 'name', `Use a name of up to ${NAME} letters.`); return n }
 /** Two documents with one name could not be told apart. */
 const free = (name: string, id = '-') => { const x = one('SELECT name FROM documents WHERE deleted_at IS NULL AND id<>? AND name=? COLLATE NOCASE', id, name); if (x) throw new AppError(409, 'name_taken', `There is already a document called "${x.name}". Use another name, or open it and replace its PDF.`) }
-/** The PDF somebody sent. One that is locked with a password is kept too, but its pages cannot be shown. */
-async function paper(q: Q) {
-  const { files, fields } = await q.files(), f = files[0]; if (!f) throw new AppError(422, 'file', 'Attach the PDF.')
-  if (f.data.length > DOC_MB * 1048576) throw new AppError(413, 'too_big', `Choose a PDF under ${DOC_MB} MB.`)
-  if (f.data.subarray(0, 1024).indexOf('%PDF') < 0) throw new AppError(415, 'file_type', /\.pdf$/i.test(f.name) ? 'That file is not a real PDF. Save it again as a PDF.' : 'Only PDFs can be attached here. Save the document as a PDF first.')
-  let pages: number | null = null
-  try { const { getDocumentProxy } = await import('unpdf'), d: any = await getDocumentProxy(new Uint8Array(f.data)); pages = d.numPages; await d.destroy?.() } catch (e: any) { if (!/password/i.test(`${e?.name} ${e?.message}`)) throw new AppError(422, 'damaged', 'That PDF could not be opened. It may be damaged.') }
-  return { file: { ...f, name: /\.pdf$/i.test(f.name) ? f.name : f.name + '.pdf' }, pages, fields }
-}
 const sameFile = (data: Buffer) => { const x = one('SELECT d.name FROM documents d JOIN files f ON f.id=d.file_id WHERE d.deleted_at IS NULL AND f.sha=?', sha(data)); if (x) throw new AppError(409, 'already', `This exact PDF is already here as "${x.name}".`) }
 const wanted = (id: string, gone = false) => { const d = one(`SELECT * FROM documents WHERE id=? AND deleted_at IS ${gone ? 'NOT ' : ''}NULL`, id); if (!d) throw notFound('That document'); return d }
 const note = (a: Actor, id: string, what: string) => insert('document_log', { id: uuid(), doc_id: id, user_id: a.userId, at: now(), what })
