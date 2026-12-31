@@ -562,7 +562,7 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Test: `tests/skillvideo.try.ts` measures what comes out.
 
 ## The page a client opens, new look (December 31, 2026)
-- `web/src/publicshortlist.tsx` and `web/src/shortlist.css`: always Omira black, red and white (`useOurColors` keeps staff colors, team green and holidays off it, also in a staff preview, and gives them back after). One stage with everybody on it, the light moves to each person and stops where the client points; a press goes to the person. Their own light comes on when they are reached. The intro video opens on a dark screen with the interview button under it. Side by side table for two or more people. What happens next in three steps that tick off.
+- `web/src/publicshortlist.tsx` and `web/src/shortlist.css`: always Omira black, red and white (`useOurColors` keeps staff colors, team green and holidays off it, also in a staff preview, and gives them back after). One stage with everybody on it, all equally bright (the moving spotlight was removed on December 31 because Ola asked; do not bring it back); a press goes to the person. Their own light comes on when they are reached. The intro video opens on a dark screen with the interview button under it. Side by side table for two or more people. What happens next in three steps that tick off.
 - A picture with no background is measured in the browser (`standing`) and stood on the stage; the picture itself is not changed.
 - Check: `tests/clientpage.try.ts` (ONLY=desk, phone or small; ENGINE=webkit for Safari).
 
