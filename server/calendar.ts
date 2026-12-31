@@ -258,13 +258,14 @@ export function calendarRoutes(route: Route) {
     const birthdays =
       biz() === 'omira'
         ? all(
-            "SELECT name,substr(birthday,6,5) md FROM staff WHERE deleted_at IS NULL AND coalesce(status,'') <> 'Former' AND birthday LIKE '____-__-__' ORDER BY name"
+            "SELECT name,photo,substr(birthday,6,5) md FROM staff WHERE deleted_at IS NULL AND coalesce(status,'') <> 'Former' AND birthday LIKE '____-__-__' ORDER BY name"
           )
         : []
+    const faces = new Map(birthdays.map((p) => [`${p.name}’s birthday`, p.photo]))
     const off = offBetween(d.toISODate()!, d.plus({ days: 41 }).toISODate()!), marked = new Set(off.filter((x) => x.holiday).map((x) => x.day + x.holiday))
     rows.push(...off.map((x) => ({ id: `off-${x.id}-${x.day}`, title: x.title, category: 'off', allDay: true, color: OFF_COLOR, starts: local(x.day).toUTC().toISO() })))
     // A holiday the company closes for is shown once, as a day off.
-    rows.push(...observances(d, true, birthdays as any).filter((x) => !marked.has(local(x.starts!).toISODate()! + x.title.replace(' · tentative', ''))).map((x) => ({ ...x, color: x.category === 'birthdays' ? BIRTHDAY_COLOR : HOLIDAY_COLOR })))
+    rows.push(...observances(d, true, birthdays as any).filter((x) => !marked.has(local(x.starts!).toISODate()! + x.title.replace(' · tentative', ''))).map((x) => ({ ...x, color: x.category === 'birthdays' ? BIRTHDAY_COLOR : HOLIDAY_COLOR, ...(x.category === 'birthdays' ? { photo: faces.get(x.title) ?? null } : {}) })))
     const rank = (x: any) => (x.category === 'off' ? 0 : x.category === 'birthdays' ? 1 : x.category === 'holidays' ? 2 : 3)
     return rows
       .sort((a, b) => (local(a.starts).toISODate()! + rank(a)).localeCompare(local(b.starts).toISODate()! + rank(b)) || a.starts.localeCompare(b.starts))

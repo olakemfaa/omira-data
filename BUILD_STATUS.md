@@ -2,6 +2,11 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## The look of the company calendar · December 31, 2026 (Claude)
+
+- One idea: the month wears the colors of what is in it. `Hero` in `company-calendar.tsx` washes the top with the four most used colors of the month, names it large, counts what is in it and shows the next three things from today (always from today, whatever month is open). No animation.
+- Days with something on them are tinted, days off are striped, weekends are quieter. On a wide screen the chosen day opens beside the month (`.cal-split`, 1280 and up), below that under it. The list has one date tile per day (`Tile`). Birthdays show the person's picture.
+
 ## A client chooses and books the interview; notification settings in the bell · December 31, 2026 (Claude)
 
 - Why: a client said they had chosen somebody, and nothing was saved. The old page only sent the choice after three presses (choose, "Ask to meet", then a date box). Now the first press saves it.
