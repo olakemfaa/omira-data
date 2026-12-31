@@ -2,6 +2,10 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Company ID cards · December 31, 2026 (Claude)
+
+- One PDF per team member (`staff.id_card`, files with resource `idcard`), shown in `Papers` under the signed agreement. Only the main admin and admins can add, replace or remove it, and only once the person has an account. The person sees their own card in their profile; nobody else can open it, whatever their Staff permission is. It is never asked for at sign-up.
+
 ## Out of credit is one alert a day · December 31, 2026 (Claude)
 
 - Recordings are retried every half hour while Claude has no credit, so "Background work is failing" and "Back to normal" took turns all night. `alerts.ts` now has one problem, `credit`, that stays until Claude answers again. It is sent once, then at most once a day after 9:00 AM Eastern (`daily`). Failures for any other reason still alert as before.
