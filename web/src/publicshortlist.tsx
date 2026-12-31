@@ -1,10 +1,11 @@
-// What a prospect sees: the assistants we picked for them, each with a full profile, CV and intro video, and one button to meet them.
+// What a prospect sees: the assistants we picked for them, each with a full profile, CV and intro video, and one button to interview them.
 // Also the small page behind "If you do not want emails from us".
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BadgeCheck, CalendarCheck, Check as Tick, Clock, FileText, Headset, MapPin, Play } from 'lucide-react'
 import { api, day, oops, useAct, useGet } from './lib.ts'
 import { LoudVideo } from './loudvideo.tsx'
-import { Alert, Button, Dialog, Empty, Pulse, Text } from './ui.tsx'
+import { PickInterview, saysInterview } from './pickinterview.tsx'
+import { Alert, Button, Dialog, Empty, Pulse, Tag } from './ui.tsx'
 
 /** These pages are always light and in Omira's own colours, whatever the staff app looks like on this device. */
 function Paper({ children, company }: { children: ReactNode; company?: string }) {
@@ -14,13 +15,14 @@ function Paper({ children, company }: { children: ReactNode; company?: string })
 const list = (x: any[]) => (x.length > 1 ? `${x.slice(0, -1).join(', ')} and ${x.at(-1)}` : x[0] ?? '')
 const Row = ({ k, children }: { k: string; children: ReactNode }) => (children ? <div><dt>{k}</dt><dd>{children}</dd></div> : null)
 
-function Person({ v, base, saw, chosen, pick }: { v: any; base: string; saw: (x: string) => void; chosen: boolean; pick: () => void }) {
+function Person({ v, base, saw, chosen, at, busy, pick }: { v: any; base: string; saw: (x: string) => void; chosen: boolean; at?: string; busy: boolean; pick: () => void }) {
   const [play, setPlay] = useState(false), [bad, setBad] = useState(false), [cv, setCv] = useState(false), [more, setMore] = useState(false)
   const quick = [v.experience && (v.experience === 'None yet' ? null : `${v.experience} of experience`), v.english && `${v.english} English`, v.availability && (v.availability === 'Full time or part time' ? 'Full or part time' : v.availability), v.us_hours && 'Works U.S. hours'].filter(Boolean) as string[]
   const setup = [v.computer && `Computer: ${v.computer}`, v.internet && `Internet: ${v.internet}`, v.power && `Backup power: ${v.power}`, v.headset && 'Headset', v.webcam && 'Working camera', v.quiet_place && 'A quiet place to work'].filter(Boolean) as string[]
   return <article className={`pick-person ${chosen ? 'chosen' : ''}`} id={`person-${v.n}`}>
     <div className="pick-face">{v.photo ? <img src={`${base}/photo/${v.n}`} alt={v.name} /> : <span aria-hidden>{v.first.slice(0, 1)}</span>}</div>
     <div className="pick-main">
+      {chosen && <div className="pick-chosen" role="status"><Tag tone="good"><Tick size={15} aria-hidden /> Selected for an interview</Tag>{at && <b>{saysInterview(at)}</b>}</div>}
       <header><h2>{v.name}</h2>{v.place && <p className="row"><MapPin size={16} aria-hidden />{v.place}</p>}{(v.age || v.gender) && <p>{[v.age && `${v.age} years old`, v.gender].filter(Boolean).join(', ')}</p>}</header>
       {v.taken && <Alert tone="warn">{v.first} has just started with another client. Ask us about somebody similar.</Alert>}
       {quick.length > 0 && <ul className="pick-quick">{quick.map((x) => <li key={x}>{x}</li>)}</ul>}
@@ -32,29 +34,30 @@ function Person({ v, base, saw, chosen, pick }: { v: any; base: string; saw: (x:
       {v.skills.length > 0 && <div className="pick-skills"><h3>Skills</h3><ul>{(more ? v.skills : v.skills.slice(0, 8)).map((x: string) => <li key={x}>{x}</li>)}{!more && v.skills.length > 8 && <li className="plain">and {v.skills.length - 8} more</li>}</ul>{more && v.other_skills && <p>{v.other_skills}</p>}</div>}
       {more && <div className="pick-more"><dl><Row k="Tools">{list(v.tools)}</Row><Row k="Languages">{list(v.languages)}</Row><Row k="Education">{v.education}</Row><Row k="Has worked with">{list(v.industries)}</Row><Row k="Days">{v.days.length === 7 ? 'Every day' : list(v.days)}</Row><Row k="Hours a week">{v.hours_week ? `Up to ${v.hours_week}` : null}</Row><Row k="Can start">{v.can_start && v.can_start > new Date().toISOString().slice(0, 10) ? day(v.can_start) : 'Now'}</Row><Row k="Samples of work">{v.portfolio ? <a href={v.portfolio} target="_blank" rel="noopener noreferrer">Open</a> : null}</Row></dl>
         {v.work_history && <section><h3>Past work</h3><p className="pre">{v.work_history}</p></section>}{setup.length > 0 && <section><h3>How {v.first} works</h3><p className="pick-setup"><Headset size={18} aria-hidden /><span>{setup.join('. ')}.</span></p></section>}</div>}
-      {!v.taken && <Button kind="main" icon={chosen ? Tick : CalendarCheck} aria-pressed={chosen} className="pick-meet" onClick={pick}>{chosen ? `You chose ${v.first}` : `I'd like to meet ${v.first}`}</Button>}
+      {chosen && at ? <p className="soft">We will send you the meeting link before the interview. To change the time, reply to our message.</p> : !v.taken && <Button kind="main" icon={CalendarCheck} busy={busy} className="pick-meet" onClick={pick}>{chosen ? `Pick a time to interview ${v.first}` : `I'd like to interview ${v.first}`}</Button>}
     </div>
     {cv && <Dialog full title={`${v.name}, CV`} onClose={() => setCv(false)} foot={<Button kind="main" onClick={() => setCv(false)}>Close</Button>}><div className="cv-pages">{Array.from({ length: v.cv.pages }, (_, i) => <img key={i} src={`${base}/cv/${v.n}/${i + 1}`} alt={`CV of ${v.name}, page ${i + 1} of ${v.cv.pages}`} loading={i ? 'lazy' : 'eager'} />)}</div></Dialog>}
   </article>
 }
 export function PublicShortlist({ token }: { token: string }) {
-  const base = `/api/shortlist/${token}`, d = useGet<any>(base), x = d.data, [on, setOn] = useState<number[]>([]), [note, setNote] = useState(''), [ask, setAsk] = useState(false), [done, setDone] = useState<string[] | null>(null), [busy, act] = useAct(), visit = useRef<string | null>(null), looked = useRef(new Set<string>()), at = useRef(Date.now())
+  const base = `/api/shortlist/${token}`, d = useGet<any>(base), x = d.data, [ask, setAsk] = useState<number | null>(null), [local, setLocal] = useState<number[]>([]), [saving, setSaving] = useState<number | null>(null), visit = useRef<string | null>(null), looked = useRef(new Set<string>()), at = useRef(Date.now())
   // Every hook stays above the first return. Below it, the page crashes as soon as its data arrives.
-  const [bookingDay,setDay]=useState(new Date().toLocaleDateString('sv-SE',{timeZone:'America/New_York'})),[slot,setSlot]=useState(''),[meeting,setMeeting]=useState('')
-  const options=useGet<any[]>(ask&&!x?.interview&&bookingDay?base+'/slots?day='+bookingDay:null,30)
   const tell = () => { if (visit.current) void fetch(`${base}/seen`, { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: visit.current, seconds: Math.min(7200, Math.round((Date.now() - at.current) / 1000)), saw: [...looked.current] }) }).catch(() => undefined) }
   useEffect(() => { if (!x || x.staff) return; const t = setTimeout(() => void api('POST', `${base}/open`, {}).then((r) => { visit.current = r.id }).catch(() => undefined), 1500), beat = setInterval(tell, 30_000), bye = () => { if (document.visibilityState === 'hidden') tell() }; document.addEventListener('visibilitychange', bye); return () => { clearTimeout(t); clearInterval(beat); document.removeEventListener('visibilitychange', bye); tell() } }, [!!x])
   if (d.error) return <Paper><main className="pick-wrap"><Empty icon={Clock} title="This page is closed" text={(d.error as any).status === 429 ? d.error.message : 'It was only open for a while. Reply to our email and we will open it again for you.'} /></main></Paper>
   if (!x) return <Pulse full />
-  const names = x.vas.filter((v: any) => on.includes(v.n)).map((v: any) => v.first), saw = (k: string) => { looked.current.add(k); tell() }, flip = (n: number) => { setDone(null); setOn((l) => (l.includes(n) ? l.filter((y) => y !== n) : [...l, n])) }
-  const send = () => act(async () => { const r = await api('POST', `${base}/pick`, { picks: on, note,slot:slot||undefined }).catch((e) => { oops(e); return null }); if (r) { setDone(r.names);setMeeting(r.meeting); setAsk(false) } })
+  const saw = (k: string) => { looked.current.add(k); tell() }, picked: number[] = x.staff ? local : x.picked, when = (n: number): string | undefined => x.interviews.find((m: any) => m.n === n)?.at
+  // The first press saves the choice and tells our team. Picking the time comes after, so a choice is never lost on the way.
+  const save = async (n: number, on: boolean) => { if (x.staff) { setLocal((L) => (on ? [...L.filter((y) => y !== n), n] : L.filter((y) => y !== n))); return true } setSaving(n); try { await api('POST', `${base}/choose`, { n, on }); await d.reload(); return true } catch (e) { oops(e); return false } finally { setSaving(null) } }
+  const pick = async (n: number) => { if (picked.includes(n) || (await save(n, true))) setAsk(n) }
+  const people = x.vas.filter((v: any) => picked.includes(v.n)), booked = people.filter((v: any) => when(v.n)), open = people.filter((v: any) => !when(v.n) && !v.taken), asked = x.vas.find((v: any) => v.n === ask)
   return <Paper company={x.company}><main className="pick-wrap">
     <section className="pick-hello"><h1>{!x.vas.length ? `${x.contact ? `${x.contact}, your` : 'Your'} virtual assistants` : <>{x.contact ? `${x.contact}, meet` : 'Meet'} {x.vas.length === 1 ? 'your virtual assistant' : `the ${x.vas.length} virtual assistants we picked`}</>}{x.business ? ` for ${x.business}` : ''}</h1>{x.message && <p className="pre">{x.message}</p>}{x.until && <p className="soft">This page is only for you and stays open until {day(x.until, { month: 'long' })}.</p>}{x.staff && <Alert>You are signed in, so this is a preview. Your visit is not counted.</Alert>}</section>
-    {x.picked.length > 0 && !done && !on.length && <Alert tone="good">You asked to meet {list(x.vas.filter((v: any) => x.picked.includes(v.n)).map((v: any) => v.first))}. {x.interview?'Interview booked for '+new Date(x.interview).toLocaleString('en-US',{timeZone:'America/New_York',timeZoneName:'short'})+'. Contact us to change it.':'Contact us to confirm or change an interview.'}</Alert>}
-    {x.vas.length ? x.vas.map((v: any) => <Person key={v.n} v={v} base={base} saw={saw} chosen={on.includes(v.n)} pick={() => flip(v.n)} />) : x.waiting ? <Empty icon={Clock} title="We are still choosing" text="The people we pick for you will be on this page. Reply to our email if you have a question." /> : <Empty title="These assistants are no longer available" text="Reply to our email and we will pick others for you." />}
+    {booked.length > 0 && <Alert tone="good"><b>{booked.length > 1 ? 'Your interviews are booked' : 'Your interview is booked'}</b><ul className="pick-booked">{booked.map((v: any) => <li key={v.n}>{v.first}: {saysInterview(when(v.n)!)}</li>)}</ul></Alert>}
+    {x.vas.length ? x.vas.map((v: any) => <Person key={v.n} v={v} base={base} saw={saw} chosen={picked.includes(v.n)} at={when(v.n)} busy={saving === v.n} pick={() => void pick(v.n)} />) : x.waiting ? <Empty icon={Clock} title="We are still choosing" text="The people we pick for you will be on this page. Reply to our email if you have a question." /> : <Empty title="These assistants are no longer available" text="Reply to our email and we will pick others for you." />}
   </main>
-    {done ? <div className="pick-bar good" role="status"><Tick size={20} /><p><b>{meeting?'Interview booked · '+meeting:'We’ll contact you to arrange a time.'} {list(done)}</b></p></div> : on.length > 0 && <div className="pick-bar"><p><b>{list(names)}</b></p><Button kind="main" onClick={() => setAsk(true)}>Ask to meet {names.length > 1 ? 'them' : names[0]}</Button></div>}
-    {ask && <Dialog title={`Meet ${list(names)}`} onClose={() => setAsk(false)} foot={<><Button onClick={() => setAsk(false)}>Go back</Button><Button kind="main" busy={busy} onClick={() => void send()}>{slot?'Book interview':'Request a time'}</Button></>}><div className="stack">{x.interview?<p>You have an interview scheduled. Contact us to change the time.</p>:<><label>Interview date · Eastern time<input type="date" value={bookingDay} onChange={e=>{setDay(e.target.value);setSlot('')}} /></label><p>Choose a 30-minute slot for everyone selected, or leave it open and we’ll contact you.</p><div className="row wrap">{options.data?.map(o=><Button key={o.at} kind={slot===o.at?'main':'plain'} onClick={()=>setSlot(slot===o.at?'':o.at)}>{o.label}</Button>)}{options.data?.length===0&&'No openings. Try another day.'}{options.error&&'Please refresh to check availability.'}</div></>}</div><Text long label="Notes (optional)" value={note} onChange={setNote} placeholder="Tuesday or Wednesday morning works for me" /></Dialog>}
+    {open.length > 0 && ask === null && <div className="pick-bar" role="status"><p>You chose <b>{list(open.map((v: any) => v.first))}</b></p><Button kind="main" onClick={() => setAsk(open[0].n)}>Pick a time</Button></div>}
+    {asked && <PickInterview key={asked.n} base={base} v={asked} preview={x.staff} onClose={() => setAsk(null)} onDone={() => { setAsk(null); void d.reload() }} onUndo={() => void save(asked.n, false).then((ok) => { if (ok) setAsk(null) })} />}
   </Paper>
 }
 

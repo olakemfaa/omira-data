@@ -1,12 +1,12 @@
 // Chat, the map, notifications and a person's own profile.
 import { HolidaySettings } from './holidays.tsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Bell, Download, MessageCircle, Paperclip, Plus, SendHorizontal, Smartphone, Trash2 } from 'lucide-react'
+import { ArrowLeft, Bell, Download, MessageCircle, Paperclip, Plus, SendHorizontal, Trash2 } from 'lucide-react'
 import { MyZoneCard } from './zones.tsx'
 import { canPart, ago, api, can, get, go, many, num, oops, qs, refresh, set, setLook, palette, setPalette, isOmira, size, stale, time, day, toast, useAct, useApp, useGet, useParams, usePage, useUser, useWide, when } from './lib.ts'
 import { A, Alert, Avatar, Badge, Button, Card, Check, Dialog, Empty, Field, Head, Icon, Load, Pick, Seg, Switch, Tag, Text } from './ui.tsx'
 import { openNote, readAll, signOut } from './shell.tsx'
-import { pushTail, testThisDevice, turnOnPush, type PushTest } from './push.ts'
+import { NotifySettings } from './notifysettings.tsx'
 import { clocks } from './clockcard.tsx'
 import { install, useInstall } from './install.ts'
 
@@ -32,30 +32,13 @@ function Room({ id, room }: { id: string; room: any }) {
 
 
 // ---------- notifications ----------
-const KINDS: [string, string][] = [['task', 'Tasks'], ['sales', 'Sales and meetings'], ['ops', 'Operations and complaints'], ['people', 'People and applications'], ['money', 'Payments'], ['chat', 'Chat messages'], ['system', 'App and account']]
 export function InstallCard() {
   const s = useInstall(), [busy, act] = useAct()
   if (s.installed) return null
   return <Card title="Install the app" text="Put OMIRA DATA on your home screen or desktop. It opens in its own window, like any other app."><div className="stack">{s.ready ? <div className="row wrap"><Button kind="main" icon={Download} busy={busy} onClick={() => act(async () => { if (await install()) toast('OMIRA DATA is installed') })}>Install OMIRA DATA</Button></div> : s.iphone ? <Alert><b>On iPhone or iPad</b><p>Open this site in Safari, press Share, choose Add to Home Screen, then press Add.</p></Alert> : <Alert><b>Install from the browser</b><p>On Android, open the browser menu and choose Install app or Add to Home screen. On a computer, use Chrome or Edge and press the install icon at the end of the address bar.</p></Alert>}</div></Card>
 }
 
-/** What a test found, and what to do about it. */
-const TEST: Record<PushTest, [string, string]> = {
-  arrived: ['The test reached this device', 'If you did not see a pop-up, the phone is hiding it. Open the phone settings, then Apps, and allow notifications for both OMIRA DATA and Chrome, with floating and lock screen turned on. Check that Do Not Disturb is off.'],
-  hidden: ['The test arrived, but this device would not show it', 'Notifications are blocked in the phone settings. Open Apps, then OMIRA DATA or Chrome, and allow notifications.'],
-  lost: ['The test was sent, but it did not arrive in 15 seconds', 'Press “Turn on for this device” to sign this device up again, then send another test. If it still does not arrive, turn off battery saving for Chrome and OMIRA DATA, and try another internet connection.'],
-  refused: ['The notification service did not accept the test', 'Press “Turn on for this device”, then send another test.'],
-  off: ['This device is not signed up yet', 'Press “Turn on for this device”, then send another test.'],
-  blocked: ['Notifications are not allowed on this device', 'Press “Turn on for this device” and choose Allow. If nothing asks you, allow notifications for this site in the browser settings.'],
-}
-export function PushCard() {
-  const d = useGet<any>('/api/notifications'), u = useUser(), [busy, act] = useAct(), ok = 'serviceWorker' in navigator && 'PushManager' in window && isSecureContext, ios = /iPhone|iPad/.test(navigator.userAgent), home = matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone, P = u.prefs?.push ?? {}
-  const [test, setTest] = useState<{ how: PushTest; why?: string } | null>(null), [here, setHere] = useState(''); useEffect(() => { void pushTail().then(setHere) }, [d.data])
-  const on = () => act(async () => { setTest(null); await turnOnPush(); await d.reload() }, 'Notifications are on for this device')
-  return <Card title="Pop-up notifications" text="They appear on your phone or computer even when OMIRA DATA is closed."><div className="stack">{ios && !home ? <Alert><b>On iPhone, add the app to your Home Screen first.</b><p>Open this site in Safari, press Share, choose Add to Home Screen, open OMIRA DATA from the new icon and come back to this page.</p></Alert> : !ok ? <Alert tone="warn">This browser or address cannot show pop-ups. They need a secure (https) address.</Alert> : <div className="row wrap"><Button kind="main" icon={Smartphone} busy={busy} onClick={on}>Turn on for this device</Button>{d.data?.devices.length > 0 && <Button busy={busy} onClick={() => act(async () => { setTest(null); setTest(await testThisDevice()); await d.reload() })}>Send a test</Button>}</div>}
-    {test && <Alert tone={test.how === 'arrived' ? undefined : 'warn'}><b>{TEST[test.how][0]}</b><p>{TEST[test.how][1]}</p>{test.why && <p>{test.why}</p>}</Alert>}
-    {d.data?.devices.length > 0 && <ul className="list">{d.data.devices.map((x: any) => <li key={x.id}><span className="grow">{x.device}{here && x.tail === here ? ' (this device)' : ''}<small>Added {day(x.created_at)}</small></span><Icon small icon={Trash2} label="Stop notifications here" onClick={() => act(async () => { await api('DELETE', `/api/push/${x.id}`); await d.reload() }, 'Removed')} /></li>)}</ul>}<hr style={{ margin: 0 }} />{KINDS.map(([k, t]) => <Switch key={k} label={t} value={P[k] !== false} onChange={(v) => act(async () => { await api('PATCH', '/api/me', { prefs: { push: { ...P, [k]: v } } }); await refresh() })} />)}</div></Card>
-}
+export const PushCard = () => <Card title="Notification settings"><NotifySettings /></Card>
 export function Notifications() {
   usePage('Notifications'); const [q, put] = useParams(), d = useGet<any>(`/api/notifications${q.unread ? '?unread=1' : ''}`, 30), rows: any[] = d.data?.rows ?? []
   return <div className="page"><Head title="Notifications"><A className="btn" to="/whats-new">What's new</A>{d.data?.unread > 0 && <Button onClick={() => readAll(d.reload)}>Mark all read</Button>}</Head><div className="cols"><div className="s7"><div className="tools"><Seg label="Show" value={q.unread ? 'unread' : 'all'} options={[['all', 'All'], ['unread', 'Not read']]} onChange={(v) => put({ unread: v === 'unread' ? '1' : null })} /></div><Load of={d}>{() => rows.length ? <section className="card flush"><div className="list pad">{rows.map((r) => <button key={r.id} onClick={() => openNote(r)} style={{ background: r.read_at ? undefined : 'var(--picked)' }}><span className="grow"><b style={{ fontWeight: r.read_at ? 500 : 700 }}>{r.title}</b>{r.body && <small>{r.body}</small>}</span><small>{ago(r.at)}</small></button>)}</div></section> : <Card><Empty icon={Bell} title="You are all caught up" /></Card>}</Load></div><div className="s5"><InstallCard /><PushCard /></div></div></div>

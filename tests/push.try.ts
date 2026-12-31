@@ -8,7 +8,7 @@ import { join } from 'node:path'
 
 const dir = mkdtempSync(join(tmpdir(), 'omira-push-'))
 Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', PUBLIC_URL: '', SETUP_CODE: '', LOG_LEVEL: 'error' })
-const { build } = await import('../server/main.ts'), { closeDb, insert, now, run, uuid, all } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts'), { GRANTS } = await import('../shared/schema.ts'), { settle } = await import('./ready.ts')
+const { build } = await import('../server/main.ts'), { closeDb, insert, now, run, uuid, all } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts'), { GRANTS } = await import('../shared/schema.ts'), { settle } = await import('./ready.ts'), { subscribe } = await import('../server/notify.ts')
 const real = globalThis.fetch; globalThis.fetch = ((u: any, o: any) => (/^https?:\/\/(127\.0\.0\.1|localhost)/.test(String(u?.url ?? u)) ? real(u, o) : Promise.reject(new Error('no internet in this test')))) as any
 const app = await build(), url = await app.listen({ host: '127.0.0.1', port: 0 })
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox'] })
@@ -29,6 +29,7 @@ try {
   const id = createUser({ name: 'Favour Member', role: 'setter', hash: 'unused', email: 'favour@push.test' } as any)
   run("UPDATE users SET avatar='pic', timezone='Africa/Lagos', grants=? WHERE id=?", JSON.stringify((GRANTS as any).setter), id)
   insert('staff' as any, { id: uuid(), user_id: id, name: 'Favour Member', job_title: 'Appointment setter', status: 'Working', kind: 'Omira staff', photo: 'pic', pay_ngn: 150000, created_at: now(), updated_at: now() } as any)
+  run("UPDATE staff SET gender='Female', work_days='[\"Mon\",\"Tue\",\"Wed\",\"Thu\",\"Fri\"]', work_start='08:00', work_end='16:00', work_zone='America/New_York', emergency_name='Kin Person', emergency_phone='2015550199', emergency_relation='Parent', address='1 Demo Road', city='Enugu', state='Enugu', lat=6.45, lon=7.5, pinned=1, birthday='2000-05-01', telegram='@demo', phone='2015550188'")
   settle()
   const token = openSession(id).token
   const openApp = async (grant: boolean): Promise<BrowserContext> => {
@@ -57,28 +58,29 @@ try {
   const list = await (await real(url + '/api/notifications', { headers: { cookie: 'omira_session=' + token } })).json() as any
   check((list.devices?.length ?? 0) === 1, 'the signed-up device shows in the person\'s notification settings')
 
-  // 3) The settings button signs the device up again after it was removed on that device.
-  run('DELETE FROM push_subs WHERE user_id=?', id); check(subsFor(id).length === 0, 'the device was removed')
-  await p2.goto(url + '/notifications', { waitUntil: 'networkidle' }); await p2.waitForTimeout(800)
-  const btn = p2.getByRole('button', { name: /Turn on for this device/i })
-  if (await btn.isVisible().catch(() => false)) { await btn.click(); let t = 0; while (subsFor(id).length === 0 && t++ < 20) await p2.waitForTimeout(250) }
-  check(subsFor(id).length === 1, 'the "Turn on for this device" button signs the device up')
-  const before = subsFor(id)[0].endpoint; await btn.click(); { let t = 0; while (subsFor(id)[0]?.endpoint === before && t++ < 20) await p2.waitForTimeout(250) }
-  check(subsFor(id).length === 1 && subsFor(id)[0].endpoint !== before, 'pressing it again replaces the old sign-up with a fresh one')
-  await p2.getByText('(this device)').waitFor({ timeout: 5000 }).catch(() => undefined)
-  check(await p2.getByText('(this device)').count() === 1, 'the list says which device this is')
+  // 3) Everything is in the bell: this device off and on, one kind off, and a device that was turned off stays off.
+  const state = () => all('SELECT off FROM push_subs WHERE user_id=?', id)[0]?.off, prefs = () => JSON.parse((all('SELECT prefs FROM users WHERE id=?', id)[0] as any).prefs || '{}').push ?? {}, until = async (f: () => boolean) => { let t = 0; while (!f() && t++ < 40) await p2.waitForTimeout(150); return f() }
+  // The stand-in for the push service makes a new address after a reload, so the old one is cleared first.
+  run('DELETE FROM push_subs WHERE user_id=?', id); await p2.reload({ waitUntil: 'networkidle' }); await until(() => subsFor(id).length === 1); await p2.getByRole('button', { name: /^Notifications/ }).first().tap(); const box = p2.locator('dialog[open]').last(); await box.getByRole('button', { name: 'Settings' }).tap(); const me = box.getByRole('switch', { name: /^This device/ }); await me.waitFor()
+  check(await until(() => true) && (await me.isChecked()), 'the bell shows that this device is on'); if (process.env.SHOTS) await p2.screenshot({ path: process.env.SHOTS + '/bell-phone.png' })
+  await me.tap(); check(await until(() => state() === 1), 'the bell turns this device off'); await p2.waitForTimeout(500); await me.tap(); check(await until(() => state() === 0), 'and on again')
+  await box.getByRole('switch', { name: /^Payments/ }).tap(); check(await until(() => prefs().money === false), 'one kind of notification can be turned off'); await box.getByRole('button', { name: 'Turn all on' }).tap(); check(await until(() => prefs().money === true), 'and all of them on again')
+  check(!(await box.getByRole('switch', { name: /^Client shortlists/ }).isVisible().catch(() => false)), 'a setter does not see the shortlist switch'); await p2.waitForTimeout(500); await me.tap(); await until(() => state() === 1)
+  check(subscribe(id, { endpoint: subsFor(id)[0]!.endpoint, keys: {} }, 'x') && state() === 1, 'opening the app does not turn a device back on by itself'); check(subscribe(id, { endpoint: subsFor(id)[0]!.endpoint, keys: {} }, 'x', true) && state() === 0, 'the switch does')
+  // The checks above changed the row by hand, so the panel is opened again on a clean sign-up.
+  const old = subsFor(id)[0]!.endpoint; if (await me.isChecked()) await me.tap(); await until(() => state() === 1); await p2.waitForTimeout(400); await me.tap(); check(await until(() => subsFor(id).length === 1 && subsFor(id)[0]!.endpoint !== old && state() === 0), 'turning this device on replaces an old sign-up with a fresh one'); await p2.waitForTimeout(500)
 
   // 4) The test says how far it got. Google's answer is stood in for; the message itself is really delivered to the service worker.
   const cdp = await c2.newCDPSession(p2); let reg = ''; cdp.on('ServiceWorker.workerRegistrationUpdated', (e: any) => { reg = e.registrations.at(-1)?.registrationId ?? reg }); await cdp.send('ServiceWorker.enable')
-  const send = p2.getByRole('button', { name: 'Send a test' }); let mode = 'arrive'
+  const send = box.getByRole('button', { name: 'Send me a test' }); let mode = 'arrive'
   await p2.route('**/api/push/test', async (r) => {
-    const tail = subsFor(id)[0].endpoint.slice(-12), test = r.request().postDataJSON().test
+    const tail = subsFor(id)[0].endpoint.slice(-24), test = r.request().postDataJSON().test
     if (mode === 'arrive') await cdp.send('ServiceWorker.deliverPushMessage', { origin: url, registrationId: reg, data: JSON.stringify({ title: 'OMIRA DATA', body: 'test', test }) })
     await r.fulfill({ json: { results: mode === 'other' ? [{ host: 'x', tail: 'another-one1', ok: true }] : [{ host: 'fcm.googleapis.com', tail, ok: mode !== 'refuse', status: mode === 'refuse' ? 403 : undefined }] } })
   })
   for (const [m, words] of [['arrive', 'The test reached this device'], ['refuse', 'The notification service did not accept the test'], ['other', 'This device is not signed up yet'], ['lose', 'it did not arrive in 15 seconds']] as const) {
-    mode = m; await send.click(); check(await p2.getByText(words).waitFor({ timeout: 22_000 }).then(() => true, () => false), `a test that ends as "${m}" says: ${words}`)
-    if (m === 'arrive') { const n = await p2.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((x: any) => x.badge)); check(n.some((b) => b.endsWith('/badge-96.png')), 'the pop-up is really shown, with the see-through icon'); if (process.env.SHOT) await p2.getByText(words).locator('xpath=ancestor::section|ancestor::div[contains(@class,"card")]').last().screenshot({ path: process.env.SHOT }).catch(() => p2.screenshot({ path: process.env.SHOT })) }
+    mode = m; await send.tap(); check(await p2.getByText(words).waitFor({ timeout: 22_000 }).then(() => true, () => false), `a test that ends as "${m}" says: ${words}`)
+    if (m === 'arrive') { const n = await p2.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((x: any) => x.badge)); check(n.some((b) => b.endsWith('/badge-96.png')), 'the pop-up is really shown, with the see-through icon'); if (process.env.SHOT) await p2.screenshot({ path: process.env.SHOT }) }
   }
   await c2.close()
 } finally {

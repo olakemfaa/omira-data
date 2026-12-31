@@ -2,6 +2,30 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## The look of the company calendar · December 31, 2026 (Claude)
+
+- One idea: the month wears the colors of what is in it. `Hero` in `company-calendar.tsx` washes the top with the four most used colors of the month, names it large, counts what is in it and shows the next three things from today (always from today, whatever month is open). No animation.
+- Days with something on them are tinted, days off are striped, weekends are quieter. On a wide screen the chosen day opens beside the month (`.cal-split`, 1280 and up), below that under it. The list has one date tile per day (`Tile`). Birthdays show the person's picture.
+
+## A client chooses and books the interview; notification settings in the bell · December 31, 2026 (Claude)
+
+- Why: a client said they had chosen somebody, and nothing was saved. The old page only sent the choice after three presses (choose, "Ask to meet", then a date box). Now the first press saves it.
+- Client page (`publicshortlist.tsx`, `pickinterview.tsx`): "I'd like to interview Ada" calls `POST /api/shortlist/:token/choose`, then the calendar opens. `GET …/times` gives `interviewDays()` in `server/calendar.ts`: the next five business days from tomorrow, without weekends, company days off and U.S. office holidays; half hours from 8:00 AM, the last one 4:30 PM Eastern; never a time that is taken. `POST …/book` books one person for one time (`company_events.va`). A person who is booked shows "Selected for an interview" with the time. Undo works until a time is booked. `/slots` and `/pick` stay for pages that were already open.
+- Alerts: every opening (a reload within 20 minutes is the same visit), every choice, every booking and an undone choice go to whoever made the shortlist, the closer and all admins, as kind `shortlist`. Chosen without a time for 15 minutes makes one follow-up call (`pickBeat`).
+- These pages never take the holiday colors (`applyHoliday`).
+- The bell opens a panel with New and Settings. `notifysettings.tsx` is the one block with every switch: each device on or off (`push_subs.off`, a device that was turned off stays off when the app opens), each kind, sounds. The Notifications page and Profile use the same block. Alerts sent with `must` always reach the phone.
+
+## One company calendar, and no half-finished accounts · December 31, 2026 (Claude)
+
+- **One permission, "Company calendar"** (`calendar`): hidden, can see, can see and post. On for every account by default (`startsWith` in `server/auth.ts`), and it can be turned off. The five `cal_` permissions are gone; `grants_calendar_v1` in `server/db.ts` moved them once and kept each old event with the people who could see it.
+- **Posts** (`server/calendar.ts`): `people` is null for everybody or a list of user ids. It has no default, so an old open page can never post to everybody by accident. Posters change their own posts; the owner and admins see and change all.
+- **Categories** have any name and any color, added, changed and deleted by the main admins (`web/src/calendar-categories.tsx`; stored as `labels`). A deleted one leaves its events on the calendar without a category. The label `interview` still stops two interviews from overlapping, because clients book from a shortlist.
+- **Reminders** (`server/calendar-remind.ts`, every minute): usual times 1 hour and 10 minutes before, or own times for each event. `mark` and `timed_at` keep an edited event from reminding twice.
+- **Days off** (`server/offdays.ts`, table `company_off`): holidays once or every year, and own dates. On those days nobody is late, no daily report is asked for, repeating meetings rest, and clients and website visitors cannot book.
+- **Accounts:** picture, gender, birthday, WhatsApp, Telegram, home, emergency contact, job, working days and hours are needed before a request or an invitation goes through (`shared/hours.ts`, `leftToDo` in `server/accounts.ts`). Whoever misses one is asked when they next open the app. Somebody fills in their own hours only while they are empty; after that an admin changes them. Assistants with a client shift are not asked. Bank details and the signed agreement can still wait.
+- **Next and Previous** on an application or answer keep the same question at the same height (`holdPlace` in `web/src/reader.tsx`, by `data-q`). Give any new block on that page a `data-q`. Check: `tests/keepplace.try.ts`.
+- Checks: `tests/calendar.test.ts`, `tests/joining.test.ts`, and `tests/calendar.try.ts` in a browser.
+
 ## Their details, video and CV follow them by themselves · December 28, 2026 (Claude)
 
 - Ola's rule: once somebody applied, nobody types or uploads anything about them again. `carry(vaId)` in `server/fromapplication.ts` brings everything from the application to the Approved VA. It runs when they are approved or added by hand, when the application, its files, its answers or an interview change, when they go onto a shortlist, and for everybody at the start and every hour (`carryAll`).

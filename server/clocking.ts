@@ -7,6 +7,7 @@ import { admins, notify } from './notify.ts'
 import { DateTime, dayOf, zone } from './time.ts'
 import { byKey } from '../shared/schema.ts'
 import { standIn } from './clientcare.ts'
+import { closedOn } from './offdays.ts'
 
 /** The team works from Nigeria, so every time they see is Nigeria time. */
 export const NG = 'Africa/Lagos'
@@ -23,12 +24,12 @@ export const watchers = () => [...new Set([...admins(), ...all("SELECT u.id FROM
 export const openShift = (a: { userId: string; staffId: string | null }) => one('SELECT * FROM clock WHERE ended_at IS NULL AND (user_id=? OR staff_id=?) ORDER BY started_at DESC LIMIT 1', a.userId, a.staffId ?? '-') ?? null
 
 export type Plan = { start: string; end: string; client?: string; /** No finish time is set, so the end is only a guess. */ open?: boolean }
-/** The shift somebody should be working around a moment: from their own working hours, or else from their client assignments. */
+/** The shift somebody should be working around a moment: from their own working hours, or else from their client assignments. On a day the company is closed there is none, so nobody is late. */
 export function planned(staffId: string | null, at = now()): Plan | null {
   if (!staffId) return null; const s = one('SELECT * FROM staff WHERE id=?', staffId), t = DateTime.fromISO(at, { zone: 'utc' }); if (!s) return null
   const rows = s.work_start ? [{ days: s.work_days, from: s.work_start, to: s.work_end, tz: s.work_zone || NG, client: undefined, a: null, b: null }] : all("SELECT p.*, c.name client FROM placements p JOIN clients c ON c.id=p.client_id WHERE p.staff_id=? AND p.status IN ('Active','Trial') AND p.deleted_at IS NULL", staffId).filter((p) => p.shift_start && json<string[]>(p.days, []).length).map((p) => ({ days: p.days, from: p.shift_start, to: p.shift_end, tz: p.timezone || zone(), client: p.client, a: p.start_date, b: p.end_date })), hit: Plan[] = []
   for (const r of rows) for (const back of [-1, 0, 1]) {
-    const d = t.setZone(r.tz).startOf('day').plus({ days: back }), days = json<string[]>(r.days, []), day = d.toISODate()!; if ((days.length && !days.includes(d.toFormat('ccc'))) || (r.a && r.a > day) || (r.b && r.b < day)) continue
+    const d = t.setZone(r.tz).startOf('day').plus({ days: back }), days = json<string[]>(r.days, []), day = d.toISODate()!; if ((days.length && !days.includes(d.toFormat('ccc'))) || (r.a && r.a > day) || (r.b && r.b < day) || closedOn(day, 'omira')) continue
     const on = (v: string) => d.set({ hour: Number(v.slice(0, 2)), minute: Number(v.slice(3, 5)) || 0 }), start = on(r.from); let end = r.to ? on(r.to) : start.plus({ hours: 8 }); if (end <= start) end = end.plus({ days: 1 })
     if (t >= start.minus({ hours: 3 }) && t < end) hit.push({ start: start.toUTC().toISO()!, end: end.toUTC().toISO()!, client: r.client, ...(r.to ? {} : { open: true }) })
   }

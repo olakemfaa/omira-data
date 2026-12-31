@@ -7,13 +7,13 @@ import { PrivacyButton } from './privacy.tsx'
 import { WorkspaceMenu } from './workspace.tsx'
 import { hasTab, isIcl, isNaijomi, isOmira } from './lib.ts'
 import './workspace.css'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { REMOTE_NAME, REMOTE_SHEET } from '../../shared/schema.ts'
 import { Laptop, Activity, ArrowLeft, ArrowUpDown, BriefcaseBusiness, ChartLine, ShieldCheck, Wallet, Banknote, Bell, BookOpen, Brain, Building2, CalendarDays, ChartColumn, ChartNoAxesCombined, ChevronDown, ChevronRight, ChevronUp, ClipboardCheck, ClipboardList, Clock, Contact, Database, Eye, FileSignature, FileText, GripVertical, HandCoins, Headset, House, LifeBuoy, ListChecks, LogOut, Map as MapIcon, Megaphone, Menu as MenuIcon, MessageCircle, Moon, PanelLeftClose, PanelLeftOpen, Phone, PhoneCall, Plug, Plus, Radar, RefreshCw, Search, Settings, ShieldAlert, SquareKanban, Sun, Target, Trophy, UserPlus, UserRound, UserRoundCheck, UserRoundSearch, Users, Wrench, X, type LucideIcon, Mail, Link2, BookOpenCheck, FolderOpen, BadgeCheck, Flag, Newspaper, Coins } from 'lucide-react'
 import { byKey, KEPT, RESOURCES, ROLES, type ModuleKey } from '../../shared/schema.ts'
 import { ago, api, can, canPart, cap, get, go, goBack, isAdmin, isOwner, oops, refresh, refreshAll, set, setLook, stale, toast, useApp, useCanBack, useDebounced, useGet, usePath, useUser } from './lib.ts'
 import { Uploads } from './interviews.tsx'
-import { A, Button, Dialog, Empty, Icon, Pop, Tabs, Text, Toasts } from './ui.tsx'
+import { A, Button, Dialog, Empty, Icon, Pop, Seg, Tabs, Text, Toasts } from './ui.tsx'
 import { RecordForm } from './records.tsx'
 import { AlertBar } from './setters.tsx'
 import { isNew, NewHere } from './whatsnew.tsx'
@@ -29,7 +29,7 @@ import { canJoin } from './lib.ts'
 const m = (k: ModuleKey, l = 1) => () => can(k, l), team = () => isAdmin() && can('team', 2)
 /** Everything in the app, in the order people use it. Pages somebody may not open are not shown. */
 export const NAV: { key: string; title: string; links: Link[] }[] = [
-  { key: 'home', title: '', links: [{ to: '/', text: 'Dashboard', icon: House }, { to: '/brain', text: 'Omira Brain', icon: Brain, ok: m('brain') }, {to:'/company-calendar',text:'Company calendar',icon:CalendarDays,ok:()=>can('cal_general')||can('cal_meetings')||can('cal_interviews')||can('cal_holidays')||can('cal_birthdays')}, { to: '/r/tasks', text: 'Tasks', icon: ListChecks, ok: m('tasks') }, { to: '/chat', text: 'Chat', icon: MessageCircle, ok: m('chat'), n: () => get().session?.chat ?? 0 }, { to: '/stats', text: 'Statistics', icon: ChartColumn, ok: m('stats') }, { to: '/map', text: 'Omira Map', icon: MapIcon, ok: m('map') }] },
+  { key: 'home', title: '', links: [{ to: '/', text: 'Dashboard', icon: House }, { to: '/brain', text: 'Omira Brain', icon: Brain, ok: m('brain') }, {to:'/company-calendar',text:'Company calendar',icon:CalendarDays,ok:m('calendar',2)}, { to: '/r/tasks', text: 'Tasks', icon: ListChecks, ok: m('tasks') }, { to: '/chat', text: 'Chat', icon: MessageCircle, ok: m('chat'), n: () => get().session?.chat ?? 0 }, { to: '/stats', text: 'Statistics', icon: ChartColumn, ok: m('stats') }, { to: '/map', text: 'Omira Map', icon: MapIcon, ok: m('map') }] },
   { key: 'sales', title: 'Sales', links: [
     { to: '/sales/hub', text: 'Setter hub', icon: Target, tabs: [{ to: '/sales/hub', text: 'Setter hub', ok: () => can('setterhub', 1) || can('scoreboard', 1), more: 'appointment setters calling scoreboard setter statistics calls bookings deliverables numbers charts leaderboard awards ranking' }, { to: '/sales/log', text: 'Daily log', ok: m('daylog'), more: 'hours shifts days' }, { to: '/sales/reports', text: 'Reports', ok: m('setterreports'), more: 'setter reports weekly monthly quarterly report' }, { to: '/sales/winning', text: 'Winning lists', ok: m('winning', 2), more: 'best industry state time of day cost per meeting which sheet statistics' }] },
     {to:'/sales/desk',text:'Sales desk',icon:ChartLine,tabs:[
@@ -144,11 +144,19 @@ function Finder() {
 }
 const ArrowIcon = (k: string): LucideIcon => ({ client: Building2, 'staff member': UserRound, lead: Contact, applicant: UserRoundSearch, task: ListChecks, deal: SquareKanban, meeting: CalendarDays, 'data sheet': Database } as Record<string, LucideIcon>)[k] ?? FileText
 
+/** The bell: what is new, and next to it every setting for notifications. */
 function Bells() {
-  const n = useApp((s) => s.session?.unread ?? 0)
-  return <Pop end label="Notifications" button={(o) => <Icon icon={Bell} label="Notifications" n={n} {...o} />}>{(close) => <BellList close={close} />}</Pop>
+  const n = useApp((s) => s.session?.unread ?? 0), [open, setOpen] = useState(false)
+  return <><Icon icon={Bell} label="Notifications" n={n} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} />{open && <BellPanel close={() => setOpen(false)} />}</>
 }
-function BellList({ close }: { close: () => void }) { const d = useGet<any>('/api/notifications'), rows = (d.data?.rows ?? []).slice(0, 8); return <div style={{ width: 340, maxWidth: '88vw' }}><div className="row inner"><b className="grow">Notifications</b>{d.data?.unread > 0 && <button className="link" onClick={() => readAll(d.reload)}>Mark all read</button>}</div>{rows.map((r: any) => <button key={r.id} className="item" style={{ alignItems: 'flex-start', fontWeight: r.read_at ? 400 : 600 }} onClick={() => { close(); openNote(r) }}><span className="grow">{r.title}<small>{r.body}</small><small>{ago(r.at)}</small></span></button>)}{!rows.length && <p className="inner soft">You are all caught up.</p>}<button className="item link" onClick={() => { close(); go('/notifications') }}>See all and phone settings</button></div> }
+const BellSettings = lazy(async () => ({ default: (await import('./notifysettings.tsx')).NotifySettings }))
+function BellPanel({ close }: { close: () => void }) {
+  const [part, setPart] = useState<'list' | 'settings'>('list'), d = useGet<any>('/api/notifications'), rows: any[] = (d.data?.rows ?? []).slice(0, 30)
+  return <Dialog side title="Notifications" onClose={close} foot={part === 'list' && <>{d.data?.unread > 0 && <Button onClick={() => readAll(d.reload)}>Mark all read</Button>}<Button onClick={() => { close(); go('/notifications') }}>See all</Button></>}>
+    <div className="stack"><Seg label="Show" value={part} options={[['list', d.data?.unread ? `New (${d.data.unread})` : 'New'], ['settings', 'Settings']]} onChange={setPart} />
+      {part === 'settings' ? <Suspense fallback={null}><BellSettings leave={close} /></Suspense> : rows.length ? <div className="bell-list">{rows.map((r) => <button key={r.id} type="button" className={r.read_at ? '' : 'new'} onClick={() => { close(); openNote(r) }}><b>{r.title}</b>{r.body && <span>{r.body}</span>}<small>{ago(r.at)}</small></button>)}</div> : d.data && <Empty icon={Bell} title="You are all caught up" />}</div>
+  </Dialog>
+}
 export const readAll = async (then?: () => void) => { try { await api('POST', '/api/notifications/read', {}); then?.(); void refresh() } catch (e) { oops(e) } }
 export const openNote = (r: any) => { if (!r.read_at) void api('POST', '/api/notifications/read', { id: r.id }).then(() => { stale('/api/notifications'); void refresh() }, () => undefined); go(r.link || '/') }
 

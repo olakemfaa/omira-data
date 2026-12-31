@@ -2,6 +2,7 @@
 // and all it can do is ask which hours are free and leave a request. It never reads a name, a number or a meeting back.
 import { z } from 'zod'
 import { peopleWith } from './auth.ts'
+import { closedOn } from './offdays.ts'
 import { AppError, config } from './config.ts'
 import { keepHistory, phoneNorm } from './crud.ts'
 import { all, insert, now, one, run, tx, update, uuid } from './db.ts'
@@ -20,7 +21,7 @@ export const ASKED = 'Asked on the website to be called right away'
 /** The website's kinds of business, in the words this app uses. */
 const KINDS: Record<string, string> = { cleaning: 'Commercial cleaning', landscaping: 'Landscaping', bookkeeping: 'Bookkeeper', print: 'Print shop', hvac: 'HVAC', agency: 'Marketing agency', daycare: 'Daycare', gym: 'Gym', other: 'Other' }
 
-const workday = (d: DateTime) => d.weekday < 6 && !OFF.includes(d.toFormat('MM-dd'))
+const workday = (d: DateTime) => d.weekday < 6 && !OFF.includes(d.toFormat('MM-dd')) && !closedOn(d.toISODate()!, 'omira')
 /** "Call me now" is promised within ten minutes, so it is only offered while somebody can keep that promise. */
 export const openNow = (t: DateTime = DateTime.now()) => { const d = t.setZone(E), h = d.hour + d.minute / 60; return workday(d) && h >= FIRST && h < LAST + 1 - SOON / 60 }
 /** Every hour that can be booked in the next two weeks, from tomorrow on. */

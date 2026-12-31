@@ -1,408 +1,114 @@
-import { useState } from 'react'
-import {
-  dayNames,
-  dayNumber,
-  easternNow,
-  firstDate,
-  nextStart,
-  ordinals,
-  patterns,
-  validDate,
-  weekDay,
-  type Pattern,
-  type Schedule
-} from '../../shared/recurrence.ts'
-import { A, Button, Dialog, Head, Load, Seg, Text } from './ui.tsx'
-import { api, can, useAct, useGet } from './lib.ts'
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-const categories = ['general', 'meetings', 'interviews', 'holidays', 'birthdays'] as const
-const names = { general: 'Company', meetings: 'Team meetings', interviews: 'Interviews', holidays: 'Holidays', birthdays: 'Birthdays' }
-const iso = (d: Date) => d.toISOString().slice(0, 10)
-const date = (s: string) => new Date(s + 'T12:00:00Z')
-function shift(day: string, n: number) {
-  const d = date(day)
-  d.setUTCDate(d.getUTCDate() + n)
-  return iso(d)
+// The company calendar. Everybody opens it. Whoever may post adds events and chooses who sees each one.
+import './calendar.css'
+import { useState, type CSSProperties, type ReactNode } from 'react'
+import { BellRing, Cake, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, PartyPopper, Pencil, Plus, Tags, Trash2, Users } from 'lucide-react'
+import { BIRTHDAY_COLOR, HOLIDAY_COLOR, OFF_COLOR, PLAIN, repeatSay, timesSay } from '../../shared/calendar.ts'
+import { dayNames, dayNumber, weekDay } from '../../shared/recurrence.ts'
+import { sameClock, timeIn, zoneName, E } from '../../shared/zones.ts'
+import { Bars } from './charts.tsx'
+import { DeleteEvent, EventForm, sayDay, type Setup } from './calendar-form.tsx'
+import { Categories } from './calendar-categories.tsx'
+import { CalendarSetup, DaysOff } from './calendar-setup.tsx'
+import { can, many, stale, useGet, useParams, zone } from './lib.ts'
+import { A, Avatar, Button, Card, Empty, Figures, Head, Icon, Load, Seg } from './ui.tsx'
+
+const date = (s: string) => new Date(s + 'T12:00:00Z'), iso = (d: Date) => d.toISOString().slice(0, 10)
+const shift = (day: string, n: number) => { const d = date(day); d.setUTCDate(d.getUTCDate() + n); return iso(d) }
+const at = (x: any) => timeIn(x.starts, E)
+function hours(x: any) {
+  const end = new Date(Date.parse(x.starts) + x.minutes * 60_000).toISOString(), mine = zone()
+  return { eastern: `${at(x)} to ${timeIn(end, E)}`, theirs: sameClock(x.starts, E, mine) ? '' : `${timeIn(x.starts, mine)} ${zoneName(mine)}` }
 }
-const human = (day: string) => date(day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
-const choices: Record<Pattern, string> = {
-  Once: 'Does not repeat',
-  Daily: 'Daily',
-  Weekly: 'Weekly',
-  Biweekly: 'Bi-weekly',
-  Monthly: 'Monthly',
-  Weekdays: 'Weekdays (Mon - Fri)'
+const isEvent = (x: any) => x.category === 'event'
+const paint = (color: string) => ({ '--k': color }) as CSSProperties
+/** "New Year's Day · US & Nigeria" is a name and where it counts. */
+const named = (x: any): [string, string] => { const [a, ...b] = x.category === 'holidays' || x.category === 'off' ? String(x.title).split(' · ') : [x.title]; return [a, b.join(', ')] }
+const Mark = ({ x, size = 17 }: { x: any; size?: number }) => { const I = x.category === 'birthdays' ? Cake : x.category === 'off' ? CalendarOff : x.category === 'holidays' ? PartyPopper : null; return I ? <I size={size} aria-hidden /> : null }
+/** How far away it is, in words. */
+function away(x: any, today: string) {
+  const n = dayNumber(x.local.slice(0, 10)) - dayNumber(today), ms = Date.parse(x.starts) - Date.now(), m = Math.round(ms / 60_000)
+  if (isEvent(x) && ms <= 0) return 'Now'
+  if (isEvent(x) && m < 60) return `In ${many(Math.max(1, m), 'minute')}`
+  if (isEvent(x) && n === 0) return `In ${many(Math.round(m / 60), 'hour')}`
+  return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`
 }
-const frequencyOptions = patterns.map((p) => (
-  <option key={p} value={p}>
-    {choices[p]}
-  </option>
-))
-const dayOptions = dayNames.map((name, i) => (
-  <option key={name} value={i}>
-    {name}
-  </option>
-))
-function repeatLabel(x: any) {
-  const day = dayNames[x.weekday ?? weekDay(dayNumber(x.local.slice(0, 10)))]
-  if (x.pattern === 'Weekly') return 'Every ' + day
-  if (x.pattern === 'Biweekly') return 'Every other ' + day
-  if (x.pattern === 'Monthly') {
-    if (x.ordinal) return 'Every ' + ordinals[x.ordinal - 1].toLowerCase() + ' ' + day + ' of the month'
-    return 'Monthly on day ' + (x.monthDay ?? Number(x.origin.slice(8, 10)))
-  }
-  return choices[x.pattern as Pattern]
+/** The date as a small tile. */
+const Tile = ({ day, now }: { day: string; now: boolean }) => { const d = date(day), say = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-US', { ...o, timeZone: 'UTC' }); return <h3 className={`cal-tile${now ? ' now' : ''}`} aria-label={sayDay(day) + (now ? ' (today)' : '')}><small>{say({ weekday: 'short' })}</small><b>{d.getUTCDate()}</b><small>{now ? 'Today' : say({ month: 'short' })}</small></h3> }
+
+/** The top of the page: the month, washed in the colors of what is in it, and the next things to happen. */
+function Hero({ rows, month, next, today, open, children }: { rows: any[]; month: string; next: any[]; today: string; open: (day: string) => void; children: ReactNode }) {
+  const tally = new Map<string, number>(); for (const x of rows) tally.set(x.color, (tally.get(x.color) ?? 0) + 1)
+  const L = [...tally].sort((a, b) => b[1] - a[1]).map(([c]) => c), wash = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`--w${i}`, L.length ? L[i % L.length] : 'var(--brand)'])) as CSSProperties
+  const [name, year] = month.split(' '), n = (c: string) => rows.filter((x) => x.category === c).length, off = new Set(rows.filter((x) => x.category === 'off').map((x) => x.local.slice(0, 10))).size
+  const facts = [[n('event'), 'event', 'events'], [n('birthdays'), 'birthday', 'birthdays'], [off, 'day off', 'days off'], [n('holidays'), 'holiday', 'holidays']].filter(([k]) => k) as [number, string, string][]
+  return <section className="cal-hero" style={wash}>
+    <div className="cal-title"><h2>{name} <span>{year}</span></h2><p>{facts.length ? facts.map(([k, a, b]) => <span key={a}><b>{k}</b> {k === 1 ? a : b}</span>) : 'Nothing planned yet'}</p><div className="cal-bar">{children}</div></div>
+    {next.length > 0 && <div className="cal-next"><h3>Coming up</h3><ul>{next.map((x) => <li key={x.id}><button type="button" style={paint(x.color)} onClick={() => open(x.local.slice(0, 10))}>{x.category === 'birthdays' ? <Avatar name={x.title.replace(/’s birthday$/, '')} src={x.photo} /> : <i>{isEvent(x) ? <CalendarDays size={18} aria-hidden /> : <Mark x={x} size={18} />}</i>}<span><b>{named(x)[0]}</b><small>{sayDay(x.local.slice(0, 10))}{isEvent(x) && `, ${at(x)}`}</small></span><em>{away(x, today)}</em></button></li>)}</ul></div>}
+  </section>
 }
-function scheduleFields(x: any, series: boolean) {
-  const start = series ? x.origin : x.local
-  return {
-    series,
-    pattern: series ? x.pattern : 'Once',
-    startDate: start.split('T')[0],
-    time: series && x.time ? x.time : start.split('T')[1],
-    weekday: series ? x.weekday : undefined,
-    ordinal: series ? x.ordinal || 0 : 0,
-    monthDay: series ? x.monthDay : undefined,
-    until: series ? x.until_day || '' : '',
-    indefinite: !series || !x.until_day
-  }
-}
-function preview(v: any): Schedule {
-  const startDate = v.startDate || nextStart(v.time, easternNow())
-  return {
-    pattern: v.pattern,
-    startDate,
-    time: v.time,
-    until: v.pattern === 'Once' || v.indefinite ? '' : v.until,
-    weekday: v.weekday ?? weekDay(dayNumber(startDate)),
-    ordinal: v.ordinal,
-    monthDay: v.monthDay ?? Number(startDate.slice(8))
-  }
-}
-function clock(x: any) {
-  const d = new Date(x.local + ':00Z')
-  const fmt = () => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })
-  const start = fmt()
-  d.setUTCMinutes(d.getUTCMinutes() + x.minutes)
-  return start + ' – ' + fmt()
-}
-const colors = ['#279981', '#4985d1', '#9562dc', '#cc5e32', '#cb3f69', '#a08539']
-export function Calendar() {
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/New_York' })
-  const [day, select] = useState(today),
-    [mode, view] = useState('Month'),
-    [filter, show] = useState(''),
-    [frequency, setFrequency] = useState(''),
-    [onDay, setOnDay] = useState(''),
-    [v, edit] = useState<any>(),
-    [busy, act] = useAct()
-  const first = day.slice(0, 7) + '-01',
-    start = shift(first, -date(first).getUTCDay())
-  const options = categories.filter((k) => can(`cal_${k}`)),
-    writes = options.filter((k) => k !== 'holidays' && k !== 'birthdays' && can(`cal_${k}`, 3))
-  const d = useGet<any[]>(options.length ? '/api/company-calendar?day=' + start : null, 45)
-  function move(n: number) {
-    const m = date(first)
-    m.setUTCMonth(m.getUTCMonth() + n)
-    select(iso(m))
-  }
-  const change = (o: any) => edit({ ...v, ...o })
-  const begin = (x?: any) =>
-    edit({
-      id: x?.id,
-      category: x?.category || writes.find((k) => k === filter) || writes[0],
-      ...scheduleFields(x || { local: day + 'T09:00' }, false),
-      ...(!x && day === today ? { startDate: '' } : {}),
-      title: x?.title || '',
-      minutes: x?.minutes || 30,
-      notes: x?.notes || '',
-      color: x?.color || colors[0],
-      old: x
-    })
-  const rule = v && preview(v)
-  const next = rule && rule.time && validDate(rule.startDate) && (v.indefinite || v.pattern === 'Once' || v.until) ? firstDate(rule) : ''
-  const save = (remove = false) =>
-    act(async () => {
-      const { old, indefinite, ...data } = v
-      if (remove && !confirm(data.series ? 'Delete this entire series?' : 'Delete this event?')) return
-      const result = await api(
-        'POST',
-        '/api/company-calendar' + (remove ? '/delete' : ''),
-        remove
-          ? { id: data.id, series: data.series }
-          : {
-              ...data,
-              ...rule,
-              startDate: data.startDate
-            }
-      )
-      edit(null)
-      if (result.firstDay) {
-        select(result.firstDay)
-        if (frequency && frequency !== data.pattern) setFrequency('')
-        if (onDay && Number(onDay) !== weekDay(dayNumber(result.firstDay))) setOnDay('')
-        if (filter && filter !== data.category) show('')
-      }
-      d.reload()
-    })
-  if (!options.length) return <p>Ask an admin for calendar access.</p>
-  return (
-    <div className="stack">
-      <Head title="Company calendar" text="Team meetings, interviews and company events · Eastern time">
-        {writes.length > 0 && (
-          <Button kind="main" icon={Plus} onClick={() => begin()}>
-            Add event
-          </Button>
-        )}
-      </Head>
-      <div className="desk-line">
-        <Button aria-label="Previous month" icon={ChevronLeft} onClick={() => move(-1)} />
-        <h2>{date(first).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2>
-        <Button aria-label="Next month" icon={ChevronRight} onClick={() => move(1)} />
-        <Button onClick={() => select(today)}>Today</Button>
-        <Seg
-          label="View"
-          value={mode}
-          onChange={view}
-          options={[
-            ['Month', 'Month'],
-            ['Agenda', 'Agenda']
-          ]}
-        />
-      </div>
-      <div className="row wrap">
-        {options.map((k) => (
-          <button key={k} className="chip" aria-pressed={filter === k} onClick={() => show(filter === k ? '' : k)}>
-            {names[k]}
-          </button>
-        ))}
-        <select
-          aria-label="Filter by repeat"
-          className="in"
-          style={{ width: 'auto' }}
-          value={frequency}
-          onChange={(e) => setFrequency(e.target.value)}
-        >
-          <option value="">All schedules</option>
-          {frequencyOptions}
-        </select>
-        <select aria-label="Filter by day" className="in" style={{ width: 'auto' }} value={onDay} onChange={(e) => setOnDay(e.target.value)}>
-          <option value="">All days</option>
-          {dayOptions}
-        </select>
-      </div>
-      <Load of={d}>
-        {(data) => {
-          const rows = data.filter(
-            (x) =>
-              (!filter || x.category === filter) &&
-              (!frequency || (x.pattern || 'Once') === frequency) &&
-              (!onDay || weekDay(dayNumber(x.local.slice(0, 10))) === Number(onDay))
-          )
-          const shown = rows.filter((x) => x.local.startsWith(mode === 'Month' ? day : first.slice(0, 7)))
-          return (
-            <>
-              {mode === 'Month' && (
-                <div className="desk-month">
-                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((x) => (
-                    <small key={x}>{x}</small>
-                  ))}
-                  {Array.from({ length: 42 }, (_, i) => {
-                    const s = shift(start, i),
-                      events = rows.filter((x) => x.local.startsWith(s))
-                    return (
-                      <button
-                        type="button"
-                        key={s}
-                        aria-pressed={day === s}
-                        aria-label={human(s) + ', ' + events.length + ' events'}
-                        className={s === today ? 'today' : s.slice(0, 7) !== first.slice(0, 7) ? 'soft' : ''}
-                        onClick={() => select(s)}
-                      >
-                        <b>{Number(s.slice(-2))}</b>
-                        {events.slice(0, 2).map((x) => (
-                          <span key={x.id} style={{ borderColor: x.color }}>
-                            {!x.allDay && x.local.slice(11)} {x.title}
-                          </span>
-                        ))}
-                        {events.length > 2 && <small>+{events.length - 2}</small>}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-              <section className="card stack">
-                <h2>
-                  <CalendarDays size={18} /> {mode === 'Month' ? human(day) : 'Monthly agenda'}
-                </h2>
-                {!shown.length && <p className="soft">No events to show.</p>}
-                {shown.map((x) => (
-                  <div className="desk-event" key={x.id} style={{ borderColor: x.color }}>
-                    <div className="desk-line">
-                      <strong>{x.title}</strong>
-                      <span>
-                        {human(x.local.slice(0, 10))} · {x.allDay ? 'All day' : clock(x)}
-                      </span>
-                      <small>
-                        {names[x.category as keyof typeof names]} {x.series ? ' · ' + repeatLabel(x) + (!x.until_day ? ' · No end date' : '') : ''}
-                      </small>
-                      {x.source ? (
-                        <A className="link" to={'/r/' + x.source + '/' + x.id}>
-                          Open record
-                        </A>
-                      ) : (
-                        writes.some((k) => k === x.category) && (
-                          <Button size="small" onClick={() => begin(x)}>
-                            Edit
-                          </Button>
-                        )
-                      )}
-                    </div>
-                    {x.notes && <p className="pre">{x.notes}</p>}
-                  </div>
-                ))}
-              </section>
-            </>
-          )
-        }}
-      </Load>
-      {v && (
-        <Dialog
-          title={v.id ? 'Edit calendar event' : 'Add event'}
-          onClose={() => edit(null)}
-          foot={
-            <>
-              {v.id && (
-                <Button kind="risk" busy={busy} onClick={() => save(true)}>
-                  Delete
-                </Button>
-              )}
-              <Button kind="main" disabled={!v.title.trim() || !next || v.minutes < 1 || v.minutes > 1440} busy={busy} onClick={() => save()}>
-                Save event
-              </Button>
-            </>
-          }
-        >
-          <div className="stack">
-            <Text label="Title" value={v.title} onChange={(title) => change({ title })} />
-            <label>
-              Event type and visibility
-              <select className="in" value={v.category} onChange={(e) => change({ category: e.target.value })}>
-                {writes.map((k) => (
-                  <option key={k} value={k}>
-                    {names[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {v.old?.series && (
-              <label>
-                <input type="checkbox" checked={v.series} onChange={(e) => change(scheduleFields(v.old, e.target.checked))} /> Edit all occurrences
-                from the original start date
-              </label>
-            )}
-            <div className="grid2">
-              <Text type="time" label="Time · Eastern" value={v.time} onChange={(time) => change({ time })} />
-              <Text label="Minutes" type="number" min={1} max={1440} value={String(v.minutes)} onChange={(m) => change({ minutes: +m })} />
-            </div>
-            <div className="row wrap">
-              {colors.map((c) => (
-                <button
-                  aria-label={'Color ' + c}
-                  key={c}
-                  className="chip"
-                  style={{ background: c, color: 'white', minWidth: 36 }}
-                  onClick={() => change({ color: c })}
-                >
-                  {v.color === c ? '✓' : ' '}
-                </button>
-              ))}
-            </div>
-            {!v.old?.shortlist && (
-              <div className="grid2">
-                <label>
-                  Repeats
-                  <select className="in" value={v.pattern} onChange={(e) => change({ pattern: e.target.value })}>
-                    {frequencyOptions}
-                  </select>
-                </label>
-                {v.pattern === 'Monthly' && (
-                  <label>
-                    On
-                    <select className="in" value={v.ordinal} onChange={(e) => change({ ordinal: Number(e.target.value) })}>
-                      <option value={0}>Day of the month</option>
-                      {ordinals.map((name, i) => (
-                        <option key={name} value={i + 1}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {(v.pattern === 'Weekly' || v.pattern === 'Biweekly' || (v.pattern === 'Monthly' && v.ordinal > 0)) && (
-                  <label>
-                    Day of the week
-                    <select className="in" value={rule.weekday} onChange={(e) => change({ weekday: Number(e.target.value) })}>
-                      {dayOptions}
-                    </select>
-                  </label>
-                )}
-                {v.pattern === 'Monthly' && !v.ordinal && (
-                  <label>
-                    Day of the month
-                    <select className="in" value={rule.monthDay} onChange={(e) => change({ monthDay: Number(e.target.value) })}>
-                      {Array.from({ length: 31 }, (_, i) => (
-                        <option key={i} value={i + 1}>
-                          {i + 1}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-            )}
-            <div className="grid2">
-              <Text
-                type="date"
-                label="Start date (optional)"
-                value={v.startDate}
-                onChange={(startDate) => change({ startDate })}
-                help={!v.startDate ? 'Leave blank to start at the next matching time.' : undefined}
-              />
-              {v.pattern !== 'Once' && (
-                <div className="stack">
-                  <label className="check">
-                    <input type="checkbox" checked={v.indefinite} onChange={(e) => change({ indefinite: e.target.checked })} />
-                    No end date
-                  </label>
-                  {!v.indefinite && (
-                    <Text type="date" label="Repeat through" min={rule.startDate} value={v.until} onChange={(until) => change({ until })} />
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="soft" aria-live="polite">
-              {next ? (
-                <>
-                  {v.pattern !== 'Once' && <strong>{repeatLabel(rule)} · </strong>}
-                  {v.pattern === 'Once' ? 'Scheduled for ' : 'Starts '}
-                  {human(next)}, {next.slice(0, 4)} at {rule.time} Eastern
-                  {v.pattern !== 'Once' && (v.indefinite ? ' · No end date' : ' · Through ' + human(rule.until) + ', ' + rule.until.slice(0, 4))}
-                  {v.pattern === 'Monthly' && v.ordinal === 5 && ' · Skips months without a fifth ' + dayNames[rule.weekday]}
-                  {v.pattern === 'Monthly' && !v.ordinal && rule.monthDay > 28 && ' · Uses the last day in shorter months'}
-                </>
-              ) : !v.time ? (
-                'Choose a time.'
-              ) : !v.indefinite && !v.until ? (
-                'Choose an end date or select No end date.'
-              ) : (
-                'No matching dates. Change the schedule or end date.'
-              )}
-            </div>
-            <Text long label="Details or meeting link" value={v.notes} onChange={(notes) => change({ notes })} />
-          </div>
-        </Dialog>
-      )}
+/** A web address inside the details opens with one tap. */
+const Words = ({ text }: { text: string }) => <p className="pre">{text.split(/(https?:\/\/[^\s]+)/).map((t, i) => (i % 2 ? <a key={i} href={t} target="_blank" rel="noreferrer">{t}</a> : t))}</p>
+
+function Row({ x, setup, onEdit, onDelete }: { x: any; setup: Setup; onEdit: () => void; onDelete: () => void }) {
+  const l = setup.labels.find((y) => y.id === x.label), h = isEvent(x) ? hours(x) : null, [title, where] = named(x)
+  return <article className={`cal-row ${x.category}`} style={paint(x.color)}>
+    <div className="cal-when">{h ? <><b>{h.eastern}</b>{h.theirs && <small>{h.theirs}</small>}</> : <b>{x.category === 'off' ? 'No work' : 'All day'}</b>}</div>
+    <div className="grow"><strong>{x.category === 'birthdays' ? <Avatar size="small" name={x.title.replace(/’s birthday$/, '')} src={x.photo} /> : <Mark x={x} />}{title}</strong>
+      {where && <div className="cal-facts"><span>{where}</span></div>}
+      {h && <div className="cal-facts">{l && <span><i className="cal-dot" style={{ background: l.color }} />{l.name}</span>}{x.pattern && x.pattern !== 'Once' && <span>{repeatSay({ ...x, day: (x.origin ?? x.local).slice(0, 10) })}</span>}{!x.source && <span><Users size={14} aria-hidden />{x.only === null ? 'Everyone' : x.people ? setup.people.filter((p) => x.people.includes(p.id)).map((p) => p.name.split(' ')[0]).join(', ') || many(x.only, 'person', 'people') : 'Only some people'}</span>}{!x.source && <span><BellRing size={14} aria-hidden />{timesSay(x.remind ?? setup.usual)}</span>}{x.by && <span>By {x.by}</span>}</div>}
+      {x.notes && <Words text={x.notes} />}
     </div>
-  )
+    {x.source ? <A className="btn small" to={`/r/${x.source}/${x.id}`}>Open</A> : x.edit && <div className="row cal-acts"><Button size="small" icon={Pencil} onClick={onEdit}>Change</Button><Button size="small" kind="risk" icon={Trash2} onClick={onDelete}>Delete</Button></div>}
+  </article>
+}
+
+/** The month in numbers. */
+function Numbers({ rows, setup, month }: { rows: any[]; setup: Setup; month: string }) {
+  const L = rows.filter(isEvent), closed = new Set(rows.filter((x) => x.category === 'off').map((x) => x.local.slice(0, 10))), count = (f: (x: any) => string) => { const m = new Map<string, number>(); for (const x of L) m.set(f(x), (m.get(f(x)) ?? 0) + 1); return m }
+  const by = count((x) => setup.labels.find((l) => l.id === x.label)?.name ?? 'No category'), days = count((x) => dayNames[weekDay(dayNumber(x.local.slice(0, 10)))]!)
+  return <details className="cal-numbers"><summary>{month} in numbers</summary><div className="stack">
+    <Figures items={[{ label: 'Events', value: String(L.length) }, { label: 'Hours planned', value: (L.reduce((n, x) => n + x.minutes, 0) / 60).toFixed(1).replace(/\.0$/, '') }, { label: 'Days off', value: String(closed.size) }, { label: 'Birthdays', value: String(rows.filter((x) => x.category === 'birthdays').length) }] as any} />
+    {L.length > 0 && <div className="cols"><div className="s6"><Card title="By color"><Bars rows={[...by].sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ k, n }))} /></Card></div><div className="s6"><Card title="By weekday"><Bars pct={false} rows={dayNames.filter((d) => days.has(d)).map((k) => ({ k, n: days.get(k)! }))} /></Card></div></div>}
+  </div></details>
+}
+
+export function Calendar() {
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: E }), [q, put] = useParams(), day = /^\d{4}-\d\d-\d\d$/.test(q.day ?? '') ? q.day! : today, mode = q.view === 'list' ? 'list' : 'month'
+  const [only, setOnly] = useState(''), [form, setForm] = useState<{ old?: any } | null>(null), [gone, setGone] = useState<any>(null), [colors, setColors] = useState(q.reminders === '1'), [cats, setCats] = useState(false), [off, setOff] = useState(false)
+  const first = day.slice(0, 7) + '-01', start = shift(first, -date(first).getUTCDay()), month = date(first).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const open = can('calendar'), s = useGet<Setup>(open ? '/api/company-calendar/setup' : null), d = useGet<any[]>(open ? '/api/company-calendar?day=' + start : null, 45), soon = useGet<any[]>(open ? '/api/company-calendar?day=' + today : null, 60)
+  const go = (to: string) => put({ day: to === today ? null : to }), move = (n: number) => { const m = date(first); m.setUTCMonth(m.getUTCMonth() + n); const to = iso(m); go(to.slice(0, 7) === today.slice(0, 7) ? today : to) }
+  if (!open) return <Empty icon={CalendarDays} title="The calendar is turned off for you" text="Ask an admin to turn it on." />
+  return <div className="stack">
+    <Head title="Company calendar" text="Times are Eastern. Your own time shows next to them.">
+      <Button icon={CalendarOff} onClick={() => setOff(true)}>Days off</Button>
+      {s.data?.runs && <><Button icon={Tags} onClick={() => setCats(true)}>Categories</Button><Button icon={BellRing} onClick={() => setColors(true)}>Reminders</Button></>}
+      {s.data?.post && <Button kind="main" icon={Plus} onClick={() => setForm({})}>Add event</Button>}
+    </Head>
+    <Load of={s}>{(setup) => <Load of={d}>{(data) => {
+      const keyOf = (x: any) => (isEvent(x) ? x.label ?? 'none' : x.category), here = data.filter((x) => x.local.startsWith(first.slice(0, 7))), kinds: [string, string, string][] = [...setup.labels.map((l): [string, string, string] => [l.id, l.name, l.color]), ...(data.some((x) => isEvent(x) && !x.label) ? [['none', 'No category', PLAIN] as [string, string, string]] : []), ['off', 'Days off', OFF_COLOR], ['birthdays', 'Birthdays', BIRTHDAY_COLOR], ['holidays', 'Holidays', HOLIDAY_COLOR]]
+      const rows = kinds.some(([k]) => k === only) ? data.filter((x) => keyOf(x) === only) : data, shown = rows.filter((x) => x.local.startsWith(mode === 'month' ? day : first.slice(0, 7))), days = [...new Set(shown.map((x) => x.local.slice(0, 10)))], line = (x: any) => <Row key={x.id} x={x} setup={setup} onEdit={() => setForm({ old: x })} onDelete={() => setGone(x)} />
+      const next = (soon.data ?? []).filter((x) => (isEvent(x) ? Date.parse(x.starts) + x.minutes * 60_000 > Date.now() : x.local.slice(0, 10) >= today)).sort((a, b) => a.local.slice(0, 10).localeCompare(b.local.slice(0, 10)) || Number(isEvent(a)) - Number(isEvent(b)) || a.starts.localeCompare(b.starts)).slice(0, 3)
+      return <>
+        <Hero rows={here} month={month} next={next} today={today} open={go}><div className="row"><Icon icon={ChevronLeft} label="Previous month" onClick={() => move(-1)} /><Button size="small" onClick={() => go(today)}>Today</Button><Icon icon={ChevronRight} label="Next month" onClick={() => move(1)} /></div><Seg label="View" value={mode} onChange={(v) => put({ view: v === 'list' ? 'list' : null })} options={[['month', 'Month'], ['list', 'List']]} /></Hero>
+        <div className="chips cal-key" role="group" aria-label="Show only one category">{kinds.map(([k, name, color]) => <button key={k} type="button" className="chip" aria-pressed={only === k} onClick={() => setOnly(only === k ? '' : k)}><i className="cal-dot" style={{ background: color }} />{name}</button>)}</div>
+        {mode === 'month' ? <div className="cal-split"><div className="cal-month">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((x) => <small key={x}>{x}</small>)}{Array.from({ length: 42 }, (_, i) => {
+          const on = shift(start, i), L = rows.filter((x) => x.local.startsWith(on)), shut = L.some((x) => x.category === 'off')
+          return <button key={on} type="button" aria-pressed={day === on} aria-label={`${sayDay(on)}${shut ? ', no work' : ''}, ${many(L.length, 'entry', 'entries')}`} style={L.length ? paint(L[0].color) : undefined} className={[on === today && 'today', on < today && 'past', on.slice(0, 7) !== first.slice(0, 7) && 'out', shut && 'shut', L.length > 0 && 'has', L.length === 1 && 'one', (i % 7 === 0 || i % 7 === 6) && 'rest'].filter(Boolean).join(' ')} onClick={() => go(on)}>
+            <b>{Number(on.slice(-2))}</b>
+            {L.slice(0, 3).map((x) => <span key={x.id} style={paint(x.color)}><Mark x={x} size={12} />{isEvent(x) && <em>{at(x)}</em>}{named(x)[0]}</span>)}
+            {L.length > 3 && <small>{L.length - 3} more</small>}
+          </button>
+        })}</div>
+          <section className="card cal-side"><header><Tile day={day} now={day === today} /><p>{shown.length ? many(shown.length, 'entry', 'entries') : 'Nothing on this day'}</p>{setup.post && <Button size="small" icon={Plus} onClick={() => setForm({})}>Add</Button>}</header>{shown.length > 0 && <div className="cal-list">{shown.map(line)}</div>}</section></div>
+          : days.length ? <div className="cal-days">{days.map((k) => <section key={k} className={`cal-day${k < today ? ' past' : ''}`}><Tile day={k} now={k === today} /><div className="cal-list">{shown.filter((x) => x.local.startsWith(k)).map(line)}</div></section>)}</div> : <Card><Empty icon={CalendarDays} title="Nothing this month" /></Card>}
+        {(setup.post || setup.runs) && <Numbers rows={here} setup={setup} month={month} />}
+        {form && <EventForm old={form.old} day={day} setup={setup} onClose={() => setForm(null)} onColors={() => setCats(true)} onSaved={(to) => { setForm(null); if (to) go(to); void d.reload() }} />}
+        {gone && <DeleteEvent x={gone} onClose={() => setGone(null)} onGone={() => { setGone(null); void d.reload() }} />}
+        {cats && <Categories setup={setup} onClose={() => { setCats(false); void s.reload(); void d.reload() }} />}
+        {colors && <CalendarSetup setup={setup} onClose={() => setColors(false)} onSaved={() => { setColors(false); stale('/api/company-calendar'); void s.reload(); void d.reload() }} />}
+        {off && <DaysOff year={Number(day.slice(0, 4))} onClose={() => { setOff(false); void d.reload() }} />}
+      </>
+    }}</Load>}</Load>
+  </div>
 }

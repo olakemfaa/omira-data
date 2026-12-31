@@ -113,7 +113,7 @@ const user = (name: string, role: string, grants: any = {}): Me => {
 }
 const boss = user('Demo Owner', 'owner'),
   sam = user('Demo Caller', 'setter', { dialer: 3, leads: 2, meetings: 1, calls: 1, followups: 1, outbox: 1, hiring_now: 2 }),
-  viewer = user('Calendar Reader', 'member', { cal_general: 2, closing: 2 })
+  viewer = user('Calendar Reader', 'member', { closing: 2 })
 const { price, monthHours } = await import('../shared/desk.ts')
 test('VA tiers, flexible schedules and minimum', () => {
   assert.equal(price(79).valid, false)
@@ -128,8 +128,8 @@ test('calendar privacy, overlap, weekly DST and month end', async () => {
   const url = '/api/company-calendar',
     data = {
       title: 'Team',
-      category: 'general',
-      color: '#aa2255',
+      label: null,
+      people: null,
       start: '2027-10-31T09:00',
       minutes: 30,
       notes: '',
@@ -138,8 +138,10 @@ test('calendar privacy, overlap, weekly DST and month end', async () => {
       series: false
     }
   assert.equal((await req(viewer, 'POST', url, data)).s, 403)
+  const { color: _c, people: _p, ...older } = { ...data, color: '#aa2255' }
+  assert.equal((await req(boss, 'POST', url, older)).s, 422, 'who sees it is never guessed')
   assert.equal(ok(await req(boss, 'POST', url, data)).count, 2)
-  const interview = { ...data, category: 'interviews', title: 'Candidate' }
+  const interview = { ...data, label: 'interview', people: [boss.id], title: 'Candidate' }
   ok(await req(boss, 'POST', url, interview))
   assert.equal((await req(boss, 'POST', url, { ...interview, start: '2027-10-31T09:15' })).s, 409)
   const manual = (rows: any[]) => rows.filter((x) => !x.allDay)
@@ -183,12 +185,12 @@ test('sales appointments and callbacks are separate from internal meetings and i
     ids.push(key)
     insert('followups', { id: key, reason: 'Contact', kind, owner_id: owner, due_at: start, status, meeting_id: meeting })
   }
-  for (const category of ['meetings', 'interviews']) {
+  for (const label of ['meeting', 'interview']) {
     ok(
       await req(boss, 'POST', company, {
-        title: 'Internal ' + category,
-        category,
-        color: '#4985d1',
+        title: 'Internal ' + label,
+        label,
+        people: null,
         start: day + 'T10:30',
         minutes: 30,
         notes: '',
@@ -204,7 +206,7 @@ test('sales appointments and callbacks are separate from internal meetings and i
       .filter((x: any) => !x.allDay)
       .map((x: any) => x.title)
       .sort(),
-    ['Internal interviews', 'Internal meetings']
+    ['Internal interview', 'Internal meeting']
   )
   assert.ok(ok(await req(sam, 'GET', '/api/r/meetings')).rows.some((x: any) => x.id === meeting))
   assert.deepEqual(
@@ -226,8 +228,8 @@ test('weekday series skip weekends, preserve Eastern time and never replace a se
   const url = '/api/company-calendar'
   const event = {
     title: 'Weekday check-in',
-    category: 'general',
-    color: '#4985d1',
+    label: null,
+    people: null,
     start: '2027-03-12T09:15',
     minutes: 15,
     pattern: 'Weekdays',
@@ -267,8 +269,8 @@ test('open-ended schedules choose the next Eastern time, support exceptions and 
   const url = '/api/company-calendar'
   const input = {
     title: 'Recurring standup',
-    category: 'general',
-    color: '#4985d1',
+    label: null,
+    people: null,
     notes: '',
     minutes: 30,
     time: '09:00',
@@ -308,8 +310,8 @@ test('weekly, bi-weekly and monthly rules pick the right days and respect end da
   const url = '/api/company-calendar'
   const input = {
     title: 'Planning calendar',
-    category: 'general',
-    color: '#4985d1',
+    label: null,
+    people: null,
     notes: '',
     minutes: 30,
     time: '08:00',
@@ -356,8 +358,8 @@ test('indefinite interview series reserve future slots and block intersecting on
   const url = '/api/company-calendar'
   const input = {
     title: 'Long running interviews',
-    category: 'interviews',
-    color: '#aa2255',
+    label: 'interview',
+    people: null,
     notes: '',
     minutes: 30,
     time: '10:00',
@@ -396,16 +398,16 @@ test('calendar defaults are read only, selective, live and omit birth years', as
   assert.equal(b[0].local, '2026-12-24T00:00')
   assert.doesNotMatch(JSON.stringify(b), /1985|user_id|staff_id/)
   const hidden = user('Limited', 'member')
-  ok(await req(boss, 'PATCH', '/api/team/' + hidden.id, { grants: { cal_birthdays: 0, cal_holidays: 0 } }))
-  assert.deepEqual(await read(hidden), [])
-  const only = user('Just birthdays', 'member', { cal_holidays: 0 })
-  assert.equal((await read(only)).length, 1)
+  ok(await req(boss, 'PATCH', '/api/team/' + hidden.id, { grants: { calendar: 0 } }))
+  assert.equal((await req(hidden, 'GET', url)).s, 403)
+  const only = user('Nobody special', 'member'), cakes = async () => (await read(only)).filter((x) => x.category === 'birthdays')
+  assert.equal((await cakes()).length, 1)
   run("UPDATE staff SET status='Former' WHERE user_id=?", active.id)
-  assert.deepEqual(await read(only), [])
+  assert.deepEqual(await cakes(), [])
   run("UPDATE staff SET status='Working',birthday='2000-01-10' WHERE user_id=?", active.id)
-  assert.equal((await read(only))[0].local, '2027-01-10T00:00')
+  assert.equal((await cakes())[0].local, '2027-01-10T00:00')
   run('UPDATE staff SET deleted_at=? WHERE user_id=?', now(), active.id)
-  assert.deepEqual(await read(only), [])
+  assert.deepEqual(await cakes(), [])
   for (const [date, name] of [
     ['2026-03-19', 'Eid al-Fitr'],
     ['2027-10-01', 'Independence Day'],
