@@ -29,7 +29,7 @@ export function pushDiag(userId: string) {
   const mine = all('SELECT device, endpoint, last_ok, fails, created_at FROM push_subs WHERE user_id=?', userId).map((s) => ({ device: s.device, host: hostOf(s.endpoint), last_ok: s.last_ok, fails: s.fails, since: s.created_at }))
   return { keysOk, vapidPub, subject, publicUrl: config.publicUrl || '(not set)', yourDevices: mine.length, devices: mine, everyoneTotal: all('SELECT COUNT(*) n FROM push_subs')[0]?.n ?? 0 }
 }
-export type Kind = 'task' | 'sales' | 'ops' | 'people' | 'money' | 'chat' | 'system'
+export type Kind = 'task' | 'sales' | 'ops' | 'people' | 'money' | 'chat' | 'system' | 'calendar'
 /** Text that is the same for everyone, or that is written for the time zone of the person who gets it. */
 export type Words = string | ((tz: string) => string)
 /** Tells one person or several. People choose in Preferences which kinds also go to their phone. */

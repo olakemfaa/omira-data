@@ -1,0 +1,58 @@
+/* The company calendar. */
+.cal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px }
+.cal-bar h2 { min-width: 168px; text-align: center; margin: 0 }
+.cal-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block }
+.cal-dot.none { border: 2px solid var(--line-strong) }
+.cal-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px }
+.cal-month > small { text-align: center; padding-block: 4px; color: var(--soft) }
+.cal-month > button { display: grid; align-content: start; gap: 4px; min-height: 112px; min-width: 0; padding: 8px; text-align: left; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; overflow: hidden; grid-template-columns: minmax(0, 1fr) }
+.cal-month > button:hover { background: var(--hover) }
+.cal-month > button[aria-pressed='true'] { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand) }
+.cal-month > button.out { opacity: .5 }
+.cal-month > button.shut { background: repeating-linear-gradient(135deg, color-mix(in srgb, #d43f4f 16%, var(--surface)) 0 8px, color-mix(in srgb, #d43f4f 8%, var(--surface)) 8px 16px) }
+.cal-month > button > b { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; font-size: 14px }
+.cal-month > button.today > b { background: var(--brand); color: var(--on-brand, #fff) }
+.cal-month > button > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 20px; padding-inline: 6px; border-radius: 5px; border-inline-start: 3px solid var(--k); background: color-mix(in srgb, var(--k) 18%, transparent) }
+.cal-month > button > span svg { vertical-align: -1px; margin-inline-end: 4px }
+.cal-month > button > span em { font-style: normal; color: var(--soft); margin-inline-end: 5px }
+.cal-month > button > small { color: var(--soft) }
+.cal-list { display: grid; gap: 10px }
+.cal-day + .cal-day { margin-top: 20px }
+.cal-day h3 { margin: 0 0 8px }
+.cal-day h3.now { color: var(--brand-text) }
+.cal-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 18px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); border-inline-start: 5px solid; border-block-color: var(--line) !important; border-inline-end-color: var(--line) !important }
+.cal-row .grow { min-width: 200px }
+.cal-row strong { display: flex; align-items: center; gap: 7px; font-size: 16px; overflow-wrap: anywhere }
+.cal-row strong svg { flex: none }
+.cal-when { width: 172px }
+.cal-when b, .cal-when small { display: block }
+.cal-when small { color: var(--soft) }
+.cal-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 5px; color: var(--soft); font-size: 14px }
+.cal-facts span { display: inline-flex; align-items: center; gap: 6px } .cal-facts svg { flex: none }
+.cal-row .pre { margin: 8px 0 0; overflow-wrap: anywhere }
+.stack.tight { gap: 10px }
+.cal-people { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 10px }
+.cal-people .look { flex: 1 1 180px }
+.cal-who { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 6px; max-height: 260px; overflow: auto }
+.cal-who button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: inherit; text-align: left; cursor: pointer }
+.cal-who button[aria-pressed='true'] { border-color: var(--brand); background: var(--picked) }
+.cal-sum { padding: 12px 14px; border-radius: 10px; background: var(--picked); margin: 0 }
+.cal-color { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: center }
+.cal-swatch, .cal-palette button { width: 44px; height: 44px; border-radius: 10px; border: 2px solid transparent; cursor: pointer }
+.cal-swatch[aria-expanded='true'], .cal-palette button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink) }
+.cal-palette { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; padding: 8px 4px }
+.cal-add { border: 1px solid var(--brand); border-radius: 12px; padding: 14px }
+.cal-year { min-width: 64px; text-align: center; margin: 0; font-size: 20px }
+.cal-numbers summary { cursor: pointer; color: var(--brand-text); font-weight: 600; margin-bottom: 12px }
+@media (max-width: 760px) {
+  .cal-month { gap: 3px }
+  .cal-month > button { min-height: 58px; padding: 4px; gap: 3px; justify-items: center }
+  .cal-month > button > span { width: 100%; height: 6px; line-height: 0; font-size: 0; padding: 0; border: 0; border-radius: 3px; background: var(--k) }
+  .cal-month > button > span svg, .cal-month > button > small { display: none }
+  .cal-when { width: 100%; display: flex; gap: 10px; align-items: baseline }
+  .cal-row { padding: 12px }
+  .cal-key { flex-wrap: nowrap; overflow-x: auto; margin-inline: -4px; padding: 4px; scrollbar-width: none }
+  .cal-key .chip { flex: none; min-height: 40px }
+  .cal-bar .row { width: 100%; justify-content: space-between }
+}
+dialog .list > li > select.in { width: auto; flex: none; max-width: 132px }

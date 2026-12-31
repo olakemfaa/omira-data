@@ -13,21 +13,26 @@ export type Series = {
   minutes: number
   notes: string
   creator: string
+  label?: string | null
+  people?: string | null
+  remind?: string | null
+  mark?: string | null
+  timed_at?: string | null
   schedule: Schedule
   skipped: number[]
 }
 function parse(row: any): Series {
   return { ...row, schedule: JSON.parse(row.schedule), skipped: JSON.parse(row.skipped) }
 }
-function seriesFor(category: string) {
-  return all('SELECT * FROM company_series WHERE workspace=? AND category=?', biz(), category).map(parse)
+function seriesFor(category?: string) {
+  return (category ? all('SELECT * FROM company_series WHERE workspace=? AND category=?', biz(), category) : all('SELECT * FROM company_series WHERE workspace=?', biz())).map(parse)
 }
 function* active(s: Series, from: number, through: number) {
   const skipped = new Set(s.skipped)
   for (const day of dates(s.schedule, from, through)) if (!skipped.has(day)) yield day
 }
 const at = (r: Schedule, n: number) => local(dayString(n) + 'T' + r.time)
-function occurrence(s: Series, n: number) {
+export function occurrence(s: Series, n: number) {
   const { schedule: r, skipped, ...fields } = s
   const start = at(r, n)
   return {
@@ -47,7 +52,7 @@ function occurrence(s: Series, n: number) {
     ends: start.plus({ minutes: s.minutes }).toUTC().toISO()!
   }
 }
-export function occurrences(category: string, from: string, end: string) {
+export function occurrences(category: string | undefined, from: string, end: string) {
   // Include overnight events overlapping the left edge, including on DST weekends.
   const lo = dayNumber(local(from).toISODate()!) - 2,
     hi = dayNumber(local(end).toISODate()!)

@@ -605,7 +605,7 @@ dialog::backdrop { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px
 
 /* Request an account: short steps, the rule under the password, and the big location button */
 .wiz { display: grid; gap: 18px; scroll-margin-top: 16px } .wiz-head { display: grid; gap: 10px } .wiz-head b { font-size: 18px } .wiz-count { color: var(--soft); font-size: 13.5px; font-weight: 600 }
-.wiz-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px } .wiz-bar span { height: 6px; border-radius: 99px; background: var(--line); transition: background .3s } .wiz-bar span.on { background: var(--brand); box-shadow: var(--glow-soft, none) }
+.wiz-bar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px } .wiz-bar span { height: 6px; border-radius: 99px; background: var(--line); transition: background .3s } .wiz-bar span.on { background: var(--brand); box-shadow: var(--glow-soft, none) }
 .wiz-nav { display: flex; gap: 10px; align-items: center; margin-top: 4px } .wiz-nav > :last-child { flex: 1 }
 .pw-rules { list-style: none; margin: -4px 0 0; padding: 12px 14px; display: grid; gap: 6px; border-radius: 12px; background: var(--glass, var(--raised)); border: 1px solid var(--line); font-size: 14px } .pw-rules li { display: flex; gap: 8px; align-items: baseline } .pw-rules li.soft { display: block } .pw-rules li > span[aria-hidden] { width: 16px; text-align: center; color: var(--soft) } .pw-rules li.ok { color: var(--good) } .pw-rules li.ok > span[aria-hidden] { color: var(--good) }
 .here-box { display: grid; gap: 8px; padding: 14px; border-radius: 14px; border: 1px dashed var(--line) }

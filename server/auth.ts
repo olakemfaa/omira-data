@@ -15,9 +15,9 @@ export const randomToken = () => randomBytes(32).toString('base64url')
 
 export type Actor = { userId: string; role: Role; name: string; email: string; grants: Record<ModuleKey, Level>; brainOff: ModuleKey[]; staffId: string | null; sessionId: string; csrf: string; ip: string; timezone: string }
 const NOTHING = Object.fromEntries(Object.keys(MODULES).map((k) => [k, 0])) as Record<ModuleKey, Level>
-export function grantsFor(u: { role: Role; grants?: string | null; id?: string }): Record<ModuleKey, Level> { if (u.role === 'owner') return GRANTS.owner; const g = { ...startsWith(u), ...(u.id&&u.id===setting('executive_admin_id',null)?{closing:3,cal_general:3,cal_meetings:3,cal_interviews:3}:{}), ...json<any>(u.grants, {}) }; g.watch = 0; if (u.role !== 'admin') g.team = 0; return g }
-/** A new account opens nothing until an admin turns it on. Somebody on the Nigerian team has the team clock-in from the first day. Only an Admin, whom the main admin chooses by name, starts with everything. */
-export const startsWith = (u: { role: Role; id?: string }): Record<ModuleKey, Level> => (u.role === 'admin' ? { ...GRANTS.admin } : ({ ...NOTHING, cal_holidays: 2, cal_birthdays: 2, teamclock: u.id && staffOf(u.id) ? 1 : 0 } as Record<ModuleKey, Level>))
+export function grantsFor(u: { role: Role; grants?: string | null; id?: string }): Record<ModuleKey, Level> { if (u.role === 'owner') return GRANTS.owner; const g = { ...startsWith(u), ...(u.id&&u.id===setting('executive_admin_id',null)?{closing:3,calendar:3}:{}), ...json<any>(u.grants, {}) }; g.watch = 0; if (u.role !== 'admin') g.team = 0; return g }
+/** A new account opens nothing until an admin turns it on, except the company calendar, which everybody has. Somebody on the Nigerian team has the team clock-in from the first day. Only an Admin, whom the main admin chooses by name, starts with everything. */
+export const startsWith = (u: { role: Role; id?: string }): Record<ModuleKey, Level> => (u.role === 'admin' ? { ...GRANTS.admin } : ({ ...NOTHING, calendar: 2, teamclock: u.id && staffOf(u.id) ? 1 : 0 } as Record<ModuleKey, Level>))
 export const staffOf = (userId: string) => one('SELECT id FROM staff WHERE user_id=? AND deleted_at IS NULL', userId)?.id ?? null
 export function asActor(u: any, ip = ''): Actor { return { userId: u.id, role: u.role, name: u.name, email: u.email, grants: grantsFor(u), brainOff: json(u.brain_off, []), staffId: staffOf(u.id), sessionId: '', csrf: '', ip, timezone: u.timezone ?? '' } }
 export const level = (a: Actor, m: ModuleKey): Level => {

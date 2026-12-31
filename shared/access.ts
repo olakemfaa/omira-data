@@ -11,9 +11,9 @@ export const PERSONAL = ['tasks', 'setterhub', 'daylog', 'pipeline', 'meetings',
 /** Written by a manager about somebody: with their own only, a person reads these and never changes them. */
 const READ_OWN = ['commissions', 'assistants', 'quality', 'checkins', 'staff_payments']
 /** Private or about money. They are only ever opened one by one. */
-export const PRIVATE = ['inbox', 'closing', 'cal_interviews', 'cal_meetings', 'staff', 'staff_payments', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'approved_vas', 'shortlists', 'documents', 'connections', 'settings', 'team']
+export const PRIVATE = ['inbox', 'closing', 'staff', 'staff_payments', 'payarchive', 'client_payments', 'expenses', 'ops_stats', 'commissions', 'checkins', 'misconduct', 'approved_vas', 'shortlists', 'documents', 'connections', 'settings', 'team']
 /** Nothing on these pages can be changed, so there is no "can edit". */
-const LOOK: Record<string, number> = { cal_holidays: 2, cal_birthdays: 2, stats: 1, map: 2, scoreboard: 2, setterreports: 2, winning: 2 }
+const LOOK: Record<string, number> = { stats: 1, map: 2, scoreboard: 2, setterreports: 2, winning: 2 }
 /** Tools that are used rather than edited: hidden, or theirs to use. */
 const TOOL: Record<string, number> = { chat: 3, brain: 1, dialer: 3 }
 
@@ -23,7 +23,7 @@ export const PAGE_GROUPS: [string, PageRow[]][] = AREAS.map(([title, keys]) => [
 
 const at = (g: Grants, k: string) => g[k] ?? 0
 export const choicesOf = (r: PageRow, now?: Choice): [Choice, string][] => {
-  const all: [Choice, string][] = [['hidden', 'Hidden'], ['see', 'Can see'], ['edit', r.key in TOOL ? 'Can use' : 'Can edit']]
+  const all: [Choice, string][] = [['hidden', 'Hidden'], ['see', 'Can see'], ['edit', r.key === 'calendar' ? 'Can see and post' : r.key in TOOL ? 'Can use' : 'Can edit']]
   return all.filter(([c]) => c === now || !(c === 'edit' && r.key in LOOK) && !(c === 'see' && r.key in TOOL))
 }
 export function choiceOf(r: PageRow, g: Grants): Choice {
@@ -66,6 +66,7 @@ export const setScope = (r: PageRow, all: boolean, g: Grants, was: Grants): Gran
 /** What a choice really opens, in a few words, where the choice alone would not say it. */
 export function meaning(r: PageRow, g: Grants): string {
   const c = choiceOf(r, g), all = everyone(r, g)
+  if (r.key === 'calendar') return c === 'edit' ? 'Adds meetings and chooses who sees each one' : c === 'see' ? 'What is posted for everyone or for them, days off, holidays and birthdays' : ''
   if (r.key === 'teamclock') return c === 'edit' ? 'Clocks in, and can correct everyone’s times' : c === 'see' ? 'Clocks in and sees who is working' : ''
   if (r.key === 'staff') return c === 'edit' ? 'Private details of the whole team' : c === 'see' ? 'Names, photos and job titles only' : ''
   if (r.key === 'scoreboard') return all === null ? '' : all ? 'Every number of every setter' : 'The rankings, and the details of their own numbers only'

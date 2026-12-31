@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS company_series(
   notes TEXT, creator TEXT, schedule TEXT NOT NULL, skipped TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS series_category ON company_series(workspace,category);
+CREATE TABLE IF NOT EXISTS company_off(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, title TEXT, holiday TEXT, first_day TEXT NOT NULL, last_day TEXT NOT NULL, yearly INTEGER DEFAULT 0, ended INTEGER, skipped TEXT, creator TEXT, saved_at TEXT);
 CREATE TABLE IF NOT EXISTS care_checks(workspace TEXT,client_id TEXT,step TEXT,at TEXT,editor TEXT,rating INTEGER,note TEXT,PRIMARY KEY(workspace,client_id,step));
 CREATE TABLE IF NOT EXISTS objection_uses(workspace TEXT,call_id TEXT,lead_id TEXT,answer TEXT,at TEXT,PRIMARY KEY(workspace,call_id,answer));
 CREATE INDEX IF NOT EXISTS objection_lead ON objection_uses(workspace,lead_id,at);
@@ -145,13 +146,13 @@ CREATE INDEX IF NOT EXISTS document_log_doc ON document_log(doc_id, what, at);
 CREATE INDEX IF NOT EXISTS document_log_at ON document_log(at);
 `
 /** Columns that came after the first version. */
-const LATER: Record<string, string[]> = { dial_sessions: ['test_number TEXT'], clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT', 'out_due_at TEXT', 'out_late_min INTEGER'], finds: ['zip_codes TEXT', 'prepared_for TEXT', 'deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT', 'run_id TEXT', 'auto INTEGER', 'hold INTEGER'], update_runs: ['kind TEXT'], film_marks: ['logo TEXT'], users: ['zone_seen TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER', 'site TEXT', 'nk TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'], calls: ['zoom_correlation TEXT','zoom_owner TEXT','zoom_cleared_by TEXT','zoom_cleared_at TEXT','zoom_caution INTEGER','end_source TEXT','zoom_checked_at TEXT','zoom_recovery TEXT','deliverables TEXT', 'got_booking INTEGER', 'got_callback INTEGER'], mail_sent: ['email TEXT'], outbox: ['from_addr TEXT', 'step TEXT'], hiring_checks: ['sheet_id TEXT', 'v INTEGER'], job_ads: ['way TEXT', 'src TEXT'] }
+const LATER: Record<string, string[]> = { company_events: ['label TEXT', 'people TEXT', 'remind TEXT', 'mark TEXT', 'timed_at TEXT'], company_series: ['label TEXT', 'people TEXT', 'remind TEXT', 'mark TEXT', 'timed_at TEXT'], dial_sessions: ['test_number TEXT'], clock: ['calling INTEGER', 'note TEXT', 'auto_out INTEGER', 'fixed_by TEXT', 'photo_in TEXT', 'photo_out TEXT', 'due_at TEXT', 'late_min INTEGER', 'was TEXT', 'out_due_at TEXT', 'out_late_min INTEGER'], finds: ['zip_codes TEXT', 'prepared_for TEXT', 'deeper INTEGER DEFAULT 0', 'deep TEXT', 'sheet_id TEXT', 'merged TEXT', 'run_id TEXT', 'auto INTEGER', 'hold INTEGER'], update_runs: ['kind TEXT'], film_marks: ['logo TEXT'], users: ['zone_seen TEXT'], sheets: ['refreshed_at TEXT', 'refresh TEXT'], found: ['deep TEXT', 'email_from TEXT', 'person_from TEXT', 'email_score INTEGER', 'person_score INTEGER', 'email_check TEXT', 'guess TEXT', 'cands TEXT', 'mail_todo INTEGER', 'take INTEGER', 'site TEXT', 'nk TEXT'], tokens: ['kind_of TEXT', 'job_title TEXT', 'department TEXT'], calls: ['zoom_correlation TEXT','zoom_owner TEXT','zoom_cleared_by TEXT','zoom_cleared_at TEXT','zoom_caution INTEGER','end_source TEXT','zoom_checked_at TEXT','zoom_recovery TEXT','deliverables TEXT', 'got_booking INTEGER', 'got_callback INTEGER'], mail_sent: ['email TEXT'], outbox: ['from_addr TEXT', 'step TEXT'], hiring_checks: ['sheet_id TEXT', 'v INTEGER'], job_ads: ['way TEXT', 'src TEXT'] }
 const EXTRA: Record<string, string[]> = { approved_vas: ['photo TEXT', 'video_id TEXT', 'cv_id TEXT', 'carried TEXT'], interviews: ['file_id TEXT', 'segments TEXT', 'transcript TEXT', 'heard TEXT', 'ai_state TEXT', 'ai_note TEXT', 'ai TEXT', 'scored_at TEXT', 'scored_by TEXT'], proposals: ['lat REAL', 'lon REAL', 'pinned INTEGER'], leads: ['phone_norm TEXT', 'lat REAL', 'lon REAL', 'extra TEXT', 'row_no INTEGER', 'guess TEXT'], clients: ['lat REAL', 'lon REAL', 'pinned INTEGER'], followups: ['last_call TEXT', 'step INTEGER'], meetings: ['next_meeting_id TEXT', 'no_remind INTEGER'], tasks: ['meeting_id TEXT', 'about TEXT'], client_reports: ['lines TEXT', 'edited INTEGER'], staff: ['lat REAL', 'lon REAL', 'pinned INTEGER', 'applicant_id TEXT', 'photo TEXT', 'agreement_id TEXT', 'agreement_at TEXT', 'pay_period TEXT'], applicants: ['lat REAL', 'lon REAL', 'answers TEXT', 'visitor_id TEXT', 'ip TEXT', 'place TEXT', 'device TEXT', 'ai_note TEXT'] }
 export function database() {
   if (db) return inIcl() ? (icl ??= openWorkspace(config.dbFile)) : db
   const d = new DatabaseSync(config.dbFile); d.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=8000; PRAGMA cache_size=-32000;'); zoneSql(d)
   d.exec('BEGIN IMMEDIATE'); try {
-    d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city', 'emergency_name', 'emergency_phone', 'emergency_relation', 'address', 'state', 'lat', 'lon', 'birthday', 'whatsapp', 'telegram', 'emergency2_name', 'emergency2_phone', 'emergency2_relation', 'photo']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
+    d.exec(FIXED); { const have = new Set(d.prepare('PRAGMA table_info(account_requests)').all().map((c: any) => c.name)); for (const c of ['job_title', 'city', 'emergency_name', 'emergency_phone', 'emergency_relation', 'address', 'state', 'lat', 'lon', 'birthday', 'whatsapp', 'telegram', 'emergency2_name', 'emergency2_phone', 'emergency2_relation', 'photo', 'gender', 'work_days', 'work_start', 'work_end', 'work_zone']) if (!have.has(c)) d.exec(`ALTER TABLE account_requests ADD COLUMN ${c} TEXT`) }
     // The type was called "Office staff", then "Omira office staff". It is "Omira Staff" since December 22, 2026.
     for (const [t, c] of [['staff', 'kind'], ['tokens', 'kind_of'], ['staff', 'job_title'], ['tokens', 'job_title'], ['account_requests', 'job_title']]) try { d.exec(`UPDATE ${t} SET ${c}='Omira Staff' WHERE ${c} IN ('Office staff','Omira office staff')`) } catch { /* a table not made yet */ }
     // Everybody on the team is an Agent until an admin chooses another level.
@@ -176,7 +177,7 @@ export function database() {
       CREATE INDEX IF NOT EXISTS commissions_month ON commissions(month, user_id)`)
     // Which entry in the payment tracker paid each commission.
     if (!d.prepare('PRAGMA table_info(commissions)').all().some((c: any) => c.name === 'payment_id')) d.exec('ALTER TABLE commissions ADD COLUMN payment_id TEXT')
-    salesGrants(d); statsGrants(d); boardGrants(d); payGrants(d); guideGrants(d)
+    salesGrants(d); statsGrants(d); boardGrants(d); payGrants(d); guideGrants(d); calendarGrants(d)
     // Work lists for the background mailbox check and scoring. Without these, every round read the whole database and froze the site (2026-12-19).
     // Each WHERE must stay word for word the same as the query in mailcheck.ts, or SQLite will not use the index.
     d.exec(`CREATE INDEX IF NOT EXISTS found_mail_todo ON found(find_id, k) WHERE mail_todo=1;
@@ -252,6 +253,24 @@ function guideGrants(d: DatabaseSync) {
   if (d.prepare("SELECT 1 x FROM settings WHERE key='grants_guide_v1'").get()) return
   for (const u of d.prepare("SELECT id, grants FROM users WHERE role NOT IN ('owner','admin')").all() as any[]) { let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { continue } if (g.guide !== undefined || !((g.setterhub ?? 0) >= 1 || (g.dialer ?? 0) >= 2)) continue; g.guide = 1; d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id) }
   d.exec("INSERT INTO settings (key, value) VALUES ('grants_guide_v1','true')")
+}
+/** Once, on December 31, 2026, the five calendar permissions became one that everybody has. Whoever could add events still can.
+ *  What is already on the calendar stays with the people who could see it, until somebody chooses otherwise. */
+function calendarGrants(d: DatabaseSync) {
+  if (d.prepare("SELECT 1 x FROM settings WHERE key='grants_calendar_v1'").get()) return
+  let boss = ''; try { boss = JSON.parse(String(d.prepare("SELECT value FROM settings WHERE key='executive_admin_id'").get()?.value ?? 'null')) ?? '' } catch { /* none was chosen */ }
+  const kinds = ['general', 'meetings', 'interviews'], could: Record<string, string[]> = { general: [], meetings: [], interviews: [] }
+  for (const u of d.prepare("SELECT id, status, grants FROM users WHERE role NOT IN ('owner','admin')").all() as any[]) {
+    let g: any = {}; try { g = JSON.parse(u.grants || '{}') ?? {} } catch { /* nothing readable was saved */ }
+    const at = (k: string) => Number(g['cal_' + k] ?? (u.id === boss ? 3 : 0))
+    if (u.status === 'active') for (const k of kinds) if (at(k) >= 2) could[k]!.push(u.id)
+    if (kinds.some((k) => at(k) >= 3)) g.calendar = 3
+    for (const k of Object.keys(g)) if (/^(view:)?cal_/.test(k)) delete g[k]
+    if (u.grants) d.prepare('UPDATE users SET grants=? WHERE id=?').run(JSON.stringify(g), u.id)
+  }
+  const label: Record<string, string | null> = { general: null, meetings: 'meeting', interviews: 'interview' }, at = new Date().toISOString()
+  for (const t of ['company_events', 'company_series']) for (const k of kinds) d.prepare(`UPDATE ${t} SET people=?, label=?, mark=id, timed_at=? WHERE category=?`).run(JSON.stringify(could[k]), label[k] ?? null, at, k)
+  d.exec("INSERT INTO settings (key, value) VALUES ('grants_calendar_v1','true')")
 }
 /** Adds a column for every field that has none yet. Nothing is ever removed. */
 export function addColumns() { const d = db ?? (database(), db!); let added = 0; for (const r of RESOURCES) { const have = new Set(d.prepare(`PRAGMA table_info(${r.key})`).all().map((c: any) => c.name)); for (const f of r.fields) if (!have.has(f.k) && /^[a-z0-9_]+$/.test(f.k)) { d.exec(`ALTER TABLE ${r.key} ADD COLUMN ${f.k} ${numeric.has(f.t) ? 'REAL' : 'TEXT'}`); added++ } } if (added) { prepareWorkspace(d); icl?.close(); icl = null; cache.clear(); cachedFor = null } }

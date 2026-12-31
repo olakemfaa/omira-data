@@ -2,6 +2,16 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## One company calendar, and no half-finished accounts · December 31, 2026 (Claude)
+
+- **One permission, "Company calendar"** (`calendar`): hidden, can see, can see and post. On for every account by default (`startsWith` in `server/auth.ts`), and it can be turned off. The five `cal_` permissions are gone; `grants_calendar_v1` in `server/db.ts` moved them once and kept each old event with the people who could see it.
+- **Posts** (`server/calendar.ts`): `people` is null for everybody or a list of user ids. It has no default, so an old open page can never post to everybody by accident. Posters change their own posts; the owner and admins see and change all.
+- **Colors** are named by the main admins (Calendar settings). The label `interview` still stops two interviews from overlapping, because clients book from a shortlist.
+- **Reminders** (`server/calendar-remind.ts`, every minute): usual times 1 hour and 10 minutes before, or own times for each event. `mark` and `timed_at` keep an edited event from reminding twice.
+- **Days off** (`server/offdays.ts`, table `company_off`): holidays once or every year, and own dates. On those days nobody is late, no daily report is asked for, repeating meetings rest, and clients and website visitors cannot book.
+- **Accounts:** picture, gender, birthday, WhatsApp, Telegram, home, emergency contact, job, working days and hours are needed before a request or an invitation goes through (`shared/hours.ts`, `leftToDo` in `server/accounts.ts`). Whoever misses one is asked when they next open the app. Somebody fills in their own hours only while they are empty; after that an admin changes them. Assistants with a client shift are not asked. Bank details and the signed agreement can still wait.
+- Checks: `tests/calendar.test.ts`, `tests/joining.test.ts`, and `tests/calendar.try.ts` in a browser.
+
 ## Their details, video and CV follow them by themselves · December 28, 2026 (Claude)
 
 - Ola's rule: once somebody applied, nobody types or uploads anything about them again. `carry(vaId)` in `server/fromapplication.ts` brings everything from the application to the Approved VA. It runs when they are approved or added by hand, when the application, its files, its answers or an interview change, when they go onto a shortlist, and for everybody at the start and every hour (`carryAll`).

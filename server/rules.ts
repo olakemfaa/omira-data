@@ -1,4 +1,5 @@
 import { available } from './call-work.ts'
+import { closedOn } from './offdays.ts'
 // What happens on its own when something is saved, plus the live naira rate and the timed reminders.
 import { workspace, inIcl } from './workspace-db.ts'
 import { AppError, config, log } from './config.ts'
@@ -113,7 +114,7 @@ export function remind() {
   weeklyReports()
   if (L.hour >= 9) { latePayments(d); for (const s of all("SELECT id, name FROM staff WHERE SUBSTR(birthday,6)=? AND status<>'Former' AND deleted_at IS NULL", d.slice(5))) notify(peopleWith('staff', 3), { title: 'Birthday today', body: `Wish ${s.name} a happy birthday.`, link: `/r/staff/${s.id}`, kind: 'people', once: `bday:${s.id}:${d}` }) }
   reportReminders()
-  if (L.weekday <= 5 && L.hour === 17 && L.minute >= 30) for (const u of all("SELECT * FROM users WHERE status='active' AND role<>'owner'")) if (grantsFor(u as any).reports >= 1 && !one('SELECT 1 x FROM daily_reports WHERE user_id=? AND report_date=? AND deleted_at IS NULL', u.id, d)) notify(u.id, { title: 'Send your daily report', body: 'It takes about two minutes.', link: '/team/reports', kind: 'task', once: `report:${d}` })
+  if (L.weekday <= 5 && L.hour === 17 && L.minute >= 30 && !closedOn(d)) for (const u of all("SELECT * FROM users WHERE status='active' AND role<>'owner'")) if (grantsFor(u as any).reports >= 1 && !one('SELECT 1 x FROM daily_reports WHERE user_id=? AND report_date=? AND deleted_at IS NULL', u.id, d)) notify(u.id, { title: 'Send your daily report', body: 'It takes about two minutes.', link: '/team/reports', kind: 'task', once: `report:${d}` })
   for (const c of all('SELECT c.*, s.name FROM clock c LEFT JOIN staff s ON s.id=c.staff_id WHERE c.ended_at IS NULL AND COALESCE(c.calling,0)=0 AND c.started_at<?', ago(60 * 12))) notify([c.user_id, ...peopleWith('worklog', 3)], { title: 'Still clocked in after 12 hours', body: c.name ?? 'Assistant', link: '/ops/worklog', kind: 'ops', once: `clock:${c.id}` })
   if (L.hour === 3) { run('DELETE FROM usage_limits WHERE reset_at<?', t); run('DELETE FROM sessions WHERE expires_at<?', t); run('DELETE FROM notifications WHERE at<?', ago(60 * 24 * 90)) }
 }

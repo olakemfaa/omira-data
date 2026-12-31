@@ -4,6 +4,8 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'calendar-simple', on: '2026-12-31', page: '/company-calendar', needs: ['calendar', 2], title: 'One calendar for the whole team', text: 'Meetings, days off, holidays and birthdays are all here, in your own time too. Turn on notifications on your phone to be reminded before each one.' },
+  { id: 'calendar-post', on: '2026-12-31', page: '/company-calendar', needs: ['calendar', 3], title: 'Post for everyone, or for some', text: 'When you add an event, choose its color, who sees it, and when their phones are reminded.' },
   { id: 'clock-in-back', on: '2026-12-30', page: '/team/clock', needs: ['teamclock', 1], title: 'Clock in and out here', text: 'Take a picture to clock in when you start, and clock out when you finish. Coming in late or clocking out late shows here with the minutes, and the whole team sees it.' },
   { id: 'school-question', on: '2026-12-30', page: '/r/applicants', needs: ['candidates', 1], title: 'Which school they went to', text: 'Applicants who are graduates now choose their school from a list they can search, or type it. It shows on their application and follows them to Approved VAs.' },
   { id: 'form-script', on: '2026-12-30', page: '/forms', needs: ['forms', 2], title: 'A script inside a form', text: 'A text note can be a script that people read out loud: large letters, one phrase on each line, and short pauses marked. It stays on the screen while they record on a computer.' },
