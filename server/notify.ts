@@ -9,16 +9,20 @@ let ready: { pub: string; subject: string } | null = null
 function keys() { if (ready) return ready; let k = setting<any>('push_keys', null); if (!k) { const g = webpush.generateVAPIDKeys(); k = { pub: g.publicKey, priv: seal(g.privateKey) }; saveSetting('push_keys', k) } ready = { pub: k.pub, subject: config.publicUrl || 'https://omirastaffing.com' }; webpush.setVapidDetails(ready.subject, k.pub, unseal(k.priv)); return ready }
 export const pushKey = () => keys().pub
 const hostOf = (url: string) => { try { return new URL(url).host } catch { return '?' } }
-export function subscribe(userId: string, s: { endpoint: string; keys: any }, device: string) { if (!/^https:\/\/[\w.-]+\.(push\.apple\.com|googleapis\.com|mozilla\.com|windows\.com|notify\.windows\.com)\//.test(s.endpoint)) { log('warn', 'a device could not be signed up for notifications: its push address was not recognised', { host: hostOf(s.endpoint) }); return false } run('DELETE FROM push_subs WHERE endpoint=?', s.endpoint); insert('push_subs', { id: uuid(), user_id: userId, endpoint: s.endpoint, keys: s.keys, device, created_at: now() }); log('info', 'a device was signed up for notifications', { host: hostOf(s.endpoint), device }); return true }
-type SendResult = { host: string; ok: boolean; status?: number; error?: string }
+/** The end of a push address: enough for a phone to find itself in the list, without showing the address. */
+const tail = (endpoint: string) => endpoint.slice(-12)
+export const devicesOf = (userId: string) => all('SELECT id, device, created_at, last_ok, endpoint FROM push_subs WHERE user_id=?', userId).map(({ endpoint, ...d }) => ({ ...d, tail: tail(endpoint) }))
+/** `was` is the address this phone had before it was signed up afresh. */
+export function subscribe(userId: string, s: { endpoint: string; keys: any; was?: string }, device: string) { if (!/^https:\/\/[\w.-]+\.(push\.apple\.com|googleapis\.com|mozilla\.com|windows\.com|notify\.windows\.com)\//.test(s.endpoint)) { log('warn', 'a device could not be signed up for notifications: its push address was not recognised', { host: hostOf(s.endpoint) }); return false } run('DELETE FROM push_subs WHERE endpoint=?', s.endpoint); if (s.was) run('DELETE FROM push_subs WHERE endpoint=? AND user_id=?', s.was, userId); insert('push_subs', { id: uuid(), user_id: userId, endpoint: s.endpoint, keys: s.keys, device, created_at: now() }); log('info', 'a device was signed up for notifications', { host: hostOf(s.endpoint), device }); return true }
+type SendResult = { host: string; tail?: string; ok: boolean; status?: number; error?: string }
 async function push(userId: string, p: object): Promise<SendResult[]> {
   let subject = ''
   try { subject = keys().subject } catch (e: any) { log('error', 'notifications are not set up: the signing keys could not be loaded', { error: String(e?.message || e) }); return [{ host: '-', ok: false, error: 'keys: ' + String(e?.message || e) }] }
   const out: SendResult[] = []
   for (const s of all('SELECT * FROM push_subs WHERE user_id=?', userId)) {
     const host = hostOf(s.endpoint)
-    try { await webpush.sendNotification({ endpoint: s.endpoint, keys: json(s.keys, {} as any) }, JSON.stringify(p), { TTL: 3600, urgency: 'high' }); run('UPDATE push_subs SET last_ok=?, fails=0 WHERE id=?', now(), s.id); out.push({ host, ok: true }) }
-    catch (e: any) { const status = e.statusCode ?? 0, error = String(e.body || e.message || e).replace(/\s+/g, ' ').slice(0, 180); if (status === 404 || status === 410 || s.fails > 8) run('DELETE FROM push_subs WHERE id=?', s.id); else run('UPDATE push_subs SET fails=fails+1 WHERE id=?', s.id); log('warn', 'a phone notification was not delivered', { host, code: status, error, subject }); out.push({ host, ok: false, status, error }) }
+    try { await webpush.sendNotification({ endpoint: s.endpoint, keys: json(s.keys, {} as any) }, JSON.stringify(p), { TTL: 3600, urgency: 'high' }); run('UPDATE push_subs SET last_ok=?, fails=0 WHERE id=?', now(), s.id); out.push({ host, tail: tail(s.endpoint), ok: true }) }
+    catch (e: any) { const status = e.statusCode ?? 0, error = String(e.body || e.message || e).replace(/\s+/g, ' ').slice(0, 180); if (status === 404 || status === 410 || s.fails > 8) run('DELETE FROM push_subs WHERE id=?', s.id); else run('UPDATE push_subs SET fails=fails+1 WHERE id=?', s.id); log('warn', 'a phone notification was not delivered', { host, code: status, error, subject }); out.push({ host, tail: tail(s.endpoint), ok: false, status, error }) }
   }
   return out
 }
@@ -43,5 +47,5 @@ export function notify(to: string | null | undefined | (string | null | undefine
     if (n.must || json<any>(u.prefs, {}).push?.[n.kind] !== false) void push(id, { title: inIcl() ? 'icL · ' + n.title : n.title, body: n.body ?? '', link: inIcl() ? (n.link ?? '/') + ((n.link ?? '').includes('?') ? '&' : '?') + 'workspace=icl' : n.link ?? '/', tag: n.once })
   }
 }
-export const testPush = async (userId: string) => { const results = await push(userId, { title: 'OMIRA DATA', body: 'Notifications are working on this device.', link: '/notifications' }); return { devices: all('SELECT device, last_ok, fails FROM push_subs WHERE user_id=?', userId), results } }
+export const testPush = async (userId: string, test?: string) => { const results = await push(userId, { title: 'OMIRA DATA', body: 'Notifications are working on this device.', link: '/notifications', test }); log('info', 'a test notification was sent', { devices: results.length, accepted: results.filter((r) => r.ok).length }); return { devices: all('SELECT device, last_ok, fails FROM push_subs WHERE user_id=?', userId), results } }
 export const admins = () => all("SELECT id FROM users WHERE role IN ('owner','admin') AND status='active'").map((u) => u.id as string)

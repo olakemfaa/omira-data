@@ -63,6 +63,23 @@ try {
   const btn = p2.getByRole('button', { name: /Turn on for this device/i })
   if (await btn.isVisible().catch(() => false)) { await btn.click(); let t = 0; while (subsFor(id).length === 0 && t++ < 20) await p2.waitForTimeout(250) }
   check(subsFor(id).length === 1, 'the "Turn on for this device" button signs the device up')
+  const before = subsFor(id)[0].endpoint; await btn.click(); { let t = 0; while (subsFor(id)[0]?.endpoint === before && t++ < 20) await p2.waitForTimeout(250) }
+  check(subsFor(id).length === 1 && subsFor(id)[0].endpoint !== before, 'pressing it again replaces the old sign-up with a fresh one')
+  await p2.getByText('(this device)').waitFor({ timeout: 5000 }).catch(() => undefined)
+  check(await p2.getByText('(this device)').count() === 1, 'the list says which device this is')
+
+  // 4) The test says how far it got. Google's answer is stood in for; the message itself is really delivered to the service worker.
+  const cdp = await c2.newCDPSession(p2); let reg = ''; cdp.on('ServiceWorker.workerRegistrationUpdated', (e: any) => { reg = e.registrations.at(-1)?.registrationId ?? reg }); await cdp.send('ServiceWorker.enable')
+  const send = p2.getByRole('button', { name: 'Send a test' }); let mode = 'arrive'
+  await p2.route('**/api/push/test', async (r) => {
+    const tail = subsFor(id)[0].endpoint.slice(-12), test = r.request().postDataJSON().test
+    if (mode === 'arrive') await cdp.send('ServiceWorker.deliverPushMessage', { origin: url, registrationId: reg, data: JSON.stringify({ title: 'OMIRA DATA', body: 'test', test }) })
+    await r.fulfill({ json: { results: mode === 'other' ? [{ host: 'x', tail: 'another-one1', ok: true }] : [{ host: 'fcm.googleapis.com', tail, ok: mode !== 'refuse', status: mode === 'refuse' ? 403 : undefined }] } })
+  })
+  for (const [m, words] of [['arrive', 'The test reached this device'], ['refuse', 'The notification service did not accept the test'], ['other', 'This device is not signed up yet'], ['lose', 'it did not arrive in 15 seconds']] as const) {
+    mode = m; await send.click(); check(await p2.getByText(words).waitFor({ timeout: 22_000 }).then(() => true, () => false), `a test that ends as "${m}" says: ${words}`)
+    if (m === 'arrive') { const n = await p2.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((x: any) => x.badge)); check(n.some((b) => b.endsWith('/badge-96.png')), 'the pop-up is really shown, with the see-through icon'); if (process.env.SHOT) await p2.getByText(words).locator('xpath=ancestor::section|ancestor::div[contains(@class,"card")]').last().screenshot({ path: process.env.SHOT }).catch(() => p2.screenshot({ path: process.env.SHOT })) }
+  }
   await c2.close()
 } finally {
   await browser.close(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true })
