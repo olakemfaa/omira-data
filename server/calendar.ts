@@ -264,6 +264,8 @@ export function calendarRoutes(route: Route) {
       const x = find(q.body.id, q.body.series)
       if (!edits(a, x)) throw denied('Only whoever posted this, or a main admin, can remove it.')
       remove(x, q.body.id)
+      // A day of it that was changed on its own goes too.
+      if (x.whole && x.series) run('DELETE FROM company_events WHERE workspace=? AND mark=?', biz(), x.mark || x.series.id)
       q.note({ target: x.title })
       const next = x.whole && x.series ? upcoming(x.series) : x.starts
       if (next && next > now()) notify(audience(x), { title: 'Called off: ' + x.title, body: (tz) => (x.whole && x.series ? repeats(x.series) + '. None of them will take place.' : saysWhen(next)(tz)), link: link(next), kind: 'calendar', except: a.userId, must: true })

@@ -39,6 +39,13 @@ function fresh(day: string) {
   return { startDate: today, time: `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}` }
 }
 
+/** Asks before anything comes off the calendar. A repeating event asks which: this one, or all of them. */
+export function DeleteEvent({ x, onClose, onGone }: { x: any; onClose: () => void; onGone: () => void }) {
+  const [busy, act] = useAct(), away = (series: boolean) => act(async () => { await api('POST', '/api/company-calendar/delete', { id: x.id, series }); onGone() }, 'Deleted')
+  if (!x.series) return <Confirm title={`Delete "${x.title}"?`} text="It comes off the calendar. If it has not started yet, everybody who could see it is told." yes="Delete" risk onYes={async () => { await api('POST', '/api/company-calendar/delete', { id: x.id, series: false }); onGone() }} onClose={onClose} />
+  return <Dialog title={`Delete "${x.title}"?`} text="This event repeats. Delete one day, or all of it at once? Everybody who could see it is told." onClose={onClose} foot={<Button onClick={onClose}>Cancel</Button>}><div className="stack tight"><Button kind="risk" wide busy={busy} onClick={() => away(false)}>Only {sayDay(x.local.slice(0, 10))}</Button><Button kind="risk" wide busy={busy} onClick={() => away(true)}>All the repeated events</Button></div></Dialog>
+}
+
 export function EventForm({ old, day, setup, onClose, onSaved, onColors }: { old?: any; day: string; setup: Setup; onClose: () => void; onSaved: (day?: string) => void; onColors: () => void }) {
   const [v, setV] = useState<any>(() => ({ title: old?.title ?? '', minutes: old?.minutes ?? 30, notes: old?.notes ?? '', label: old ? old.label : setup.labels[0]?.id ?? null, people: old?.people ?? null, remind: old?.remind ?? null, ...(old ? from(old, false) : { series: false, pattern: 'Once', ordinal: 0, until: '', ...fresh(day) }) }))
   const [busy, act] = useAct(), [gone, setGone] = useState(false), put = (o: any) => setV((x: any) => ({ ...x, ...o }))
@@ -50,8 +57,8 @@ export function EventForm({ old, day, setup, onClose, onSaved, onColors }: { old
     const r = await api('POST', '/api/company-calendar', { id: old?.id, title: v.title, label: v.label, people: only, remind: v.remind, notes: v.notes, minutes: v.minutes, series: v.series, ...rule })
     onSaved(r.firstDay)
   }, old ? 'Saved' : 'Added to the calendar')
-  if (gone) return <Confirm title={v.series ? 'Remove every one of these?' : 'Remove this event?'} text={v.series ? 'All of them come off the calendar, and everybody who could see it is told.' : 'It comes off the calendar, and everybody who could see it is told.'} yes="Remove it" risk onYes={async () => { await api('POST', '/api/company-calendar/delete', { id: old.id, series: v.series }); onSaved() }} onClose={() => setGone(false)} />
-  return <Dialog title={old ? 'Change event' : 'Add event'} onClose={onClose} foot={<>{old && <Button kind="risk" onClick={() => setGone(true)}>Remove</Button>}<span className="grow soft" aria-live="polite">{wrong}</span><Button kind="main" busy={busy} disabled={!!wrong} onClick={save}>{old ? 'Save' : 'Add event'}</Button></>}>
+  if (gone) return <DeleteEvent x={old} onClose={() => setGone(false)} onGone={() => onSaved()} />
+  return <Dialog title={old ? 'Change event' : 'Add event'} onClose={onClose} foot={<>{old && <Button kind="risk" onClick={() => setGone(true)}>Delete</Button>}<span className="grow soft" aria-live="polite">{wrong}</span><Button kind="main" busy={busy} disabled={!!wrong} onClick={save}>{old ? 'Save' : 'Add event'}</Button></>}>
     <div className="stack cal-form">
       <Text label="Title" value={v.title} maxLength={160} autoFocus={!old} onChange={(title) => put({ title })} placeholder="Sales meeting" />
       {old?.series && <Seg label="What to change" value={v.series ? 'all' : 'one'} options={[['one', 'Only this one'], ['all', 'Every one of them']]} onChange={(x) => put(from(old, x === 'all'))} />}

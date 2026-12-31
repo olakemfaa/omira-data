@@ -74,7 +74,7 @@ test('a repeating meeting reminds every time, and one changed day keeps its own'
   for (const d of ['17', '18']) { mock.timers.setTime(Date.parse(`2027-03-${d}T11:00:30Z`)); calendarBeat(); calendarBeat() } assert.equal(told(cat).filter((x) => /in 1 hour/.test(x.title)).length, 2)
   // The title of one day is changed after its reminder went: it does not go again.
   const x = (await events(ann)).find((y) => y.local.startsWith('2027-03-18')); ok(await req(ann, 'POST', U, post({ id: x.id, title: 'With guests', startDate: '2027-03-18', time: '08:00' }))); mock.timers.setTime(Date.parse('2027-03-18T11:02:00Z')); calendarBeat(); assert.equal(told(cat).length, 2)
-  ok(await req(ann, 'POST', U + '/delete', { id: (await events(ann)).find((y) => y.series).id, series: true })); assert.match(told(cat).at(-1).title, /^Called off/)
+  ok(await req(ann, 'POST', U + '/delete', { id: (await events(ann)).find((y) => y.series).id, series: true })); assert.match(told(cat).at(-1).title, /^Called off/); assert.equal((await events(ann)).length, 0, 'all of it goes at once, with the day that was changed on its own')
 })
 test('days off: a holiday once or every year, own days, and what stops on them', async () => {
   assert.deepEqual(holidaysOf(2027).get('Thanksgiving · US')!.days, ['2027-11-25']); assert.deepEqual(holidaysOf(2028).get('Thanksgiving · US')!.days, ['2028-11-23']); assert.equal(holidaysOf(2027).get('Christmas Day · US & Nigeria')!.days.length, 1)
