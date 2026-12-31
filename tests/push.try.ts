@@ -67,6 +67,21 @@ try {
   await box.getByRole('switch', { name: /^Payments/ }).tap(); check(await until(() => prefs().money === false), 'one kind of notification can be turned off'); await box.getByRole('button', { name: 'Turn all on' }).tap(); check(await until(() => prefs().money === true), 'and all of them on again')
   check(!(await box.getByRole('switch', { name: /^Client shortlists/ }).isVisible().catch(() => false)), 'a setter does not see the shortlist switch'); await p2.waitForTimeout(500); await me.tap(); await until(() => state() === 1)
   check(subscribe(id, { endpoint: subsFor(id)[0]!.endpoint, keys: {} }, 'x') && state() === 1, 'opening the app does not turn a device back on by itself'); check(subscribe(id, { endpoint: subsFor(id)[0]!.endpoint, keys: {} }, 'x', true) && state() === 0, 'the switch does')
+  // The checks above changed the row by hand, so the panel is opened again on a clean sign-up.
+  const old = subsFor(id)[0]!.endpoint; if (await me.isChecked()) await me.tap(); await until(() => state() === 1); await p2.waitForTimeout(400); await me.tap(); check(await until(() => subsFor(id).length === 1 && subsFor(id)[0]!.endpoint !== old && state() === 0), 'turning this device on replaces an old sign-up with a fresh one'); await p2.waitForTimeout(500)
+
+  // 4) The test says how far it got. Google's answer is stood in for; the message itself is really delivered to the service worker.
+  const cdp = await c2.newCDPSession(p2); let reg = ''; cdp.on('ServiceWorker.workerRegistrationUpdated', (e: any) => { reg = e.registrations.at(-1)?.registrationId ?? reg }); await cdp.send('ServiceWorker.enable')
+  const send = box.getByRole('button', { name: 'Send me a test' }); let mode = 'arrive'
+  await p2.route('**/api/push/test', async (r) => {
+    const tail = subsFor(id)[0].endpoint.slice(-24), test = r.request().postDataJSON().test
+    if (mode === 'arrive') await cdp.send('ServiceWorker.deliverPushMessage', { origin: url, registrationId: reg, data: JSON.stringify({ title: 'OMIRA DATA', body: 'test', test }) })
+    await r.fulfill({ json: { results: mode === 'other' ? [{ host: 'x', tail: 'another-one1', ok: true }] : [{ host: 'fcm.googleapis.com', tail, ok: mode !== 'refuse', status: mode === 'refuse' ? 403 : undefined }] } })
+  })
+  for (const [m, words] of [['arrive', 'The test reached this device'], ['refuse', 'The notification service did not accept the test'], ['other', 'This device is not signed up yet'], ['lose', 'it did not arrive in 15 seconds']] as const) {
+    mode = m; await send.tap(); check(await p2.getByText(words).waitFor({ timeout: 22_000 }).then(() => true, () => false), `a test that ends as "${m}" says: ${words}`)
+    if (m === 'arrive') { const n = await p2.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((x: any) => x.badge)); check(n.some((b) => b.endsWith('/badge-96.png')), 'the pop-up is really shown, with the see-through icon'); if (process.env.SHOT) await p2.screenshot({ path: process.env.SHOT }) }
+  }
   await c2.close()
 } finally {
   await browser.close(); await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true })
