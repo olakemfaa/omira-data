@@ -39,6 +39,6 @@ export function NotifySettings({ leave }: { /** Closes the panel before going to
       <p className="faint">Anything you turn off still shows in this list inside the app. Callbacks, meetings and calls that somebody asked for always reach your phone, so none is missed.</p>
       {isAdmin() && isOmira() && <A className="link" to="/company-calendar?reminders=1" onClick={leave}>How early calendar reminders go out</A>}
     </section>
-    {isOmira() && <section><h3>Sounds while the app is open</h3>{sound('messages', 'Messages')}{sound('appointments', 'Appointments')}{sound('tasks', 'Completed tasks')}</section>}
+    {isOmira() && <section><h3>Sounds while the app is open</h3>{sound('messages', 'New message')}{sound('appointments', 'Meeting or appointment')}{sound('tasks', 'Task finished')}</section>}
   </div>
 }
