@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { BadgeCheck, CalendarCheck, Check as Tick, Clock, FileText, Headset, MapPin, Play } from 'lucide-react'
 import './shortlist.css'
 import { api, day, oops, paint, useAct, useGet } from './lib.ts'
+import { lift } from './lift.ts'
 import { LoudVideo } from './loudvideo.tsx'
 import { PickInterview, saysInterview } from './pickinterview.tsx'
 import { Alert, Button, Dialog, Empty, Pulse } from './ui.tsx'
@@ -35,9 +36,13 @@ function standing(i: HTMLImageElement, tall: number): CSSProperties | null {
     return { transformOrigin: `${mid * 100}% ${(b / S) * 100}%`, transform: `translate(${(0.5 - mid) * 100}%, ${(1 - b / S) * 100}%) scale(${k.toFixed(3)})` }
   } catch { return null }
 }
+/** Pictures whose plain white background was taken away, kept while the page is open. Every other picture is null and shows as it came. */
+const lifted = new Map<string, Promise<string | null>>()
+const clear = (src: string, i: HTMLImageElement) => { let p = lifted.get(src); if (!p) { p = new Promise((r) => { try { const c = lift(i); if (c) c.toBlob((b) => r(b && URL.createObjectURL(b)), 'image/png'); else r(null) } catch { r(null) } }); lifted.set(src, p) } return p }
 function Stage({ v, base, film, children, small }: { v: any; base: string; film?: boolean; small?: boolean; children?: ReactNode }) {
-  const [cut, setCut] = useState<CSSProperties | null>(null), box = useRef<HTMLSpanElement>(null)
-  return <span ref={box} className={`pick-stage ${cut ? 'cut' : ''} ${film ? 'film' : ''}`}>{v.photo ? <img src={`${base}/photo/${v.n}`} alt={small ? '' : v.name} style={cut ?? undefined} onLoad={(e) => setCut(standing(e.currentTarget, box.current!.clientHeight / Math.max(1, box.current!.clientWidth)))} /> : <span className="letter" aria-hidden>{v.first.slice(0, 1)}</span>}{children}</span>
+  const [cut, setCut] = useState<CSSProperties | null>(null), box = useRef<HTMLSpanElement>(null), src = `${base}/photo/${v.n}`, [free, setFree] = useState<string | null>(null)
+  const seen = (i: HTMLImageElement) => { const b = box.current; if (!b) return; const s = standing(i, b.clientHeight / Math.max(1, b.clientWidth)); setCut(s); if (!s && !free) void clear(src, i).then((u) => { if (u && box.current) setFree(u) }) }
+  return <span ref={box} className={`pick-stage ${cut ? 'cut' : ''} ${film ? 'film' : ''}`}>{v.photo ? <img src={free ?? src} alt={small ? '' : v.name} style={cut ?? undefined} onLoad={(e) => seen(e.currentTarget)} /> : <span className="letter" aria-hidden>{v.first.slice(0, 1)}</span>}{children}</span>
 }
 
 /** Everybody on one stage. The light moves from one to the next until somebody is pointed at, and a press goes to that person. */
