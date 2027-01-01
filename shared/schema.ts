@@ -261,16 +261,6 @@ export const TONES: Record<string, Tone> = {
 }
 export const toneOf = (v: unknown): Tone => TONES[String(v)] ?? 'idle'
 
-/** The call reviewer grades these. Weights must add up to 100. Admins edit them in Scripts and rules. */
-export type Criterion = { id: string; name: string; weight: number; about: string; critical?: boolean }
-export const DEFAULT_RUBRIC: Criterion[] = [
-  { id: 'opening', name: 'Opening', weight: 10, about: 'Says who they are and the company, and earns a few seconds of attention.' },
-  { id: 'script', name: 'Following the script', weight: 20, about: 'Covers the main points of the approved script in their own words.' },
-  { id: 'questions', name: 'Asking questions', weight: 20, about: 'Finds out what takes up the owner\'s time, who handles it now and who decides.' },
-  { id: 'objections', name: 'Handling objections', weight: 20, about: 'Listens, answers the real concern and returns to the purpose of the call.' },
-  { id: 'closing', name: 'Asking for the meeting', weight: 20, about: 'Asks clearly for a meeting, a callback time or the decision maker\'s name.' },
-  { id: 'manner', name: 'Professional manner', weight: 10, about: 'Polite, clear, does not talk over the other person, and ends the call well.' },
-]
 export const FORM_TYPES = { text: 'Short answer', long: 'Long answer', select: 'Choose one', multi: 'Choose several', number: 'Number', date: 'Date', email: 'Email', phone: 'Phone', file: 'File upload', yesno: 'Yes or no' } as const
 export type Question = { id: string; label: string; type: keyof typeof FORM_TYPES; required: boolean; options?: string[]; help?: string; maps?: string; section?: string }
 export const DEFAULT_QUESTIONS: Question[] = [

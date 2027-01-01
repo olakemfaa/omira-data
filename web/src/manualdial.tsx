@@ -2,7 +2,9 @@ import { DialPractice } from './dialpractice.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { Delete, Phone, PhoneCall } from 'lucide-react'
 import { ago, useAct, useGet, usePage } from './lib.ts'
-import { Button, Card, Empty, Head, Load, Tag } from './ui.tsx'
+import { Button, Card, Empty, Head, Load, Seg, Tag } from './ui.tsx'
+import { Objections } from './briefs.tsx'
+import { ScriptPick, ScriptTalk, useFill } from './scripts.tsx'
 import { usePrivacy } from './privacy.tsx'
 import { callNow, CloseEarlier } from './phone.tsx'
 import { ZoomControls } from './zoomcontrols.tsx'
@@ -12,6 +14,13 @@ import { openPhone } from './ringcentral.tsx'
 
 type Recent = { id: string; number: string; title: string; started_at: string; ended_at: string | null; outcome: string | null }
 const letters = ['', '', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ']
+
+/** The script and the answers, for a call without a campaign. */
+function HelpCard({ x, reload }: { x: any; reload: () => unknown }) {
+  const fill = useFill(), [tab, setTab] = useState('script'); if (!x.scripts?.length) return null
+  return <section className="card con-help manual-script"><header className="row wrap"><Seg label="Help beside the call" value={tab} onChange={setTab} options={[['script', 'Script'], ['no', 'Objections']]} /><ScriptPick x={x} onChange={reload} label="Which script are you using?" /></header>
+    <div className="con-read">{tab === 'script' ? x.script && <ScriptTalk key={x.script.id} script={x.script} fill={fill} onObjections={() => setTab('no')} /> : x.objections.length ? <Objections items={x.objections} fill={fill} /> : <p className="soft">This script has no answers to objections.</p>}</div></section>
+}
 
 export default function ManualDial() {
   usePage('Manual dial')
@@ -24,7 +33,7 @@ export default function ManualDial() {
   const select = (value: string) => { setNumber(value); input.current?.focus() }
   return <div className="page">
     <Head title="Manual dial" text="Call a number without a campaign.">{!busy && !line.id && <DialPractice />}</Head>
-    <Load of={d}>{({ provider, recent }) => <div className="manual-dial">
+    <Load of={d}>{({ provider, recent, ...help }) => <> <div className="manual-dial">
       {provider==='zoom' && line.id ? <Card title="In-call keypad"><ZoomControls key={line.id} id={line.id} full /></Card> : <Card title="Dial pad" acts={provider === 'ringcentral'
         ? <Button kind="plain" size="small" icon={PhoneCall} onClick={openPhone}>Open RingCentral</Button>
         : provider === 'zoom' ? <Button kind="plain" size="small" icon={PhoneCall} onClick={showZoom} title={line.ready ? 'Omira call controls connected. Open Zoom Phone settings.' : 'Sign in or check the phone connection.'}>{line.ready ? 'Controls connected' : 'Open Zoom Phone'}</Button> : <Tag tone="idle">Device phone</Tag>}>
@@ -57,6 +66,6 @@ export default function ManualDial() {
             {c.outcome && <Tag v={c.outcome} />}
           </button>)}</div> : <Empty icon={PhoneCall} title="No recent calls" text="The last six numbers you call will appear here." />}
       </Card>
-    </div>}</Load>
+    </div><HelpCard x={help} reload={d.reload} /></>}</Load>
   </div>
 }

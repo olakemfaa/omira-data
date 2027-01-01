@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { level, part, type Actor } from './auth.ts'
+import { answerNamed } from './scripts.ts'
 import { AppError, denied, notFound } from './config.ts'
 import { all, one, json, now, run, insert, uuid, update, tx, saveSetting, setting } from './db.ts'
 import { keepHistory, phoneNorm } from './crud.ts'
@@ -120,9 +121,9 @@ export function deskRoutes(route: Route) {
     { needs: ['dialer', 3], body: z.object({ call: z.string(), id: z.string() }), quiet: true },
     (a, q) => {
       const c = one('SELECT lead_id FROM dial_sessions WHERE call_id=? AND user_id=? AND ended_at IS NULL', q.body.call, a.userId)
-      const o = one("SELECT name FROM playbook WHERE id=? AND status='Approved' AND kind='Objections' AND deleted_at IS NULL", q.body.id)
-      if (!c || !o) throw notFound()
-      run('INSERT OR IGNORE INTO objection_uses VALUES(?,?,?,?,?)', biz(), q.body.call, c.lead_id, o.name, now())
+      const name = answerNamed(q.body.id)
+      if (!c || !name) throw notFound()
+      run('INSERT OR IGNORE INTO objection_uses VALUES(?,?,?,?,?)', biz(), q.body.call, c.lead_id, name, now())
     }
   )
   route(

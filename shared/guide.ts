@@ -7,7 +7,7 @@ export const GUIDE_CHECKS: [string, string, string][] = [
   ['phone', 'Connect your phone line, plug in your headset and test your microphone', '/sales/dialer'],
   ['clock', 'Learn what time it is where you will call today', ''],
   ['script', 'Read the script out loud three times', '/sales/playbook'],
-  ['objections', 'Practice the five objections you will hear most', '/sales/playbook'],
+  ['objections', 'Practice the objections in your script', '/sales/playbook'],
   ['opening', 'Practice your opening until it takes under 15 seconds', ''],
   ['dialer', 'Open the Dialer and look at every button before the first call', '/sales/dialer'],
   ['results', 'Learn the 13 call results', ''],
@@ -94,42 +94,36 @@ Most calls are not answered. That is normal and it is not about you. In our call
 ## Ask for a real time
 > "When is a better time, later today or tomorrow morning?"
 "Sometime next week" is not a time. Offer two choices and let them pick.` },
-  { id: 'opening', group: 'On the phone', title: 'The first 15 seconds', text: 'This decides most calls.', body: `Say who you are, why you called them, and ask one question. Then stop talking.
+  { id: 'opening', group: 'On the phone', title: 'The first 15 seconds', text: 'This decides most calls.', body: `Open with the words of your script. Say who you are and the reason for your call, then ask for the quick call. Then stop talking.
 
-> "Hi, is this {name}? Hi {name}, this is {me} with {company}. I know I'm calling out of the blue, so I'll be quick. We help small companies take the office work off the owner's plate. Who handles things like scheduling and following up on quotes for you right now?"
+Choose the script you use in the [Dialer](/sales/dialer). It stays next to every call, and the AI checks your call against it afterwards.
 
 ## What makes it work
 - **Smile while you talk.** People hear it.
 - **Slow down.** Say your name and the company clearly. On a U.S. line, slower sounds more sure.
 - **Use the first name** if you have it.
-- **Do not ask "How are you today?"** first. It tells them it is a sales call.
+- **Give a reason to keep listening** right at the start. This is the part we score as First 15 Seconds.
 - **After your question, be silent.** Count to three in your head. Let them fill it.
 
 ## Never say
 - That you are calling from the United States, or that you are somebody else.
 - That we promise a result, a saving or a start date.
-- Anything about how much we charge. We talk about price in the meeting, when we know what they need.` },
-  { id: 'gatekeeper', group: 'On the phone', title: 'When somebody else answers', text: 'Be kind to them. They decide if you get through.', body: `The person who answers is often family or the office manager. Ask for help instead of trying to get around them.
+- A price that is not in your script. The exact price is for the meeting, when we know what they need.` },
+  { id: 'gatekeeper', group: 'On the phone', title: 'When somebody else answers', text: 'Be kind to them. They decide if you get through.', body: `The person who answers is often family or the office manager. Be polite, and use the Gatekeeper part of your script.
 
-> "Hi, maybe you can help me. I'm trying to reach the owner. Who would that be?"
-
-> "Thank you. And when is usually a good time to catch them?"
-
+- You know the owner's name: ask for them by name.
+- You do not know it: ask for the owner or manager.
+- They are not there: ask if there is another manager you can speak with.
+- You cannot get through: ask for a good email, and for the manager's name.
 - Write down the owner's **first name**, even if you do not get through. Getting it counts as a deliverable in the rankings on your [Setter hub](/sales/hub).
-- They ask what it is about: "It's about taking some of the office work off the owner. It's a quick question for them."
+- They ask who you are or why: answer with the line in your script, and thank them.
 - They say "send an email": ask for the owner's email, and ask when you should call after they have read it.
 - Never pretend you know the owner or that they are waiting for your call.` },
-  { id: 'questions', group: 'On the phone', title: 'Questions that lead to a meeting', text: 'Two or three are enough. Then ask for the meeting.', body: `Ask one, listen to the whole answer, and use their words in your next sentence.
+  { id: 'questions', group: 'On the phone', title: 'Questions that lead to a meeting', text: 'Two or three are enough. Then ask for the meeting.', body: `Use the Qualifying questions in your script. Ask one, listen to the whole answer, and use their words in your next sentence.
 
-- "What part of the office work takes up the most of your time?"
-- "Who answers when customers call or email while you are on a job?"
-- "How do you follow up on quotes you sent out?"
-- "If you had an extra ten hours a week, where would you put them?"
-- "Has anybody ever helped you with that, or has it always been you?"
-
-## Then ask for the meeting
-> "That is exactly the kind of thing our assistants take care of. The easiest next step is a short call with my colleague. They'll ask a few questions and show you how it would work for you. Would tomorrow at 10 or Thursday at 2 be better?"
-
+## Then get them on the call
+- They have time now: add your manager to the call, the way your script says.
+- They do not: ask for the best day and time, and make sure they are certain about it.
 - Offer **two times**. Do not ask "Would you like a meeting?"
 - When they say yes, stop selling. Take the details.` },
   { id: 'booking', group: 'On the phone', title: 'Booking a meeting that really happens', text: 'Only held meetings count, so lock it in.', body: `Before you hang up, get all six:
@@ -152,19 +146,8 @@ Mark it **Not held**. The app gives you a call to book it again. Call the same d
 2. **Answer** in one sentence.
 3. **Ask** for the meeting or a time to call back.
 
-## The five you will hear most
-- **"I'm not interested."**
-> "That's fair, you don't know us yet. Can I ask one thing before I go: who handles your scheduling and quotes right now?"
-- **"I'm busy."**
-> "I can hear that, I'll be quick. Is later today or tomorrow morning better for two minutes?"
-- **"How much is it?"**
-> "It depends on the hours and the kind of work, and my colleague goes through that with you. It's a short call and you'll have a clear number. Would tomorrow or Thursday be better?"
-- **"Just send me an email."**
-> "Happy to. What's the best address? And when should I call to see what you thought, Wednesday or Thursday?"
-- **"We already have somebody."**
-> "That's good. Is there anything that still lands on your desk that you'd rather not do?"
-
-More answers are in [Scripts and rules](/sales/playbook) and next to every call in the Dialer.
+## The answers are in your script
+Press **Objections** next to the call in the Dialer, then press what they said. Practice each answer out loud before your first shift. You can read them all in [Scripts and rules](/sales/playbook).
 
 **One polite try, then stop.** If they say no a second time, thank them and end the call well.` },
   { id: 'accent', group: 'On the phone', title: 'Being understood on a U.S. line', text: 'Clear beats perfect. Nobody needs to change their accent.', body: `- Speak about one step slower than you do with friends. Pause between sentences.

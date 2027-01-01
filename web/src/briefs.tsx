@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 import { api, can, stale, useAct, useGet, when } from './lib.ts'
 import { A, Button, Dialog, Text } from './ui.tsx'
+import { Lines } from './scripts.tsx'
 import { signals } from '../../shared/desk.ts'
 const Letter = lazy(() => import('./letters.tsx').then((x) => ({ default: x.Letter })))
 export function Tags({ selected, toggle }: { selected: string[]; toggle: (s: string) => void }) {
@@ -37,23 +38,23 @@ export function Objections({ items, fill, call }: { call?: string; items: any[];
       </div>
       <div className="con-no">
         <h3>{o.name}</h3>
-        <p className="pre">{fill(o.body)}</p>
+        {o.lines ? <Lines lines={o.lines} fill={fill} /> : <p className="pre">{fill(o.body)}</p>}
       </div>
     </div>
   )
 }
-export function Snapshot({ lead: l, past }: { lead: any; past: any[] }) {
+export function Snapshot({ lead: l, past, opener }: { lead: any; past: any[]; /** Only while there is no script to read from. */ opener: boolean }) {
   const ad = l.hiring
   const last = past[0],
     site = encodeURIComponent([l.business_name, l.town, l.state].filter(Boolean).join(' '))
   return (
     <>
-      <div className="soft" style={{ marginBottom: 8 }}>
-        Suggested opener ·{' '}
-        {ad
-          ? 'I saw your ' + ad.title + ' opening. Which tasks are taking the most time?'
-          : 'How do you handle incoming calls and follow-ups on busy days?'}
-      </div>
+      {opener && (
+        <div className="soft" style={{ marginBottom: 8 }}>
+          Suggested opener ·{' '}
+          {ad ? 'I saw your ' + ad.title + ' opening. Which tasks are taking the most time?' : 'How do you handle incoming calls and follow-ups on busy days?'}
+        </div>
+      )}
       <details className="desk-snap">
         <summary>{[l.industry, l.town, last?.outcome].filter(Boolean).join(' · ') || 'Business snapshot'}</summary>
         {ad && (

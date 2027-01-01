@@ -30,6 +30,9 @@ function read(data: Buffer): Para[] {
   return out
 }
 
+/** The words of a Word file, one paragraph each. */
+export const wordLines = (data: Buffer) => read(data).map((p) => p.runs.map((r) => r.t).join('')).flatMap((t) => t.split('\n'))
+
 let fonts: Promise<any> | null = null
 const canvas = () => (fonts ??= import('@napi-rs/canvas').then((c) => { const dir = [join(config.root, 'web/dist/fonts'), join(config.root, 'web/public/fonts')].find((d) => existsSync(join(d, 'Poppins-400.woff2'))); if (!dir) throw new Error('The font for Word files is missing'); c.GlobalFonts.registerFromPath(join(dir, 'Poppins-400.woff2'), 'CvText'); c.GlobalFonts.registerFromPath(join(dir, 'Poppins-600.woff2'), 'CvBold'); return c }))
 

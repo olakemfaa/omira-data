@@ -11,7 +11,6 @@ import { setterIds } from './sales.ts'
 import { DateTime } from './time.ts'
 import { GUIDE, GUIDE_CHECKS } from '../shared/guide.ts'
 import { SETTER_DIALS } from '../shared/schema.ts'
-import { STARTERS } from './starters.ts'
 
 const naira = (n: number) => `₦${n.toLocaleString('en-US')}`
 /** 9 AM to 5 PM in each American time zone, on the clock in Nigeria today. */
@@ -30,9 +29,4 @@ export function guideRoutes(route: Route) {
   route('PUT', '/api/guide/part', { needs: ['guide', 4], about: 'Changed the first-day guide', kind: 'sales', body: z.object({ id: z.string(), title: z.string().trim().min(1).max(120).optional(), body: z.string().trim().min(1).max(30_000).optional(), usual: z.boolean().optional() }) }, (a, q) => {
     const g = GUIDE.find((x) => x.id === q.body.id); if (!g) throw new AppError(404, 'part', 'That part of the guide does not exist.'); const m = own(); if (q.body.usual) delete m[g.id]; else m[g.id] = { title: q.body.title ?? m[g.id]?.title ?? g.title, body: q.body.body ?? m[g.id]?.body ?? g.body, at: now(), by: a.name }; saveSetting('guide_parts', m); q.note({ target: g.title }); return view(a)
   })
-}
-/** Once, and only while Scripts and rules is empty: Omira's first scripts, answers to objections and rules. Everything can be changed there. */
-export function firstScripts() {
-  if (setting('playbook_v1', false)) return 0; saveSetting('playbook_v1', true); if (one('SELECT 1 x FROM playbook LIMIT 1')) return 0
-  const t = Date.now(); STARTERS.forEach((s, i) => { const at = new Date(t + i * 1000).toISOString(); insert('playbook', { id: uuid(), name: s.name, kind: s.kind, status: 'Approved', campaign_note: s.used ?? null, body: s.body, created_at: at, updated_at: at }) }); return STARTERS.length
 }

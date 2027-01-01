@@ -9,7 +9,8 @@ import { phoneNice, phoneNorm } from './crud.ts'
 import type { Route } from './http.ts'
 import { onTheClock } from './hub.ts'
 import { notify } from './notify.ts'
-import { finishCall, newCall, shapeCall } from './sales.ts'
+import { finishCall, helpFor, newCall, shapeCall } from './sales.ts'
+import { scriptFor } from './scripts.ts'
 import { DateTime, today } from './time.ts'
 import { rowZone } from './geo.ts'
 import { dialProvider, phoneFor } from './phone.ts'
@@ -32,7 +33,7 @@ export function callRoutes(route: Route) {
   const W = { needs: ['dialer', 3] as ['dialer', 3], kind: 'sales' as const }
   route('GET', '/api/call', { needs: ['dialer', 2] }, (a) => state(a))
   route('GET', '/api/call/recent', { needs: ['dialer', 3] }, a => ({
-    ...phoneFor(a),
+    ...phoneFor(a), ...helpFor(a, scriptFor(a.userId)),
     recent: all(`SELECT id, number, title, started_at, ended_at, outcome FROM calls
       WHERE user_id=? AND direction='Outbound' AND deleted_at IS NULL AND number<>'' AND provider<>'upload'
       ORDER BY started_at DESC LIMIT 6`, a.userId)

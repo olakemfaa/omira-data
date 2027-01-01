@@ -2,6 +2,14 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Call scripts and the Cold Call Grading System · January 1, 2027 (Claude)
+
+- **Scripts are uploaded, not typed:** Sales, Scripts and rules has three tabs: Scripts (`web/src/scripts.tsx`), Rules and other notes (the old list without scripts) and How calls are graded. `POST /api/scripts/upload` takes several PDF, Word or text files; one bad file does not stop the others. `server/scripttext.ts` reads the lines of a PDF with their place on the page, `shared/scripts.ts` turns them into parts (You, Prospect, directions, objections) without any AI and keeps every word. The job `script` then lets the AI order scripts without those marks, pick the kind of business and write what to listen for (`playbook.parts`). The starter documents (`server/starters.ts`) are gone and are never loaded again.
+- **Which script counts** (`scriptFor`): the setter's own choice, then the campaign's, then the kind of business, then "Any business", then the newest. The choice (`PUT /api/dialer/script`) also changes the call they are on. Every outbound call keeps `calls.script_id`; it can be changed on the page of the call, which reads the call again.
+- **Grading is Ola's Cold Call Grading System** (`shared/kpis.ts`, word for word in spirit from the PDF): six KPIs, 1 to 3 points, 18 in all. A KPI without a fair chance is left out, so a call without an objection is out of 15. `calls.score` stays a percentage; `points()` shows it out of 18. Reviews have `kind: 'kpis'`; older ones keep their old layout until somebody presses Read again. The script check is in the same answer of the AI and never changes the points. "Said" only counts when the quoted words are in the transcript.
+- The AI reads words and cannot hear a voice. Tonality is judged by wording and pace, and the page says so.
+- `tests/scripts.try.ts` (SCRIPT=<file> tries a real script, ONLY=desk or phone). `tests/ready.ts` now finishes the whole profile. `tests/dialer.try.ts` PART=1 stopped matching the dialer before this work (auto-dial pauses after Voicemail with the pretend Zoom line).
+
 ## Tasks made simple, and alerts on days off · January 1, 2027 (Claude)
 
 - **Three permissions, nothing else:** `tasks` is 0 (hidden), 1 (only what is given to them) or 4 (sees, gives out and changes everybody's). Everybody starts with 1 (`startsWith`). `grantsFor` reads 2 and 3 as 4, and there is no "only look" (`view:tasks`). `taskGrants` in `db.ts` moved the saved ones once: 3 and up became 4, 2 (could look at everybody's) became their own.
