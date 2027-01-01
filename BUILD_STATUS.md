@@ -6,6 +6,7 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 
 - Somebody with the Documents page sees every document (`users.docs` is null, as before) or only a list of ids. Chosen in their Permissions ("Every document", "Only chosen ones"), or from the document itself with the people button ("Who can see it", admins only).
 - The server decides (`mine`, `shown`, `wanted` in `server/documents.ts`): a document that is not theirs answers 404 everywhere, and its name, numbers and file never leave. That also holds for somebody who can edit. What they attach themselves is added to their list. New documents stay hidden from people with a list.
+- **Delete for good** sits beside Bring back under Removed, admins only, with one question first. It deletes every version's file, the history and the numbers. Older backups keep their copy until they are replaced.
 - Ticking somebody from a document opens the page for them (can see). Taking away their last one hides the page again. Somebody who saw everything keeps all the others, in both businesses.
 
 ## Call scripts and the Cold Call Grading System · January 1, 2027 (Claude)

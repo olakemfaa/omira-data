@@ -1,15 +1,15 @@
 // Documents: the company's own papers, such as agreements, templates and proposals. Each has a name and one file, a PDF or a web page (HTML).
 // Somebody who may open this page sees every document, or only the ones chosen for them (users.docs). The rest do not exist for them: no name, no number, no file.
-// A web page can hold anybody's code, so it is only ever shown shut off from the app (see PAGE_RULES). Replacing the file keeps the earlier one, and a removed document can be brought back.
+// A web page can hold anybody's code, so it is only ever shown shut off from the app (see PAGE_RULES). Replacing the file keeps the earlier one, and a removed document can be brought back until an admin deletes it for good.
 import { z } from 'zod'
 import { isUtf8 } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import { AppError, notFound } from './config.ts'
-import { all, count, insert, json, now, one, tx, update, uuid } from './db.ts'
+import { all, count, insert, json, now, one, run, tx, update, uuid } from './db.ts'
 import { grantsFor, isAdmin, level, sha, type Actor } from './auth.ts'
 import { guard, tidyGrants } from './accounts.ts'
 import { workspace } from './workspace-db.ts'
-import { fileRow, kept, local, store } from './files.ts'
+import { dropFile, fileRow, kept, local, store } from './files.ts'
 import { sendFile, type Route } from './http.ts'
 import { cvPage, range } from './shortlist.ts'
 import { paper } from './paper.ts'
@@ -96,6 +96,12 @@ export function documentRoutes(route: Route) {
   })
   route('DELETE', '/api/documents/:id', { ...edit, about: 'Removed a document' }, (a, q) => { const d = wanted(a, q.params.id!); update('documents', d.id, { deleted_at: now(), updated_by: a.userId }); note(a, d.id, 'removed'); q.note({ target: d.name }) })
   route('POST', '/api/documents/:id/restore', { ...edit, about: 'Brought back a document' }, (a, q) => { const d = wanted(a, q.params.id!, true); free(a, d.name); update('documents', d.id, { deleted_at: null, updated_by: a.userId, updated_at: now() }); note(a, d.id, 'restored'); q.note({ target: d.name, link: link(d.id) }) })
+  /** Only from Removed, and only an admin. Every version, its history and its numbers go. The copies in older backups stay until those are replaced. */
+  route('DELETE', '/api/documents/:id/forever', { ...edit, admin: true, about: 'Deleted a document for good' }, (a, q) => {
+    const d = wanted(a, q.params.id!, true), F = all("SELECT id, sha FROM files WHERE resource='documents' AND record_id=? AND deleted_at IS NULL", d.id)
+    tx(() => { for (const f of F) update('files', f.id, { deleted_at: now() }); run('DELETE FROM document_log WHERE doc_id=?', d.id); run('DELETE FROM documents WHERE id=?', d.id); for (const u of all('SELECT id, docs FROM users WHERE docs IS NOT NULL')) { const L = json<string[]>(u.docs, []); if (L.includes(d.id)) choose(u.id, L.filter((x) => x !== d.id)) } })
+    for (const f of F) dropFile(f.sha); q.note({ target: d.name })
+  })
   /** Counted once per person every ten minutes, so going back and forth is one visit. */
   route('POST', '/api/documents/:id/open', { ...see, about: 'Opened a document', kind: 'view' }, (a, q) => { const d = wanted(a, q.params.id!); q.note({ target: d.name, link: link(d.id) }); if (!count("SELECT COUNT(*) n FROM document_log WHERE doc_id=? AND user_id=? AND what='opened' AND at>?", d.id, a.userId, new Date(Date.now() - 600_000).toISOString())) note(a, d.id, 'opened') })
   route('GET', '/api/documents/:id/page/:page', { ...see, quiet: true }, async (a, q) => { const d = wanted(a, q.params.id!), n = Number(q.params.page); if (!Number.isInteger(n) || n < 1 || n > (d.pages ?? 0)) throw notFound('That page'); return sendFile(q.reply, await cvPage(paperOf(d), n), 'image/png') })

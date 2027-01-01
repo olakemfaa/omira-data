@@ -85,6 +85,14 @@ test('every document, or only the chosen ones: the rest do not exist for them', 
   assert.equal((await who(A, [out.id, 'nobody'])).s, 404); assert.equal((await req(out, 'GET', U)).s, 403)
   ok(await req(boss, 'PATCH', '/api/team/' + pat.id, { docs: null })); for (const x of [A, B, C, D]) ok(await req(boss, 'DELETE', U + '/' + x))
 })
+test('deleting for good: only from Removed, only an admin, and nothing of it is left', async () => {
+  const { kept } = await import('../server/files.ts'), pat = user('Pia Editor', 'member', { documents: 2 }), keep = ok(await req(boss, 'GET', U)).rows.length, id = ok(await req(boss, 'POST', U, undefined, form('old.pdf', pdf(['Gone for good']), { name: 'Old paper', kind: 'Agreement' }))).id, gone = U + '/' + id + '/forever'; ok(await req(boss, 'POST', U + '/' + id + '/open', {}))
+  const f = one("SELECT id, sha FROM files WHERE resource='documents' AND record_id=?", id)!; assert.ok(kept(f.sha)); run('UPDATE users SET docs=? WHERE id=?', JSON.stringify([id, 'another']), pat.id)
+  assert.equal((await req(boss, 'DELETE', gone)).s, 404, 'not while it is still on the list'); ok(await req(boss, 'DELETE', U + '/' + id)); const was = one('SELECT grants FROM users WHERE id=?', pat.id)!.grants
+  run('UPDATE users SET grants=? WHERE id=?', JSON.stringify({ documents: 3 }), pat.id); assert.equal((await req(pat, 'DELETE', gone)).s, 403, 'somebody who can edit may remove, not delete'); run('UPDATE users SET grants=? WHERE id=?', was, pat.id)
+  ok(await req(boss, 'DELETE', gone)); const L = ok(await req(boss, 'GET', U)); assert.equal(L.rows.length, keep); assert.ok(!L.removed.some((r: any) => r.id === id)); assert.ok(!kept(f.sha), 'its file is gone'); assert.equal(one('SELECT 1 x FROM document_log WHERE doc_id=?', id), undefined); assert.equal(one('SELECT docs FROM users WHERE id=?', pat.id)!.docs, '["another"]'); run('UPDATE users SET docs=NULL WHERE id=?', pat.id)
+  for (const [m, p] of [['POST', '/restore'], ['DELETE', '/forever'], ['GET', '/file']] as const) assert.equal((await req(boss, m, U + '/' + id + p)).s, 404)
+})
 test('the other business has its own documents', async () => {
   const H = { 'x-workspace': 'icl' }; assert.equal(ok(await req(boss, 'GET', U, undefined, { headers: H })).rows.length, 0); const mine = ok(await req(boss, 'POST', U, undefined, form('w.pdf', pdf(['Website']), { name: 'Website agreement' }, H))).id
   assert.equal(ok(await req(boss, 'GET', U, undefined, { headers: H })).rows.length, 1); assert.equal(ok(await req(boss, 'GET', U)).rows.length, 2); assert.equal((await req(boss, 'GET', `${U}/${mine}`)).s, 404); assert.equal((await req(boss, 'GET', `${U}/${id}`, undefined, { headers: H })).s, 404)
