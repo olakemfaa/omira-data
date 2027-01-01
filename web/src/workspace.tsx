@@ -7,6 +7,7 @@ import type { NaijomiSettings } from '../../shared/naijomi.ts'
 import { can, get, isIcl, isNaijomi, hasTab, stale, type Profile, isOwner, api, num, refresh, switchProfile, useAct, useGet, usePage } from './lib.ts'
 import { A, Button, Dialog, Figures, Head, Load, Pop, Switch, Text } from './ui.tsx'
 import { PARTS } from './dashboard.tsx'
+import { PendingTasks } from './tasks.tsx'
 
 type Group = { title: string; links: {to:string; text:string; tabs?: {to:string; text:string}[]}[] }
 type Member = { id:string; name:string; email:string; role:Role; status:string }
@@ -128,7 +129,7 @@ export function IclHome() {
   return <div className="page"><Festive place="home" /><Head title="icL Digital Services" text="Sales and operations">
     {can('setterhub',1) && hasTab('/sales/hub') && <A className="btn" to="/sales/hub">Setter hub<ArrowRight size={16}/></A>}
     {can('dialer',2) && hasTab('/sales/dialer') && <A className="btn main" to="/sales/dialer"><PhoneCall size={16}/>Open dialer</A>}
-  </Head>
+  </Head><PendingTasks />
   <Load of={d}>{x=>{
     const sales=hasTab('/sales/setting') && x.sales
     const enabled = Object.keys(parts).map(k=>PARTS.find(p=>p.key===k)!).filter(p=>hasTab(parts[p.key]!) && p.has(x))

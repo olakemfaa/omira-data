@@ -66,6 +66,12 @@ function Mine({ rows, open }: { rows: Task[]; open: (id: string) => void }) {
   const fresh = rows.filter((t) => t.fresh), rest = rows.filter((t) => !t.fresh), part = (title: string, L: Task[], text?: string) => L.length > 0 && <section className="tk-part"><h2>{title} <span>{num(L.length)}</span></h2>{text && <p className="soft">{text}</p>}<ul>{L.map((t) => <MyCard key={t.id} t={t} open={() => open(t.id)} />)}</ul></section>
   return rows.length ? <div className="stack">{part('New for you', fresh, 'Press “I’ve seen it” so they know you have it.')}{part('To do', rest)}</div> : <Card><Empty icon={CircleCheckBig} title="Nothing to do right now" text="When somebody gives you a task, it shows here and on your phone." /></Card>
 }
+/** First thing on the dashboard: what this person still has to do. It cannot be hidden, and it is gone when nothing is pending. */
+export function PendingTasks() {
+  const d = useGet<{ open: Task[] }>(can('tasks', 1) ? '/api/tasks?mine=1' : null, 60), L = d.data?.open ?? [], rows = [...L.filter((t) => t.fresh), ...L.filter((t) => !t.fresh)], late = L.filter((t) => t.late).length, fresh = L.filter((t) => t.fresh).length, today = L.filter((t) => t.today).length, all = runs() ? PAGE + '?tab=mine' : PAGE
+  if (!L.length) return null
+  return <section className="tk-alert" aria-label="Your pending tasks"><header><i aria-hidden><ListChecks size={26} /></i><div className="grow"><h2>You have {many(L.length, 'pending task')}</h2><p>{[fresh && `${num(fresh)} new`, late && `${num(late)} late`, today && `${num(today)} due today`].filter(Boolean).join(', ') || 'Press Completed when one is done.'}</p></div><A className="btn" to={all}>{L.length > 3 ? `See all ${num(L.length)}` : 'Open my tasks'}</A></header><ul>{rows.slice(0, 3).map((t) => <MyCard key={t.id} t={t} open={() => go(`${PAGE}/${t.id}`)} />)}</ul></section>
+}
 const own = (n: Sums) => [{ icon: ListChecks, label: 'To do', value: num(n.open) }, { icon: AlarmClock, label: 'Late', value: num(n.late) }, { icon: Check, label: 'Completed this week', value: num(n.week) }, { icon: CircleCheckBig, label: 'Completed in total', value: num(n.done) }]
 
 // ---------- what was finished ----------

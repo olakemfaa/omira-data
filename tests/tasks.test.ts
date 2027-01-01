@@ -45,6 +45,9 @@ test('people can add a task for themselves, but never for somebody else', async 
   const { ids } = good(await call(amy, 'POST', '/api/tasks', { title: 'My own reminder' })), t = good(await call(amy, 'GET', '/api/tasks')).open[0]; assert.deepEqual([t.fresh, t.own, t.by], [false, true, null])
   good(await call(amy, 'PATCH', '/api/r/tasks/' + ids[0], { title: 'My own reminder, later' })); await call(amy, 'PATCH', '/api/r/tasks/' + ids[0], { assignee_id: ben.id }); assert.equal(one('SELECT assignee_id a FROM tasks WHERE id=?', ids[0])!.a, amy.id); good(await call(amy, 'DELETE', '/api/r/tasks/' + ids[0]))
 })
+test('the dashboard asks only for their own, also for whoever runs tasks', async () => {
+  const id = good(await call(lead, 'POST', '/api/tasks', { title: 'For Lena', people: [lead.id] })).ids[0], x = good(await call(lead, 'GET', '/api/tasks?mine=1')); assert.deepEqual(x.open.map((t: any) => t.title), ['For Lena']); assert.equal(x.people, undefined); good(await call(lead, 'DELETE', '/api/r/tasks/' + id)); assert.equal(good(await call(lead, 'GET', '/api/tasks?mine=1')).open.length, 0)
+})
 test('whoever runs tasks sees the whole team and everything pending', async () => {
   assert.equal((await call(lead, 'POST', '/api/tasks', { title: 'For Otto', people: [off.id] })).code, 403); assert.equal((await call(lead, 'POST', '/api/tasks', { title: ' ', people: [ben.id] })).code, 422)
   good(await call(owner, 'POST', '/api/tasks', { title: 'Late one', people: [ben.id], due_on: DateTime.fromISO(today()).minus({ days: 2 }).toISODate() }))

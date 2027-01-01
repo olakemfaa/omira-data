@@ -62,8 +62,9 @@ after.tasks = (a, r, o) => {
 const Text = (n: number) => z.string().trim().max(n).nullish()
 export function taskRoutes(route: Route) {
   const Mine = { needs: ['tasks', 1] as ['tasks', 1] }, Run = { needs: ['tasks', 4] as ['tasks', 4] }
-  route('GET', '/api/tasks', Mine, (a) => {
-    const boss = runsTasks(a), open = all(`${FROM} WHERE ${OPEN}${boss ? '' : ' AND t.assignee_id=?'} ${ORDER} LIMIT 1000`, ...(boss ? [] : [a.userId])).map(shape(a)), me = numbers(a.userId)
+  route('GET', '/api/tasks', Mine, (a, q) => {
+    // The dashboard asks only for what the person has to do themselves, also when they run everybody's tasks.
+    const boss = runsTasks(a) && !q.query.mine, open = all(`${FROM} WHERE ${OPEN}${boss ? '' : ' AND t.assignee_id=?'} ${ORDER} LIMIT 1000`, ...(boss ? [] : [a.userId])).map(shape(a)), me = numbers(a.userId)
     if (!boss) return { boss, day: today(), open, me }
     const P = people(), week = new Map(all(`SELECT t.assignee_id k, COUNT(*) n FROM tasks t WHERE ${DONE} AND ${AT}>=? GROUP BY t.assignee_id`, period('week').from).map((x) => [x.k, x.n as number]))
     return { boss, day: today(), open, me, all: numbers(), people: P.map((p) => { const L = open.filter((t) => t.assignee_id === p.id); return { ...p, open: L.length, late: L.filter((t) => t.late).length, fresh: L.filter((t) => t.fresh).length, week: week.get(p.id) ?? 0 } }).sort((x, y) => y.open - x.open || x.name.localeCompare(y.name)) }
