@@ -2,6 +2,12 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## The question people stop on · January 1, 2027 (Claude)
+
+- `form_opens.step` holds the furthest screen somebody got to (a question id, `check` or `late`), `step_at` the last sign of life. The form tells the server each new screen once they have answered something (`onPage` in `formflow.tsx`, `/progress`). Opening the first question is still not "started".
+- `server/formstops.ts`: everybody counts once (by visitor), somebody who came back and finished did not stop, and somebody active in the last hour is not counted yet. "Where people stop" uses the same people now; it counted every visit before, so its numbers went down.
+- The average and the list only use people whose exact question is known (from January 1, 2027). For older ones only the part of the form is known, and the card says how many. Questions are numbered in the order of the form as it is now; one that was removed is not counted.
+
 ## Company ID cards · December 31, 2026 (Claude)
 
 - One PDF per team member (`staff.id_card`, files with resource `idcard`), shown in `Papers` under the signed agreement. Only the main admin and admins can add, replace or remove it, and only once the person has an account. The person sees their own card in their profile; nobody else can open it, whatever their Staff permission is. It is never asked for at sign-up.

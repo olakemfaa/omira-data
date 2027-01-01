@@ -34,7 +34,7 @@ export function Card({ f, A, files, done, of, sent, live = true }: { f: any; A: 
 
 type P = {
   f: any; P: Page[]; A: Answers; files: Files; order: Record<string, string[]>; email: string; setEmail: (v: string) => void; put: (id: string, v: any) => void; putFiles: (id: string, l: Mine[]) => void; keep: Keeper; /** Counts up when their time ran out. */ over: number
-  busy: boolean; send: () => void; onPage: (n: number) => void; kept: boolean; restart: () => void; preview: boolean; /** The team going through a preview: nothing has to be answered. */ walk: boolean; editing: boolean; /** Back from the last screen, in a preview. */ reopen: () => void; trap: string; setTrap: (v: string) => void; style: CSSProperties; light: boolean; done?: ReactNode; foot: ReactNode
+  busy: boolean; send: () => void; /** Every screen they get to, with the page it is on. */ onPage: (n: number, step: string) => void; kept: boolean; restart: () => void; preview: boolean; /** The team going through a preview: nothing has to be answered. */ walk: boolean; editing: boolean; /** Back from the last screen, in a preview. */ reopen: () => void; trap: string; setTrap: (v: string) => void; style: CSSProperties; light: boolean; done?: ReactNode; foot: ReactNode
 }
 /** Text with lines that start with a number or a dash, set as proper lists. */
 export function Lines({ text }: { text: string }) {
@@ -62,7 +62,7 @@ export function Flow(x: P) {
   const at = L.findIndex((s) => s.key === cur), s = L[at], chapters = x.P.filter((p) => p.items.length && !p.section?.after), page = s ? x.P[s.page] : undefined, last = useRef(at); if (at >= 0) last.current = at
   // An answer can take the question they were on away. They carry on from the same place.
   useEffect(() => { if (at < 0 && !['start', 'check', 'late'].includes(cur)) setCur(L[Math.min(last.current, L.length - 1)]?.key ?? 'check') }, [at, cur])
-  const to = (k: string) => { setWrong(''); if (k === cur) return; depth.current++; history.pushState({ ...history.state, step: k, steps: depth.current }, ''); setCur(k); const n = k === 'late' ? late[0] : L.find((y) => y.key === k); if (n) x.onPage(n.page) }
+  const to = (k: string) => { setWrong(''); if (k === cur) return; depth.current++; history.pushState({ ...history.state, step: k, steps: depth.current }, ''); setCur(k); const n = k === 'late' ? late[0] : k === 'check' ? L.at(-1) : L.find((y) => y.key === k); if (n) x.onPage(n.page, k) }
   const back = () => { setWrong(''); if (x.walk) return turn(-1); if (depth.current > 0) history.back(); else setCur(at > 0 ? L[at - 1]!.key : cur === 'check' && L.length ? L[L.length - 1]!.key : 'start') }
   useEffect(() => { const r = document.documentElement.style; r.setProperty('--flow-back', (x.style as any)['--fc']); return () => { r.removeProperty('--flow-back') } }, [])
   useEffect(() => { depth.current = Number(history.state?.steps) || 0; history.replaceState({ ...history.state, step: cur, steps: depth.current }, ''); const f = () => { const k = history.state?.step; if (k) { depth.current = Number(history.state?.steps) || 0; setWrong(''); setCur(k); if (x.walk) x.reopen() } }; addEventListener('popstate', f); return () => removeEventListener('popstate', f) }, [])
