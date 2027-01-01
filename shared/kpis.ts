@@ -1,4 +1,4 @@
-// How every call is graded: Ola's Cold Call Grading System. Six KPIs, 1 to 3 points each, 18 in all.
+// How every call is graded: Ola's Cold Call Grading System. Six KPIs, 0 to 3 points each, 18 in all. Zero is Ola's own addition to the guide (January 1, 2027): not done at all, or done horribly.
 // The score of a call is kept as a percentage, so a call where no objection came up (15 points to get) can still be averaged with the rest.
 export type Kpi = { id: string; name: string; about: string }
 export const MOST = 3, OUT_OF = 18
@@ -59,7 +59,8 @@ On every call: agrees on a clear next step whenever possible, thanks the prospec
 export const MEANS: [number, string, string][] = [
   [3, 'Good', 'Meets or exceeds expectations. Applies the skill consistently and needs little or no correction.'],
   [2, 'Needs improvement', 'Understands the skill but makes noticeable mistakes or misses opportunities to improve the call.'],
-  [1, 'Poor', 'Falls well below expectations. Struggles with the skill or fails to use it when needed.'],
+  [1, 'Poor', 'Falls well below expectations. Tries the skill but struggles with it, or hardly uses it when needed.'],
+  [0, 'Not done', 'Did not do it at all when the call needed it, or did it horribly.'],
 ]
 /** How to grade fairly, from the same guide. */
 export const FAIR = [

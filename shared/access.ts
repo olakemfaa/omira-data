@@ -73,6 +73,7 @@ export const setScope = (r: PageRow, all: boolean, g: Grants, was: Grants): Gran
 export function meaning(r: PageRow, g: Grants): string {
   const c = choiceOf(r, g), all = everyone(r, g)
   if (r.key === 'calendar') return c === 'edit' ? 'Adds meetings and chooses who sees each one' : c === 'see' ? 'What is posted for everyone or for them, days off, holidays and birthdays' : ''
+  if (r.key === 'documents') return c === 'edit' ? 'Attaches, changes and removes documents' : c === 'see' ? 'Reads and downloads documents' : ''
   if (r.key === 'tasks') return c === 'edit' ? 'Gives tasks to people, and sees and changes everybody’s' : c === 'see' ? 'Sees the tasks given to them, says they have seen them and marks them completed' : ''
   if (r.key === 'teamclock') return c === 'edit' ? 'Clocks in, and can correct everyone’s times' : c === 'see' ? 'Clocks in and sees who is working' : ''
   if (r.key === 'staff') return c === 'edit' ? 'Private details of the whole team' : c === 'see' ? 'Names, photos and job titles only' : ''

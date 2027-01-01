@@ -1215,3 +1215,7 @@ a.doc-open, a.doc-open:hover { text-decoration: none }
 @media (max-width: 760px) { .con-read .script-jump { top: 0 } a.doc-open { flex-wrap: wrap } a.doc-open .grow { flex: 1 1 calc(100% - 60px) } a.doc-open > .row { justify-content: flex-start !important; padding-left: 56px } }
 /* A long status gives way, so the numbers next to it never run into each other. */
 @media (min-width: 1301px) { .con-now b { overflow: hidden; text-overflow: ellipsis } .con-strip, .con-strip div { min-width: max-content } }
+/* Lists with a tick beside each line: documents for a person, and people for a document. */
+.perm-docs { background: var(--sunk); border-radius: 8px; padding: 12px; margin: 0 0 12px; display: grid; gap: 10px } .perm-docs p { margin: 0; font-size: 14px } .perm-docs .seg { justify-self: start; max-width: 100% }
+.tick-list { list-style: none; margin: 0; padding: 0 } .tick-list li { border-top: 1px solid var(--line) } .tick-list li:first-child { border-top: 0 } .tick-list .check { padding: 9px 4px; min-height: 46px; align-items: center } .tick-list .check input { margin: 0 } .tick-list .check > span { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.who-name { display: flex; align-items: center; gap: 12px } .who-name > span:last-child { min-width: 0 } .who-name small { display: block; color: var(--soft) } .doc-who { flex: none }
