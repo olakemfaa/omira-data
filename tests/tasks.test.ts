@@ -67,6 +67,10 @@ test('alerts about a day that turns out to be a day off go away, and come back t
   assert.deepEqual(shiftsOn(d(4)), [])
   const id = (list.rows ?? list).find?.((x: any) => x.title === 'Break')?.id ?? one("SELECT id FROM company_off WHERE title='Break'")!.id; good(await call(owner, 'POST', '/api/company-calendar/off/remove', { id, year: Number(d(5).slice(0, 4)), all: true })); c = one('SELECT due_at, late_min, off_was FROM clock WHERE id=?', shift)!; assert.deepEqual([c.late_min, c.off_was], [60, null])
 })
+test('on a day off the dashboard waits for nobody’s report', async () => {
+  run('UPDATE users SET grants=? WHERE id=?', JSON.stringify({ reports: 2 }), ben.id); const r = async () => good(await call(owner, 'GET', '/api/dashboard')).reports; assert.ok((await r()).missing.includes('Ben Agent'))
+  good(await call(owner, 'POST', '/api/company-calendar/off', { year: Number(today().slice(0, 4)), title: 'Closed today', first: today(), last: today(), yearly: false })); assert.deepEqual(await r(), { sent: 0, total: 0, missing: [] }); run("DELETE FROM company_off WHERE title='Closed today'")
+})
 test('a break over New Year is on the list of both years', async () => {
   const at = (r: any) => r.days.filter((x: any) => x.title === 'Long break').length; good(await call(owner, 'POST', '/api/company-calendar/off', { year: 2030, title: 'Long break', first: '2030-12-22', last: '2031-01-03', yearly: false }))
   for (const [y, n] of [[2029, 0], [2030, 1], [2031, 1], [2032, 0]] as const) assert.equal(at(good(await call(owner, 'GET', '/api/company-calendar/off?year=' + y))), n, String(y))
