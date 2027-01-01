@@ -76,5 +76,5 @@
 .nj-more { border:1px solid var(--line); border-radius:var(--r2); padding:12px 14px } .nj-more > summary { font-weight:600; cursor:pointer } .nj-more[open] > summary { margin-bottom:12px }
 .nj-form { display:grid; gap:14px } .nj-two { display:grid; gap:14px; grid-template-columns:repeat(2,minmax(0,1fr)) }
 .nj-wrap { overflow-wrap:anywhere; white-space:pre-line } .nj-facts { display:grid; gap:8px 18px; grid-template-columns:minmax(110px,auto) minmax(0,1fr); margin:0 } .nj-facts dt { color:var(--soft) } .nj-facts dd { margin:0; overflow-wrap:anywhere }
-.nj-tabs { overflow-x:auto; scrollbar-width:none; max-width:100% } .nj-tabs::-webkit-scrollbar { display:none } .nj-tabs .seg { width:max-content }
+.nj-tabs { overflow: auto hidden; scrollbar-width:none; max-width:100% } .nj-tabs::-webkit-scrollbar { display:none } .nj-tabs .seg { width:max-content }
 @media(max-width:560px) { .nj-two { grid-template-columns:minmax(0,1fr) } .nj-in { margin-top:12px } }

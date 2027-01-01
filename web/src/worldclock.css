@@ -38,7 +38,7 @@
 .wc-tones { margin: 2px 4px } .wc-tones button { background: var(--dial); box-shadow: 0 0 0 1px var(--line-strong) } .wc-tones .t-auto { background: linear-gradient(90deg, var(--wc-day) 50%, var(--wc-night) 50%) }
 .wc-set { gap: 12px } .wc-set > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px } .wc-pick .wc-each input { min-width: 0; width: auto; flex: 1 1 0 } .wc-pick .wc-each select { width: 150px; min-width: 0; flex: none }
 .wc-find { display: grid; gap: 8px } .wc-find .look { position: relative } .wc-find p { font-size: 13.5px } .wc-find p:empty { display: none }
-.wc-found { max-height: 290px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -10px } .wc-found > * { padding: 6px 10px } .wc-found > :hover:not(:disabled) { background: var(--hover) } .wc-found > :disabled { opacity: .5 } .wc-add { flex: none; width: 24px; display: grid; place-items: center; color: var(--brand-text) }
+.wc-found { max-height: 290px; overflow-y: auto; margin: 0 -10px } .wc-found > * { padding: 6px 10px } .wc-found > :hover:not(:disabled) { background: var(--hover) } .wc-found > :disabled { opacity: .5 } .wc-add { flex: none; width: 24px; display: grid; place-items: center; color: var(--brand-text) }
 
 /* Five or six clocks on a small laptop stand in two rows of three. */
 @media (min-width: 901px) and (max-width: 1390px) { .wclock:has(li:nth-child(5)) > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 14px } .wclock:has(li:nth-child(5)) li:nth-child(3n + 1) { border-left: 0; padding-left: 0 } }

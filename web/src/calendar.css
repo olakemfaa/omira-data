@@ -70,7 +70,7 @@
 .cal-numbers summary { cursor: pointer; color: var(--brand-text); font-weight: 600; margin-bottom: 12px }
 @media (max-width: 760px) {
   .cal-hero { grid-template-columns: minmax(0, 1fr); padding: 18px; border-radius: 18px; gap: 16px } .cal-title h2 { font-size: 34px }
-  .cal-next ul { display: flex; overflow-x: auto; margin-inline: -18px; padding-inline: 18px; scroll-snap-type: x proximity; scroll-padding-inline: 18px; scrollbar-width: none } .cal-next li { flex: 0 0 84%; scroll-snap-align: start } .cal-next li:only-child { flex-basis: 100% }
+  .cal-next ul { display: flex; overflow: auto hidden; margin-inline: -18px; padding-inline: 18px; scroll-snap-type: x proximity; scroll-padding-inline: 18px; scrollbar-width: none } .cal-next li { flex: 0 0 84%; scroll-snap-align: start } .cal-next li:only-child { flex-basis: 100% }
   .cal-bar { justify-content: space-between }
   .cal-day { grid-template-columns: 54px minmax(0, 1fr); gap: 10px } .cal-tile { width: 54px; min-height: 64px; border-radius: 13px } .cal-tile b { font-size: 22px }
   .cal-month { gap: 4px }
@@ -79,7 +79,7 @@
   .cal-month > button > span svg, .cal-month > button > small { display: none }
   .cal-when { width: 100%; display: flex; gap: 10px; align-items: baseline }
   .cal-row { padding: 12px }
-  .cal-key { flex-wrap: nowrap; overflow-x: auto; margin-inline: -4px; padding: 4px; scrollbar-width: none }
+  .cal-key { flex-wrap: nowrap; overflow: auto hidden; margin-inline: -4px; padding: 4px; scrollbar-width: none }
   .cal-key .chip { flex: none; min-height: 40px }
 }
 dialog .list > li > select.in { width: auto; flex: none; max-width: 132px }
