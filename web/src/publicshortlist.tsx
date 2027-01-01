@@ -45,14 +45,11 @@ function Stage({ v, base, film, children, small }: { v: any; base: string; film?
   return <span ref={box} className={`pick-stage ${cut ? 'cut' : ''} ${film ? 'film' : ''}`}>{v.photo ? <img src={free ?? src} alt={small ? '' : v.name} style={cut ?? undefined} onLoad={(e) => seen(e.currentTarget)} /> : <span className="letter" aria-hidden>{v.first.slice(0, 1)}</span>}{children}</span>
 }
 
-/** Everybody on one stage. The light moves from one to the next until somebody is pointed at, and a press goes to that person. */
+/** Everybody on one stage, all equally bright. A press goes to that person. */
 function LineUp({ vas, base }: { vas: any[]; base: string }) {
-  const n = vas.length, [at, setAt] = useState(0), [held, setHeld] = useState(false), live = n > 1 && !calm()
-  useEffect(() => { if (!live || held) return; const t = setInterval(() => { if (!document.hidden) setAt((x) => (x + 1) % n) }, 3200); return () => clearInterval(t) }, [live, held, n])
-  const look = (i: number) => { setHeld(true); setAt(i) }
-  return <ul className={`pick-line ${live ? 'live' : ''} ${n === 1 ? 'solo' : ''} ${n > 3 ? 'crowd' : ''} ${n === 4 ? 'fours' : ''}`} style={{ '--n': n, '--at': live ? at : (n - 1) / 2 } as CSSProperties} onPointerLeave={() => setHeld(false)}>
-    <li className="pick-light" aria-hidden />
-    {vas.map((v, i) => <li key={v.n}><button type="button" className={`pick-one ${i === at ? 'on' : ''}`} aria-label={`Meet ${v.name}`} onPointerEnter={() => look(i)} onFocus={() => look(i)} onBlur={() => setHeld(false)} onClick={() => goTo(v.n)}><Stage v={v} base={base} small /><span><b>{v.first}</b>{v.experience && v.experience !== 'None yet' && <small>{v.experience} of experience</small>}</span></button></li>)}
+  const n = vas.length
+  return <ul className={`pick-line ${n === 1 ? 'solo' : ''} ${n > 3 ? 'crowd' : ''} ${n === 4 ? 'fours' : ''}`} style={{ '--n': n } as CSSProperties}>
+    {vas.map((v) => <li key={v.n}><button type="button" className="pick-one" aria-label={`Meet ${v.name}`} onClick={() => goTo(v.n)}><Stage v={v} base={base} small /><span><b>{v.first}</b>{v.experience && v.experience !== 'None yet' && <small>{v.experience} of experience</small>}</span></button></li>)}
   </ul>
 }
 

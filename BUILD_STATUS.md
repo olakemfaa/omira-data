@@ -2,6 +2,21 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Tasks made simple, and alerts on days off · January 1, 2027 (Claude)
+
+- **Three permissions, nothing else:** `tasks` is 0 (hidden), 1 (only what is given to them) or 4 (sees, gives out and changes everybody's). Everybody starts with 1 (`startsWith`). `grantsFor` reads 2 and 3 as 4, and there is no "only look" (`view:tasks`). `taskGrants` in `db.ts` moved the saved ones once: 3 and up became 4, 2 (could look at everybody's) became their own.
+- `server/tasks.ts`: the page, the history, the numbers, giving one task to several people (one each), "seen", and everything that happens when a task is saved. With their own, a person can only say they saw it and mark it completed. They can add, change and delete tasks they made for themselves.
+- **Pending tasks come first on the dashboard:** `PendingTasks` sits above everything on the Omira and icL dashboards, with the answer buttons, for whoever has one. It cannot be hidden with Customize, and it disappears when nothing is pending.
+- Tasks have `seen_at`, `done_at` and `next_id` (the next one of a repeating task, taken away again on undo). "Doing" is gone. Passing a task to somebody else clears `seen_at`. Tasks the app makes itself (no `created_by`) need no "seen".
+- `web/src/tasks.tsx`: one page, two views (`can('tasks', 4)`). The old table is at `/r/tasks?table=1` and for links with filters. `TaskForm` is used everywhere a task is added. The menu shows how many tasks somebody has not answered (`session.tasks`).
+- **Days off saved afterwards:** `server/offclear.ts` takes back "Not clocked in yet", "is late" and report alerts of days that are closed, and sets the late marks aside (`clock.off_was`), so they return when the day off is removed. It runs when a day off is saved or removed and every 30 minutes. The Schedule expects nobody on a day off, and "no report for three workdays" skips days off.
+
+## The question people stop on · January 1, 2027 (Claude)
+
+- `form_opens.step` holds the furthest screen somebody got to (a question id, `check` or `late`), `step_at` the last sign of life. The form tells the server each new screen once they have answered something (`onPage` in `formflow.tsx`, `/progress`). Opening the first question is still not "started".
+- `server/formstops.ts`: everybody counts once (by visitor), somebody who came back and finished did not stop, and somebody active in the last hour is not counted yet. "Where people stop" uses the same people now; it counted every visit before, so its numbers went down.
+- The average and the list only use people whose exact question is known (from January 1, 2027). For older ones only the part of the form is known, and the card says how many. Questions are numbered in the order of the form as it is now; one that was removed is not counted.
+
 ## Company ID cards · December 31, 2026 (Claude)
 
 - One PDF per team member (`staff.id_card`, files with resource `idcard`), shown in `Papers` under the signed agreement. Only the main admin and admins can add, replace or remove it, and only once the person has an account. The person sees their own card in their profile; nobody else can open it, whatever their Staff permission is. It is never asked for at sign-up.
@@ -562,7 +577,7 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 - Test: `tests/skillvideo.try.ts` measures what comes out.
 
 ## The page a client opens, new look (December 31, 2026)
-- `web/src/publicshortlist.tsx` and `web/src/shortlist.css`: always Omira black, red and white (`useOurColors` keeps staff colors, team green and holidays off it, also in a staff preview, and gives them back after). One stage with everybody on it, the light moves to each person and stops where the client points; a press goes to the person. Their own light comes on when they are reached. The intro video opens on a dark screen with the interview button under it. Side by side table for two or more people. What happens next in three steps that tick off.
+- `web/src/publicshortlist.tsx` and `web/src/shortlist.css`: always Omira black, red and white (`useOurColors` keeps staff colors, team green and holidays off it, also in a staff preview, and gives them back after). One stage with everybody on it, all equally bright (the moving spotlight was removed on December 31 because Ola asked; do not bring it back); a press goes to the person. Their own light comes on when they are reached. The intro video opens on a dark screen with the interview button under it. Side by side table for two or more people. What happens next in three steps that tick off.
 - A picture with no background is measured in the browser (`standing`) and stood on the stage; the picture itself is not changed.
 - Check: `tests/clientpage.try.ts` (ONLY=desk, phone or small; ENGINE=webkit for Safari).
 

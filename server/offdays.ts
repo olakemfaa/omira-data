@@ -9,6 +9,7 @@ import { all, insert, json, now, one, run, tx, update, uuid } from './db.ts'
 import type { Route } from './http.ts'
 import { executiveId } from './leadership.ts'
 import { observances } from './observances.ts'
+import { clearOff } from './offclear.ts'
 import { biz } from './senders.ts'
 import { DateTime } from './time.ts'
 
@@ -53,14 +54,18 @@ export function offBetween(from: string, to: string, w = biz()) {
   for (const r of entries(w)) for (let y = yearOf(from) - 1; y <= yearOf(to); y++) for (const day of daysIn(r, y)) if (day >= from && day <= to) out.push({ day, title: r.title, id: r.id, holiday: r.holiday ?? null, saved: r.saved_at })
   return out.sort((a, b) => a.day.localeCompare(b.day))
 }
+/** After a day off was saved or removed: alerts about those days go away, also for days that already passed. */
+const settle = <T>(out: T) => { if (biz() === 'omira') clearOff(); return out }
 /** The name of the closed day, or null when everybody works. */
 export const closedOn = (day: string, w = biz()) => offBetween(day, day, w)[0]?.title ?? null
 
 const listed = (y: number) => {
   const off = entries().map((r) => ({ r, days: daysIn(r, y) })).filter((x) => x.days.length)
+  // A break that started in December and runs into this year is on this year's list too.
+  const over = entries().filter((r) => !r.yearly).map((r) => ({ r, days: daysIn(r, y - 1) })).filter((x) => x.days.length && x.days.at(-1)! >= `${y}-01-01`)
   return {
     year: y,
-    days: off.map((x) => shape(x.r, x.days)).sort((a, b) => a.first.localeCompare(b.first)),
+    days: [...over, ...off].map((x) => shape(x.r, x.days)).sort((a, b) => a.first.localeCompare(b.first)),
     holidays: [...holidaysOf(y)].map(([title, h]): HolidayRow => { const x = off.find((o) => o.r.holiday === title); return { title, days: h.days, guess: h.guess, off: x?.r.id ?? null, yearly: !!x && !!x.r.yearly && !x.r.ended } }).sort((a, b) => a.days[0]!.localeCompare(b.days[0]!))
   }
 }
@@ -77,7 +82,7 @@ export function offRoutes(route: Route) {
   route('POST', '/api/company-calendar/off', { needs: ['calendar', 2], about: 'Added or changed a day off', kind: 'people', body: z.object({
     year: Year, holiday: z.string().max(160).optional(), title: z.string().trim().max(120).optional(), first: Day.optional(), last: Day.optional(), yearly: z.boolean(), id: z.string().optional() }) }, (a, q) => {
     need(a)
-    return tx(() => {
+    return settle(tx(() => {
       const b = q.body, at = now()
       if (b.id && !b.first) { // Only "every year" was changed.
         const r = find(b.id), from = yearOf(r.first_day)
@@ -103,7 +108,7 @@ export function offRoutes(route: Route) {
       if (b.id) { find(b.id); update('company_off', b.id, set) } else insert('company_off', { id: uuid(), workspace: biz(), holiday: b.holiday ?? null, creator: a.userId, ...set })
       q.note({ target: title, detail: { first, last, yearly: b.yearly } })
       return listed(yearOf(first))
-    })
+    }))
   })
   route('POST', '/api/company-calendar/off/remove', { needs: ['calendar', 2], about: 'Removed a day off', kind: 'people', body: z.object({ id: z.string(), year: Year, all: z.boolean() }) }, (a, q) => {
     need(a)
@@ -113,6 +118,6 @@ export function offRoutes(route: Route) {
     else if (r.yearly && yearOf(r.first_day) < y) update('company_off', r.id, { ended: y, saved_at: now() })
     else run('DELETE FROM company_off WHERE id=?', r.id)
     q.note({ target: r.title, detail: { year: y, all: q.body.all } })
-    return listed(y)
+    return settle(listed(y))
   })
 }
