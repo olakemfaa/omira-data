@@ -97,7 +97,7 @@ export function confirmDue(m: any, t = Date.now()) {
   const s = Date.parse(m.starts_at); if (m.status !== 'Scheduled' || s <= t || t - Date.parse(m.created_at) < 3 * 36e5) return false
   let d = local(m.starts_at).startOf('day').minus({ days: 1 }); while (d.weekday > 5) d = d.minus({ days: 1 }); return t >= d.set({ hour: 9 }).toMillis()
 }
-const doneTasks = (meetingId: string, about: string) => run("UPDATE tasks SET status='Done', updated_at=? WHERE meeting_id=? AND about=? AND status<>'Done' AND deleted_at IS NULL", now(), meetingId, about)
+const doneTasks = (meetingId: string, about: string) => run("UPDATE tasks SET status='Done', done_at=?, updated_at=? WHERE meeting_id=? AND about=? AND status<>'Done' AND deleted_at IS NULL", now(), now(), meetingId, about)
 const dropTasks = (meetingId: string, about: string) => run("UPDATE tasks SET deleted_at=?, updated_at=? WHERE meeting_id=? AND about=? AND deleted_at IS NULL", now(), now(), meetingId, about)
 const task = (o: any) => { const id = uuid(), t = now(); insert('tasks', { id, status: 'To do', priority: 'High', repeat: 'Never', due_on: today(), created_at: t, updated_at: t, ...o }); return id }
 /** Once a minute: a task for every meeting that has to be confirmed. */
@@ -166,7 +166,7 @@ export function proposalMoved(a: Actor, r: any, o: any | null) {
   if (changed || r.monthly !== o?.monthly || r.one_time !== o?.one_time) {
     if (out.includes(r.status)) moveDeal(a, w, 'Proposal sent', priceOf(r)); else if (r.status === 'Won') moveDeal(a, w, 'Won', priceOf(r)); else if (r.status === 'Lost' && changed) { const s = same(w); if (!one(`SELECT 1 x FROM proposals WHERE ${s.sql} AND id<>? AND status IN ('Ready','Sent','Waiting on decision','Won') AND deleted_at IS NULL`, ...s.p, r.id)) moveDeal(a, w, 'Lost', { lost_reason: r.lost_reason || 'Other' }) }
   }
-  if (changed && out.includes(r.status) && r.lead_id) run("UPDATE tasks SET status='Done', updated_at=? WHERE about='next' AND lead_id=? AND status<>'Done' AND deleted_at IS NULL AND title LIKE 'Send a proposal%'", now(), r.lead_id)
+  if (changed && out.includes(r.status) && r.lead_id) run("UPDATE tasks SET status='Done', done_at=?, updated_at=? WHERE about='next' AND lead_id=? AND status<>'Done' AND deleted_at IS NULL AND title LIKE 'Send a proposal%'", now(), now(), r.lead_id)
   if (!out.includes(r.status)) cancelWhere("kind='Proposal' AND proposal_id=?", r.id)
   else { if (o && (r.chase_days !== o.chase_days || r.chase_time !== o.chase_time || r.sent_on !== o.sent_on)) replan(r); chaseProposals(r.id) }
 }

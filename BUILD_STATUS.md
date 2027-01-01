@@ -2,6 +2,14 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## Tasks made simple, and alerts on days off · January 1, 2027 (Claude)
+
+- **Three permissions, nothing else:** `tasks` is 0 (hidden), 1 (only what is given to them) or 4 (sees, gives out and changes everybody's). Everybody starts with 1 (`startsWith`). `grantsFor` reads 2 and 3 as 4, and there is no "only look" (`view:tasks`). `taskGrants` in `db.ts` moved the saved ones once: 3 and up became 4, 2 (could look at everybody's) became their own.
+- `server/tasks.ts`: the page, the history, the numbers, giving one task to several people (one each), "seen", and everything that happens when a task is saved. With their own, a person can only say they saw it and mark it completed. They can add, change and delete tasks they made for themselves.
+- Tasks have `seen_at`, `done_at` and `next_id` (the next one of a repeating task, taken away again on undo). "Doing" is gone. Passing a task to somebody else clears `seen_at`. Tasks the app makes itself (no `created_by`) need no "seen".
+- `web/src/tasks.tsx`: one page, two views (`can('tasks', 4)`). The old table is at `/r/tasks?table=1` and for links with filters. `TaskForm` is used everywhere a task is added. The menu shows how many tasks somebody has not answered (`session.tasks`).
+- **Days off saved afterwards:** `server/offclear.ts` takes back "Not clocked in yet", "is late" and report alerts of days that are closed, and sets the late marks aside (`clock.off_was`), so they return when the day off is removed. It runs when a day off is saved or removed and every 30 minutes. The Schedule expects nobody on a day off, and "no report for three workdays" skips days off.
+
 ## The question people stop on · January 1, 2027 (Claude)
 
 - `form_opens.step` holds the furthest screen somebody got to (a question id, `check` or `late`), `step_at` the last sign of life. The form tells the server each new screen once they have answered something (`onPage` in `formflow.tsx`, `/progress`). Opening the first question is still not "started".

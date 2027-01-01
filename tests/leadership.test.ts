@@ -35,7 +35,7 @@ test('Executive Admin is assigned by the owner by account ID, with immediate own
   assert.deepEqual(new Set(list.rows.map((u:any) => u.id)), new Set([junior.id, manager.id]))
   assert.equal(list.options, undefined)
   await req(junior, 'GET', path, undefined, 403)
-  const changes = { tasks: 1, 'view:tasks': 1, dialer: 3 }
+  const changes = { meetings: 1, 'view:meetings': 1, 'view:tasks': 1, tasks: 3, dialer: 3 }
   const change = (id: string, status = 200) => req(executive, 'PATCH', path + '/' + id, { changes }, status)
   for (const target of [owner, admin, executive, senior, peer]) await change(target.id, 403)
   await req(executive, 'PUT', path + '/executive', { id: manager.id }, 403)
@@ -46,7 +46,9 @@ test('Executive Admin is assigned by the owner by account ID, with immediate own
   await change(junior.id)
   const user = (await req(junior, 'GET', '/api/session')).user
   assert.equal(user.grants.dialer, 3)
-  assert.equal(user.grants['view:tasks'], 1)
+  assert.equal(user.grants['view:meetings'], 1)
+  assert.equal(user.grants['view:tasks'], undefined)
+  assert.equal(user.grants.tasks, 4, 'more than their own is everybody’s')
   assert.equal(user.role, 'member')
   await change(manager.id)
   update('staff', one('SELECT id FROM staff WHERE user_id=?', manager.id).id, { tier: 'Executive' })

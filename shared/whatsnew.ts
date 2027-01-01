@@ -4,6 +4,8 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'tasks-team', on: '2027-01-01', page: '/r/tasks', needs: ['tasks', 4], title: 'Everybody’s tasks on one page', text: 'See every team member, give a task to one person or several, and see what is pending, late or not seen yet.' },
+  { id: 'tasks-mine', on: '2027-01-01', page: '/r/tasks', needs: ['tasks', 1], title: 'Your tasks are simpler', text: 'Press “I’ve seen it” when you get a task, and “Completed” when it is done. Everything you finished is kept under Completed.' },
   { id: 'money-alerts', on: '2026-12-31', page: '/r/staff_payments', needs: ['staff_payments', 4], title: 'The owner hears about every payment', text: 'Every payment and commission that is logged now sends the owner a notification with the amount, who it is for and who logged it.' },
   { id: 'removed-forms', on: '2026-12-31', page: '/r/applicants', needs: ['candidates', 1], title: 'Applications only counts the forms you use', text: 'People who applied on a form that was removed no longer count in any number. They are still saved: press See them under the numbers.' },
   { id: 'client-page', on: '2026-12-31', page: '/team/shortlists', needs: ['shortlists', 2], title: 'A new look for the page clients open', text: 'The people you picked stand on one stage in Omira black and red. Clients can watch, compare them side by side and book. Open a shortlist and press its link to see it.' },

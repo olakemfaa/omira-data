@@ -7,7 +7,7 @@ export type Grants = Record<string, number>
 export type PageRow = { key: string; label: string; keys: string[] }
 
 /** Pages where every record belongs to somebody, so they can be opened for a person's own work or for everyone's. */
-export const PERSONAL = ['tasks', 'setterhub', 'daylog', 'pipeline', 'meetings', 'followups', 'calls', 'appointments', 'scoreboard', 'setterreports', 'coaching', 'proposals', 'commissions', 'clients', 'assistants', 'worklog', 'schedule', 'quality', 'reports', 'checkins', 'staff_payments', 'outbox', 'handbook']
+export const PERSONAL = ['setterhub', 'daylog', 'pipeline', 'meetings', 'followups', 'calls', 'appointments', 'scoreboard', 'setterreports', 'coaching', 'proposals', 'commissions', 'clients', 'assistants', 'worklog', 'schedule', 'quality', 'reports', 'checkins', 'staff_payments', 'outbox', 'handbook']
 /** Written by a manager about somebody: with their own only, a person reads these and never changes them. */
 const READ_OWN = ['commissions', 'assistants', 'quality', 'checkins', 'staff_payments']
 /** Private or about money. They are only ever opened one by one. */
@@ -23,12 +23,15 @@ export const PAGE_GROUPS: [string, PageRow[]][] = AREAS.map(([title, keys]) => [
 
 const at = (g: Grants, k: string) => g[k] ?? 0
 export const choicesOf = (r: PageRow, now?: Choice): [Choice, string][] => {
+  // Tasks have three choices of their own, and "can see" is always only what was given to them.
+  if (r.key === 'tasks') return [['hidden', 'Hidden'], ['see', 'Only their own'], ['edit', 'See and edit everyone’s']]
   const all: [Choice, string][] = [['hidden', 'Hidden'], ['see', 'Can see'], ['edit', r.key === 'calendar' ? 'Can see and post' : r.key in TOOL ? 'Can use' : 'Can edit']]
   return all.filter(([c]) => c === now || !(c === 'edit' && r.key in LOOK) && !(c === 'see' && r.key in TOOL))
 }
 export function choiceOf(r: PageRow, g: Grants): Choice {
   const n = Math.max(...r.keys.map((k) => at(g, k))), k = r.key
   if (!n) return 'hidden'
+  if (k === 'tasks') return n > 1 ? 'edit' : 'see'
   if (k in LOOK) return 'see'
   if (k === 'chat' || k === 'brain') return 'edit'
   if (k === 'guide' && n < 3) return 'see'
@@ -46,6 +49,7 @@ export function setChoice(r: PageRow, c: Choice, g: Grants, was: Grants, all = f
     for (const k of r.keys) for (const x of [k, 'view:' + k]) next[x] = at(was, x)
     return next
   }
+  if (r.key === 'tasks') return { ...next, tasks: c === 'edit' ? 4 : c === 'see' ? 1 : 0, 'view:tasks': 0 }
   for (const k of r.keys) {
     const own = PERSONAL.includes(r.key) && !all, reads = READ_OWN.includes(r.key)
     let level = 0, view = 0
@@ -67,6 +71,7 @@ export const setScope = (r: PageRow, all: boolean, g: Grants, was: Grants): Gran
 export function meaning(r: PageRow, g: Grants): string {
   const c = choiceOf(r, g), all = everyone(r, g)
   if (r.key === 'calendar') return c === 'edit' ? 'Adds meetings and chooses who sees each one' : c === 'see' ? 'What is posted for everyone or for them, days off, holidays and birthdays' : ''
+  if (r.key === 'tasks') return c === 'edit' ? 'Gives tasks to people, and sees and changes everybody’s' : c === 'see' ? 'Sees the tasks given to them, says they have seen them and marks them completed' : ''
   if (r.key === 'teamclock') return c === 'edit' ? 'Clocks in, and can correct everyone’s times' : c === 'see' ? 'Clocks in and sees who is working' : ''
   if (r.key === 'staff') return c === 'edit' ? 'Private details of the whole team' : c === 'see' ? 'Names, photos and job titles only' : ''
   if (r.key === 'scoreboard') return all === null ? '' : all ? 'Every number of every setter' : 'The rankings, and the details of their own numbers only'
@@ -118,7 +123,7 @@ export function partsOf(r: PageRow, g: Grants): Part[] {
 
 /** Lists where somebody who edits everything can also be allowed to delete other people's records and download the list. */
 const FULL = new Set<string>([...RESOURCES.map((r) => r.module as string), 'calls', 'sheets'])
-export const hasFull = (r: PageRow, g: Grants) => FULL.has(r.key) && at(g, r.key) >= 3
+export const hasFull = (r: PageRow, g: Grants) => r.key !== 'tasks' && FULL.has(r.key) && at(g, r.key) >= 3
 export const isFull = (r: PageRow, g: Grants) => at(g, r.key) >= 4
 export const setFull = (r: PageRow, on: boolean, g: Grants): Grants => ({ ...g, [r.key]: on ? 4 : 3 })
 /** Switch every open page of personal work between their own and everyone's. Private pages stay as they are. */

@@ -77,13 +77,15 @@ export function leadershipRoutes(route: Route) {
     const user = lower(a).find(u => u.id === q.params.id)
     if (!user) throw denied('Only lower-level staff accounts can be changed here.')
     const edits = q.body.changes, fields = Object.keys(edits)
+    if ('view:tasks' in edits) { delete edits['view:tasks']; fields.splice(fields.indexOf('view:tasks'), 1) } // Tasks have no "only look" any more.
     if (!fields.length || fields.some(k => !allowed.has(k))) throw denied('Only staff tab permissions can be changed here.')
     const grants = json<Record<string, number>>(user.grants, {})
     for (const k of fields) grants[k] = edits[k]
     for (const k of permissions) {
       if (grants['view:' + k] !== 1 || grants[k] !== 1) delete grants['view:' + k]
-      if (grants[k] === 0 && !['teamclock','calendar'].includes(k)) delete grants[k]
+      if (grants[k] === 0 && !['teamclock','calendar','tasks'].includes(k)) delete grants[k]
     }
+    delete grants['view:tasks']; if (grants.tasks! > 1) grants.tasks = 4
     for (const k of Object.keys(grants)) if (k.startsWith('part:') && !grants[k]) delete grants[k]
     if (fields.some(k => k.startsWith('view:') && edits[k] && grants[k] !== 1 || k.startsWith('part:') && edits[k]! > 3))
       throw new AppError(422, 'access', 'Choose a valid level.')

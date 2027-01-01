@@ -47,11 +47,7 @@ before.leads = (_a, s, o) => { if (!o?.lead_at && ((s.stage && s.stage !== 'New 
 /** Moves a lead forward. It never moves one backward unless it is won or lost. */
 export function leadStage(id: string | null | undefined, stage: string, a: Actor | null) { if (!id) return; if (stage !== 'New lead') makeLead(id, a); const l = one('SELECT stage FROM leads WHERE id=?', id); if (!l || l.stage === stage || (!['Won', 'Lost'].includes(stage) && rank(l.stage) >= rank(stage) && l.stage !== 'Lost')) return; update('leads', id, { stage, updated_at: now() }); keepHistory(a, 'leads', id, 'changed', { stage: [l.stage, stage] }) }
 
-before.tasks = (_a, s, o) => { if (s.status === 'Done' && o?.status !== 'Done' && (s.repeat ?? o?.repeat ?? 'Never') !== 'Never') s.__next = true; delete s.__next }
-after.tasks = (a, r, o) => {
-  if (r.assignee_id && r.assignee_id !== o?.assignee_id) notify(r.assignee_id, { title: o ? 'A task was passed to you' : 'New task', body: `${r.title}${r.due_on ? `, due ${r.due_on}` : ''}`, link: `/r/tasks/${r.id}`, kind: 'task', except: a.userId })
-  if (r.status === 'Done' && o && o.status !== 'Done') { notify(r.created_by, { title: 'Task finished', body: `${a.name} finished "${r.title}".`, link: `/r/tasks/${r.id}`, kind: 'task', except: a.userId }); if (r.repeat && r.repeat !== 'Never') { let d = DateTime.fromISO(r.due_on || today()); const step = () => { d = r.repeat === 'Every week' ? d.plus({ weeks: 1 }) : r.repeat === 'Every month' ? d.plus({ months: 1 }) : d.plus({ days: 1 }) }; do step(); while (d.toISODate()! <= today() || (r.repeat === 'Every weekday' && d.weekday > 5)); const c = { ...r, id: uuid(), status: 'To do', due_on: d.toISODate(), created_at: now(), updated_at: now() }; insert('tasks', c) } }
-}
+// What happens when a task is saved is in tasks.ts.
 before.staff_payments = (_a, s, o) => { const m = { ...o, ...s }; if (!m.staff_id && !m.recipient) throw new AppError(422, 'missing', 'Choose the team member, or fill in who was paid.'); if (m.staff_id && !m.recipient) s.recipient = nm('staff', m.staff_id); if (!m.rate) { s.rate = rate().rate; m.rate = s.rate }
   if (m.category === COMPANY) { if (!String(m.what_for ?? '').trim()) throw new AppError(422, 'missing', 'Write what the money was for.') } else if (m.spent_on) s.spent_on = null
   // The team is paid in naira. Dollars are kept beside it for the profit figures and are worked out when nobody typed them.
