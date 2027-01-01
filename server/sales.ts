@@ -23,7 +23,7 @@ import { enqueue, jobFor } from './jobs.ts'
 import { onTheClock } from './hub.ts'
 import { DateTime, dayOf, laterMonths, local, period, today, zone, type Span } from './time.ts'
 import { byKey, countsAsSetter, setterGoal, DELIVERABLES, NO_TALK, OUTCOMES } from '../shared/schema.ts'
-import { fromPoints, KPIS, points, type Kpi } from '../shared/kpis.ts'
+import { fromPoints, KPIS, leftOut, points, type Kpi } from '../shared/kpis.ts'
 import { beside, chosenScript, scriptFor, scriptList } from './scripts.ts'
 
 /** The six KPIs, with the names and the words an admin gave them. */
@@ -36,7 +36,7 @@ const quiet = (a: Actor) => part(a, 'calls.recordings') === 1
 export const shapeCall = (a: Actor, c0: any, full = false) => { const manager = level(a, 'calls') >= 3, hush = quiet(a), c = hush ? { ...c0, file_id: null, media_url: null, segments: null, transcript: null, review: null } : c0, used = full && c.script_id ? one('SELECT id, name, deleted_at FROM playbook WHERE id=?', c.script_id) : null; return { ...c, coaching: full && (own(a,c) || manager) ? one('SELECT * FROM call_actions WHERE id=?',c.id) : undefined, human: !!c.human, dm_reached: !!c.dm_reached, dm_name_got: !!c.dm_name_got, email_got: !!c.email_got, user: one('SELECT name FROM users WHERE id=?', c.user_id)?.name ?? null, lead: c.lead_id ? one('SELECT id, business_name name, dm_name, town, state FROM leads WHERE id=?', c.lead_id) : null, proposal: hush && c.proposal ? { ...json<any>(c.proposal, {}), quote: undefined, quoteAt: undefined } : json(c.proposal, null), segments: full ? json(c.segments, []) : undefined, transcript: full ? c.transcript : undefined, review: json(c.review, null), media_url: undefined, recording: c.file_id ? null : c.provider === 'ringcentral' && c.media_url ? `/api/calls/${c.id}/recording` : null, job: full ? jobFor(c.id) : undefined, script: full ? used && { id: used.id, name: used.name, gone: !!used.deleted_at } : undefined, canReview: manager } }
 
 /** "17 of 18" for a list, without the whole review. A manager's own score comes first. */
-const markOf = (c: any, a: Actor) => { if (c.manager_score !== null) return { total: points(c.manager_score), of: 18 }; if (c.score === null) return null; const r = quiet(a) ? null : json<any>(c.review, null); return r?.kind === 'kpis' ? { total: r.total, of: r.of } : { total: points(c.score), of: 18 } }
+const markOf = (c: any, a: Actor) => { if (c.manager_score !== null) return { total: points(c.manager_score), of: 18 }; if (c.score === null) return null; const r = quiet(a) ? null : json<any>(c.review, null); return r?.kind === 'kpis' ? { total: r.total, of: r.of, ...(r.of < 18 ? { out: leftOut(r.items) } : {}) } : { total: points(c.score), of: 18 } }
 
 // ---------- callback words to a real time ----------
 /** "tomorrow around 2" in the other person's time zone. Comes back with a question when the words could mean two things. */

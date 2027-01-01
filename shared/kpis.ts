@@ -76,3 +76,5 @@ export function tally(marks: Pick<Mark, 'points'>[]) { const L = marks.filter((m
 /** A percentage, or an average of them, as points out of 18. */
 export const points = (pct: number, digits = 1) => { const n = (pct / 100) * OUT_OF, f = 10 ** digits; return Math.round(n * f) / f }
 export const fromPoints = (n: number) => Math.round((n / OUT_OF) * 1000) / 10
+/** The KPIs that did not come up, which is why a call is out of 15 or 12 instead of 18. */
+export const leftOut = (marks: Pick<Mark, 'name' | 'points'>[]) => marks.filter((m) => m.points === null || m.points === undefined).map((m) => m.name)

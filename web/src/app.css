@@ -1220,3 +1220,4 @@ a.doc-open, a.doc-open:hover { text-decoration: none }
 .tick-list { list-style: none; margin: 0; padding: 0 } .tick-list li { border-top: 1px solid var(--line) } .tick-list li:first-child { border-top: 0 } .tick-list .check { padding: 9px 4px; min-height: 46px; align-items: center } .tick-list .check input { margin: 0 } .tick-list .check > span { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .who-name { display: flex; align-items: center; gap: 12px } .who-name > span:last-child { min-width: 0 } .who-name small { display: block; color: var(--soft) } .doc-who { flex: none }
 .doc-gone li { flex-wrap: wrap } .doc-gone li > .grow { flex: 1 1 240px; overflow-wrap: anywhere }
+.score-out { display: block; margin-top: 4px; max-width: 190px; color: var(--soft); white-space: normal; line-height: 1.35 } .kpi-why { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--r2); background: var(--sunk); color: var(--soft) } .kpi-why b { color: var(--ink) }

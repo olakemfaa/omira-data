@@ -6,7 +6,7 @@ import { A, Alert, Button, Card, Check, Confirm, Dialog, Drop, Empty, Field, Fig
 import { Bars, ChartCard } from './charts.tsx'
 import { Records } from './records.tsx'
 import { INDUSTRIES } from '../../shared/schema.ts'
-import { FAIR, MEANS, MOST, OUT_OF } from '../../shared/kpis.ts'
+import { FAIR, leftOut, MEANS, MOST, OUT_OF, points } from '../../shared/kpis.ts'
 import { fillIn, type Line, type Part } from '../../shared/scripts.ts'
 
 const HERE = '/sales/playbook', TYPES = '.pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain', ANY = 'Any business'
@@ -100,7 +100,7 @@ function Steps({ x, onSave, onClose }: { x: any; onSave: (s: any[]) => Promise<u
 // ---------- how calls are graded ----------
 function Grading() {
   const d = useGet<any>('/api/rubric'), [v, setV] = useState<any>(null), [open, setOpen] = useState(false), [busy, act] = useAct(), x = v ?? d.data, put = (o: any) => setV({ ...x, ...o }), row = (i: number, o: any) => put({ rows: x.rows.map((r: any, j: number) => (j === i ? { ...r, ...o } : r)) }), edit = can('playbook', 4)
-  return <Load of={d}>{() => <div className="stack"><Card title="The six KPIs" text={`0 to ${MOST} points each, ${OUT_OF} in total. When nobody objected, Objection Handling is left out and the call is scored out of ${OUT_OF - MOST}.`} acts={edit && !open && <Button size="small" icon={Pencil} onClick={() => setOpen(true)}>Change</Button>}>
+  return <Load of={d}>{() => <div className="stack"><Card title="The six KPIs" text={`0 to ${MOST} points each, ${OUT_OF} in total. A KPI that did not come up is not counted. When nobody objected, the call is out of ${OUT_OF - MOST}. When they also hung up before the setter could close, it is out of ${OUT_OF - 2 * MOST}. Averages are always shown out of ${OUT_OF}.`} acts={edit && !open && <Button size="small" icon={Pencil} onClick={() => setOpen(true)}>Change</Button>}>
       <dl className="kpi-means">{MEANS.map(([n, w, t]) => <div key={n}><dt>{n}/{MOST}</dt><dd><b>{w}</b>{t}</dd></div>)}</dl>
       <div className="kpi-set">{x.rows.map((r: any, i: number) => { const [ask, ...look] = r.about.split('\n').filter((l: string) => l.trim()); return open ? <div key={r.id} className="stack tight"><input className="in" aria-label={`Name of KPI ${i + 1}`} maxLength={40} value={r.name} onChange={(e) => row(i, { name: e.target.value })} /><textarea className="in" style={{ minHeight: 260 }} maxLength={2000} aria-label={`What to look for in ${r.name}`} value={r.about} onChange={(e) => row(i, { about: e.target.value })} /></div> : <section key={r.id}><h3>{r.name}</h3><p>{ask}</p><ul>{look.map((l: string, j: number) => <li key={j}>{l}</li>)}</ul></section> })}</div></Card>
     <Card title="How to grade fairly"><ul className="kpi-fair">{FAIR.map((f) => <li key={f}>{f}</li>)}</ul><p className="faint mt">The AI reads the words of a call. It judges tonality by wording and pace, not by the sound of the voice, so a manager can correct the score on the call.</p></Card>
@@ -108,12 +108,15 @@ function Grading() {
 }
 
 // ---------- the review of one call ----------
-export const Score = ({ m }: { m?: { total: number | null; of: number } | null }) => (!m || m.total === null ? null : <Tag tone={m.total / m.of >= 0.8 ? 'good' : m.total / m.of >= 0.6 ? 'warn' : 'bad'}>{num(m.total)}/{m.of}</Tag>)
+const both = (L: string[]) => L.join(' and ')
+export const Score = ({ m }: { m?: { total: number | null; of: number; out?: string[] } | null }) => (!m || m.total === null ? null : <><Tag tone={m.total / m.of >= 0.8 ? 'good' : m.total / m.of >= 0.6 ? 'warn' : 'bad'}>{num(m.total)}/{m.of}</Tag>{!!m.out?.length && <small className="score-out">{both(m.out)} did not come up</small>}</>)
 const DID: Record<string, [string, any, any]> = { said: ['Said it', 'good', Tick], partly: ['Partly', 'warn', CircleAlert], missed: ['Missed', 'bad', X], unsure: ['Not sure', 'idle', CircleHelp], na: ['Did not come up', 'idle', Minus] }
 type Q = (x: { q?: string; t?: number | null }) => ReactNode
 export function KpiReview({ r, Quote }: { r: any; Quote: Q }) {
+  const out = leftOut(r.items)
   return <Card title="How the call was graded" className="kpis" acts={r.total === null ? <Tag tone="idle">Too short to score</Tag> : <b className="kpi-total">{num(r.total)}<small>/{r.of}</small></b>}>
-    <div className="call-points">{r.items.map((i: any) => <section key={i.id}><div className="row"><b className="grow">{i.name}</b>{i.points === null ? <span className="faint">Did not come up</span> : <span className={`kpi-pts p${i.points}`}><span aria-hidden>{[1, 2, 3].map((n) => <i key={n} className={n <= i.points ? 'on' : ''} />)}</span><b>{i.points}/{MOST}</b></span>}</div>{i.points !== null && i.points < MOST && <small className="kpi-word">{MEANS.find(([n]) => n === i.points)?.[1]}</small>}{i.did && <p>{i.did}</p>}{i.improve && <p className="soft"><b>What needs to be improved</b>{i.improve}</p>}<Quote q={i.quote} t={i.at} /></section>)}</div>
+    {r.total !== null && out.length > 0 && <p className="kpi-why"><b>Why out of {r.of}, not {OUT_OF}?</b> {both(out)} did not come up on this call, so {out.length > 1 ? 'they are' : 'it is'} not counted. That does not lower the score: {num(r.total)} out of {r.of} is the same as {num(points(r.score))} out of {OUT_OF}.</p>}
+    <div className="call-points">{r.items.map((i: any) => <section key={i.id}><div className="row"><b className="grow">{i.name}</b>{i.points === null ? <span className="faint">Did not come up, not counted</span> : <span className={`kpi-pts p${i.points}`}><span aria-hidden>{[1, 2, 3].map((n) => <i key={n} className={n <= i.points ? 'on' : ''} />)}</span><b>{i.points}/{MOST}</b></span>}</div>{i.points !== null && i.points < MOST && <small className="kpi-word">{MEANS.find(([n]) => n === i.points)?.[1]}</small>}{i.did && <p>{i.did}</p>}{i.improve && <p className="soft"><b>What needs to be improved</b>{i.improve}</p>}<Quote q={i.quote} t={i.at} /></section>)}</div>
     {(r.keep || r.lesson) && <div className="call-tips">{r.keep && <p><b>Strengths to repeat</b>{r.keep}</p>}{r.lesson && <p><b>What to do differently on the next call</b>{r.lesson}</p>}</div>}
     <p className="faint mt">{[r.pace?.wpm && `${num(r.pace.wpm)} words a minute`, r.pace && `${many(r.pace.fillers, 'filler word')} written down`, r.pace && `you did ${num(r.pace.share)}% of the talking`].filter(Boolean).join(', ')}{r.pace && '. '}{`Written by ${r.by} from the words of the call, so tonality is judged by wording and pace.`}</p></Card>
 }
