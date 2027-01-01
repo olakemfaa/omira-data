@@ -1,17 +1,12 @@
 /* Time zones: the clock in the top bar, the list to choose from, and the bar on data sheets. */
-.my-clock { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 52px; padding: 0 16px; border-radius: var(--r2); background: var(--surface); box-shadow: var(--shadow); white-space: nowrap; font-size: 14.5px; font-variant-numeric: tabular-nums }
-.my-clock svg { flex: none; color: var(--faint) } .my-clock span { color: var(--soft) } .my-clock:hover { box-shadow: inset 0 0 0 1px var(--line-strong) }
-:root[data-theme='dark'] .my-clock { background: #0c0c0d; box-shadow: 0 0 0 1px #1e1e21 }
-@media (max-width: 1600px) { .my-clock svg { display: none } .my-clock { padding: 0 14px; gap: 6px } }
-@media (max-width: 1560px) and (min-width: 901px) { .top .install-top { width: 52px; padding: 0; justify-content: center; flex: none } .top .install-top span { display: none } .top .install-top svg { flex: none } }
-/* The top bar gives way step by step so nothing runs past the edge: the zone's name goes first, then the words on the wider buttons. */
-@media (max-width: 1400px) { .my-clock span { display: none } .my-clock { padding: 0 12px } }
-@media (max-width: 1300px) and (min-width: 901px) { .top .hide-s > .btn.small { width: 52px; padding: 0; gap: 0; font-size: 0; justify-content: center } }
-@media (max-width: 1160px) and (min-width: 901px) { .top .btn.small.main { width: 52px; padding: 0; gap: 0; font-size: 0; justify-content: center } }
-@media (max-width: 1100px) and (min-width: 901px) { .top { gap: 4px } .top .icon, .top .top-back { width: 44px; height: 44px } .top .btn.small, .top .btn.small.main, .top .hide-s > .btn.small, .top .install-top, .top .find { min-height: 44px; height: 44px; width: 44px; min-width: 44px; padding: 0; justify-content: center } .top .find { font-size: 0; gap: 0; flex: none } .my-clock { height: 44px } }
-@media (max-width: 1010px) and (min-width: 901px) { .top > :has(> .my-clock) { display: none !important } }
-@media (max-width: 940px) and (min-width: 901px) { .top { gap: 2px } }
-@media (max-width: 900px) { .top > :has(> .my-clock) { display: none !important } }
+.my-clock { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; margin: -6px -8px -6px 0; border-radius: 8px; white-space: nowrap; font: 500 13.5px/1 var(--body); letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; color: var(--soft) }
+.my-clock svg { flex: none; width: 15px; height: 15px } .my-clock b { color: var(--ink); font-weight: 600 } .my-clock:hover { background: var(--hover) }
+/* The top bar on a computer: where you are and search on the left, the few things used all day on the right. It gives way step by step, so nothing runs past the edge. */
+.top .me-pill { cursor: pointer } @media (min-width: 901px) { .top .business-picker { height: 52px; padding: 0 14px } } .top .me-pill > svg { flex: none; color: var(--soft) } .top .only-s:empty { display: none } .pop hr { margin: 6px 4px }
+@media (min-width: 901px) { .top .find { flex: 0 1 380px } }
+@media (min-width: 901px) and (max-width: 1480px) { .top .icon, .top .btn.small, .top .find, .top .me-pill, .top .business-picker { height: 46px; min-height: 46px } .top .icon { width: 46px } }
+@media (max-width: 1180px) and (min-width: 901px) { .top .me-pill .identity, .top .hide-s > .btn.small > span { display: none } .top .hide-s > .btn.small { width: 46px; padding: 0; gap: 0; font-size: 0; justify-content: center } }
+@media (max-width: 1000px) and (min-width: 901px) { .top .btn.small.main { width: 46px; padding: 0; gap: 0; font-size: 0; justify-content: center } }
 .sheets-table td:first-child { min-width: 190px }
 
 .zone-head { padding: 8px 10px 10px; color: var(--soft); font-size: 13.5px } .zone-head b { display: block; color: var(--ink); font-size: 15px }

@@ -26,6 +26,7 @@ try {
   }
   const profile = async () => {
     await page.locator('.me-pill').click()
+    await page.getByRole('dialog', { name: 'Your menu' }).getByRole('button', { name: 'Your profile' }).click()
     await page.locator('.holiday-settings').waitFor()
   }
   const theme = async (label: string, value: string) => page.getByRole('group', { name: label, exact: true }).getByRole('button', { name: value, exact: true }).click()

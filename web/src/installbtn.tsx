@@ -1,14 +1,14 @@
 // The "Install app" button: in the top bar, in More on phones and on the sign-in page. Gone once the app is installed.
 import { useState } from 'react'
 import { Download, MonitorDown, Share, SquarePlus, EllipsisVertical } from 'lucide-react'
-import { install, useInstall } from './install.ts'
+import { canInstall, install, useInstall } from './install.ts'
 import { Button, Dialog } from './ui.tsx'
 import { toast } from './lib.ts'
 
 const android = () => /Android/i.test(navigator.userAgent), firefox = () => /Firefox\//.test(navigator.userAgent)
 
 /** What to press on this device when the browser cannot open its own install window. */
-function Steps({ onClose }: { onClose: () => void }) {
+export function InstallSteps({ onClose }: { onClose: () => void }) {
   const s = useInstall()
   const L: [typeof Share, string][] = s.iphone
     ? [[Share, 'Open omiradata.com in Safari and press the Share button at the bottom.'], [SquarePlus, 'Scroll down and choose Add to Home Screen.'], [Download, 'Press Add. OMIRA DATA appears on your home screen like any other app.']]
@@ -18,12 +18,14 @@ function Steps({ onClose }: { onClose: () => void }) {
   return <Dialog title="Install OMIRA DATA" text="Use it like an app: its own icon, its own window, and pop-up notifications." onClose={onClose} foot={<Button kind="main" onClick={onClose}>Got it</Button>}><ol className="install-steps">{L.map(([I, t], i) => <li key={i}><span><I size={18} /></span><p><b>Step {i + 1}</b>{t}</p></li>)}</ol></Dialog>
 }
 
+/** Opens the browser's own install window, or calls `help` when there is none. */
+export const installApp = async (help: () => void) => { if (!canInstall()) return help(); if (await install()) toast('OMIRA DATA is installed') }
 export function InstallButton({ look = 'top' }: { look?: 'top' | 'tile' | 'link' }) {
   const s = useInstall(), [help, setHelp] = useState(false)
   if (s.installed) return null
-  const go = async () => { if (s.ready) { if (await install()) toast('OMIRA DATA is installed') } else setHelp(true) }
+  const go = () => void installApp(() => setHelp(true))
   const b = look === 'tile' ? <button className="more-tile install-tile" onClick={go}><i><Download size={20} /></i><span>Install app</span></button>
     : look === 'link' ? <button type="button" className="install-link" onClick={go}><Download size={17} />Install the OMIRA DATA app on this device</button>
     : <button className="install-top" onClick={go} title="Install OMIRA DATA on this device"><Download size={18} /><span>Install app</span></button>
-  return <>{b}{help && <Steps onClose={() => setHelp(false)} />}</>
+  return <>{b}{help && <InstallSteps onClose={() => setHelp(false)} />}</>
 }

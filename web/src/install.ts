@@ -13,6 +13,7 @@ export function watchInstall() {
   addEventListener('appinstalled', () => { waiting = null; done = true; tell() })
 }
 
+export const canInstall = () => !!waiting
 /** Opens the browser's own install window. Returns true when the person said yes. */
 export async function install() {
   const p = waiting; if (!p) return false

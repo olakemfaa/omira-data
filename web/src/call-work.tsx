@@ -50,11 +50,11 @@ export function Coaching({call,mark,jump,reload}:{call:any;mark:number;jump:(s:n
   const mine=useUser().id===call.user_id, [busy,act]=useAct(), [note,setNote]=useState(''), c=call.coaching
   if(!call.user_id || (!c && !call.canReview)) return null
   const save=(body:any)=>act(async()=>{await api('POST','/api/calls/'+call.id+'/coach',body); setNote('');reload()},'Coaching updated')
-  return <Card title="Coaching action"><div className="stack">
+  return <Card title="Coaching action" className="call-action"><div className="stack">
     {c && <><Button onClick={()=>jump(c.seconds)}>Listen from {clock(c.seconds)}</Button><p className="pre">{c.action}</p>
       <small>{c.practiced?'Practiced '+when(c.practiced):c.acknowledged?'Acknowledged '+when(c.acknowledged):'Awaiting acknowledgment'}</small>
       {mine && !c.practiced && <Button busy={busy} onClick={()=>save({revision:c.revision,step:c.acknowledged?'practiced':'acknowledged'})}>{c.acknowledged?'Mark practiced':'Acknowledge'}</Button>}</>}
-    {call.canReview && <><Text label="Choose a transcript line or recording position, then give one action" value={note} onChange={setNote}/>
+    {call.canReview && <><Text long label="Choose a transcript line or recording position, then give one action" value={note} onChange={setNote}/>
       <Button busy={busy} disabled={!note.trim()} onClick={()=>save({seconds:mark,action:note})}>{c?'Replace action':'Request acknowledgment'} at {clock(mark)}</Button></>}
   </div></Card>
 }
