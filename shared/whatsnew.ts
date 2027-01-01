@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'html-documents', on: '2027-01-01', page: '/admin/documents', needs: ['documents', 3], title: 'Attach HTML files too', text: 'Documents takes HTML files as well as PDFs. Press one to see the page right here, or download it.' },
   { id: 'my-payments', on: '2027-01-01', page: '/r/staff_payments', needs: ['staff_payments', 1], title: 'See every payment made to you', text: 'Everyone on the team can see their own payments: the date, the amount, what it was for and the screenshot. Nobody sees anybody else’s unless they handle pay.' },
   { id: 'tasks-team', on: '2027-01-01', page: '/r/tasks', needs: ['tasks', 4], title: 'Everybody’s tasks on one page', text: 'See every team member, give a task to one person or several, and see what is pending, late or not seen yet.' },
   { id: 'tasks-mine', on: '2027-01-01', page: '/r/tasks', needs: ['tasks', 1], title: 'Your tasks are simpler', text: 'Press “I’ve seen it” when you get a task, and “Completed” when it is done. Everything you finished is kept under Completed.' },

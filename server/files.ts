@@ -12,10 +12,10 @@ const TYPES: Record<string, string> = { pdf: 'application/pdf', png: 'image/png'
 /** What happens when somebody attaches a file to a record. recordings.ts fills this in. */
 export const onAttach = { file: (_resource: string, _f: { id: string; type: string }): void => undefined }
 export const pathOf = (h: string) => join(config.filesDir, h.slice(0, 2), h)
-export function store(f: { name: string; data: Buffer }, o: { resource?: string; recordId?: string; by?: string | null }) {
+export function store(f: { name: string; data: Buffer }, o: { resource?: string; recordId?: string; by?: string | null; /** Already checked by whoever calls this, such as a web page in Documents. */ type?: string }) {
   if (storagePaused()) throw pausedError()
-  const ext = /\.([\w]{1,5})$/.exec(f.name)?.[1]?.toLowerCase() ?? ''; if (BAD.test(f.name) || !TYPES[ext]) throw new AppError(415, 'file_type', `"${f.name}" is not a kind of file that can be kept here. Use a document, picture, spreadsheet, audio or video file.`)
-  const h = sha(f.data), p = pathOf(h); if (!existsSync(p)) { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, f.data) } if (r2On()) pushSoon(h); const id = uuid(); insert('files', { id, name: f.name, type: TYPES[ext], size: f.data.length, sha: h, resource: o.resource ?? null, record_id: o.recordId ?? null, created_by: o.by ?? null, created_at: now() }); return { id, name: f.name, type: TYPES[ext]!, size: f.data.length }
+  const ext = /\.([\w]{1,5})$/.exec(f.name)?.[1]?.toLowerCase() ?? '', type = o.type ?? TYPES[ext]; if (BAD.test(f.name) || !type) throw new AppError(415, 'file_type', `"${f.name}" is not a kind of file that can be kept here. Use a document, picture, spreadsheet, audio or video file.`)
+  const h = sha(f.data), p = pathOf(h); if (!existsSync(p)) { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, f.data) } if (r2On()) pushSoon(h); const id = uuid(); insert('files', { id, name: f.name, type, size: f.data.length, sha: h, resource: o.resource ?? null, record_id: o.recordId ?? null, created_by: o.by ?? null, created_at: now() }); return { id, name: f.name, type, size: f.data.length }
 }
 /** The kind of a file by its name. Refuses what cannot be kept here. */
 export function typeOf(name: string) { const ext = /\.([\w]{1,5})$/.exec(name)?.[1]?.toLowerCase() ?? ''; if (BAD.test(name) || !TYPES[ext]) throw new AppError(415, 'file_type', `"${name}" is not a kind of file that can be kept here.`); return TYPES[ext]! }

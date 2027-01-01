@@ -81,7 +81,7 @@ import { checkAlerts, healthBeat, heartbeat, noticeDowntime, stopped, taskFailed
 import { restoreAll, tend } from './r2.ts'
 
 const RC = 'https://apps.ringcentral.com', ZOOM = 'https://applications.zoom.us', MAP = 'https://tiles.openfreemap.org'
-const CSP = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: ${MAP}; font-src 'self' data:; connect-src 'self' ${MAP}; media-src 'self' blob:; worker-src 'self' blob:; frame-src ${ZOOM} ${RC} https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+const CSP = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: ${MAP}; font-src 'self' data:; connect-src 'self' ${MAP}; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' ${ZOOM} ${RC} https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
 export async function build(): Promise<FastifyInstance> {
   database(); await openGeo(); const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024, trustProxy: config.trustProxy ? ['loopback', 'uniquelocal'] : 'loopback', genReqId: () => crypto.randomUUID(), requestTimeout: 900_000 })
   // Closing the app also stops the lead scraper, so nothing it planned reaches for a database that is already closed.
