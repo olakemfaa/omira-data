@@ -181,7 +181,8 @@ async function claudeAgent(o: Agent): Promise<string> {
 const strict = (s: any): any => { if (Array.isArray(s)) return s.map(strict); if (!s || typeof s !== 'object') return s; const o = Object.fromEntries(Object.entries(s).filter(([k]) => !['minLength', 'maxLength', 'minimum', 'maximum', 'maxItems'].includes(k)).map(([k, v]) => [k, strict(v)])); if (o.type === 'object') o.additionalProperties = false; return o }
 export async function askJson<T = any>(messages: Msg[], schema: object, max = 900): Promise<T> { const t = await ask(messages, { schema, max }); try { return JSON.parse(t) as T } catch { const m = /\{[\s\S]*\}/.exec(t); if (m) try { return JSON.parse(m[0]) as T } catch { /* fall through */ } throw new AppError(502, 'ai_failed', 'The AI gave an answer that could not be read. Try again.') } }
 
-export type Seg = { start: number; end: number; speaker: string; text: string }
+/** guess: the speaker was worked out from the words, not heard on a track of their own. */
+export type Seg = { start: number; end: number; speaker: string; text: string; guess?: boolean }
 /** A short voice message to words. */
 export async function hear(file: string): Promise<string> {
   if (!config.python || !hearing.exe) throw new AppError(503, 'engine_off', 'The speech engine is not set up on this computer.'); const base = join(config.tmpDir, uuid()); let meta: any
