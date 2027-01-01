@@ -1,6 +1,6 @@
 // Documents: the company's agreements, templates and proposals. Press Attach document, name it, attach the PDF or HTML file.
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Download, EllipsisVertical, FileText, FileUp, Paperclip, Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { ChevronDown, Download, EllipsisVertical, FileText, FileUp, Paperclip, Pencil, Presentation, RotateCcw, Trash2, X } from 'lucide-react'
 import { ago, api, day, download, go, many, num, oops, profileUrl, size, stale, toast, useAct, useGet, useParams, usePage } from './lib.ts'
 import { Alert, Button, Card, Confirm, Dialog, Empty, Figures, Head, Icon, Load, Menu, Period, SearchBox, Seg, Text } from './ui.tsx'
 import { Bars, ChartCard, Stacked } from './charts.tsx'
@@ -39,12 +39,27 @@ function Attach({ old, swap, onClose }: { old?: any; swap?: boolean; onClose: ()
     </form></Dialog>
 }
 
+/** Present: the page alone on the whole screen. An iPhone cannot give a page the whole screen, so there it covers the app instead.
+ *  The frame stays the same one throughout, so a slideshow keeps its place. */
+function usePresent() {
+  const stage = useRef<HTMLDivElement>(null), [on, setOn] = useState(false)
+  const start = () => { setOn(true); void stage.current?.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => undefined); stage.current?.querySelector('iframe')?.focus() }
+  const stop = () => { setOn(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined) }
+  useEffect(() => {
+    if (!on) return
+    // Escape, and the back button of an Android phone, end the presentation and leave the document open.
+    const left = () => { if (!document.fullscreenElement) setOn(false) }, end = (e: Event) => { if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Escape') return; e.preventDefault(); e.stopImmediatePropagation(); stop() }
+    document.addEventListener('fullscreenchange', left); addEventListener('keydown', end, true); addEventListener('cancel', end, true)
+    return () => { document.removeEventListener('fullscreenchange', left); removeEventListener('keydown', end, true); removeEventListener('cancel', end, true) }
+  }, [on])
+  return { stage, on, start, stop }
+}
 function Reader({ id, edit, onClose, onChange, onSwap }: { id: string; edit: boolean; onClose: () => void; onChange: (d: any) => void; onSwap: (d: any) => void }) {
-  const d = useGet<any>(`/api/documents/${id}`), x = d.data
+  const d = useGet<any>(`/api/documents/${id}`), x = d.data, show = usePresent()
   useEffect(() => { void api('POST', `/api/documents/${id}/open`, {}).then(fresh).catch(() => undefined) }, [id])
-  return <Dialog full title={x?.name ?? 'Document'} text={x && [x.kind, x.web ? 'web page' : x.pages && many(x.pages, 'page'), size(x.size), `added ${day(x.created_at)}${x.by ? ` by ${x.by}` : ''}`].filter(Boolean).join(', ')} onClose={onClose} foot={<><Button className="doc-close" onClick={onClose}>Close</Button>{edit && x && <><Button onClick={() => onChange(x)}>Change</Button><Button onClick={() => onSwap(x)}>Replace file</Button></>}{x?.here && <Button kind="main" icon={Download} onClick={() => get(id)}>Download</Button>}</>}>
+  return <Dialog full title={x?.name ?? 'Document'} text={x && [x.kind, x.web ? 'web page' : x.pages && many(x.pages, 'page'), size(x.size), `added ${day(x.created_at)}${x.by ? ` by ${x.by}` : ''}`].filter(Boolean).join(', ')} onClose={onClose} foot={<><Button className="doc-close" onClick={onClose}>Close</Button>{edit && x && <><Button onClick={() => onChange(x)}>Change</Button><Button onClick={() => onSwap(x)}>Replace file</Button></>}{x?.here && <Button kind={x.web ? undefined : 'main'} icon={Download} onClick={() => get(id)}>Download</Button>}{x?.here && x.web && <Button className="doc-present" kind="main" icon={Presentation} onClick={show.start}>Present</Button>}</>}>
     <Load of={d}>{() => <div className="stack doc-read">
-      {!x.here ? <Alert tone="bad">This file is missing from storage. Attach it again with Replace file.</Alert> : x.web ? <iframe key={x.file} className="doc-web" title={x.name} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" src={profileUrl(`/api/documents/${id}/view?v=${x.file}`)} /> : x.pages ? <div className="cv-pages">{Array.from({ length: x.pages }, (_, i) => <img key={x.file + i} src={profileUrl(`/api/documents/${id}/page/${i + 1}?v=${x.file}`)} alt={`Page ${i + 1} of ${x.pages}`} loading={i ? 'lazy' : 'eager'} />)}</div> : <Alert>This PDF is locked with a password, so its pages cannot be shown here. Download it to open it.</Alert>}
+      {!x.here ? <Alert tone="bad">This file is missing from storage. Attach it again with Replace file.</Alert> : x.web ? <div ref={show.stage} className={`doc-stage ${show.on ? 'on' : ''}`}><iframe key={x.file} className="doc-web" title={x.name} allow="fullscreen" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" src={profileUrl(`/api/documents/${id}/view?v=${x.file}`)} />{show.on && <button type="button" className="doc-exit" onClick={show.stop}><X size={18} aria-hidden />Exit</button>}</div> : x.pages ? <div className="cv-pages">{Array.from({ length: x.pages }, (_, i) => <img key={x.file + i} src={profileUrl(`/api/documents/${id}/page/${i + 1}?v=${x.file}`)} alt={`Page ${i + 1} of ${x.pages}`} loading={i ? 'lazy' : 'eager'} />)}</div> : <Alert>This PDF is locked with a password, so its pages cannot be shown here. Download it to open it.</Alert>}
       {x.earlier.length > 0 && <Card title="Earlier versions"><ul className="list">{x.earlier.map((v: any) => <li key={v.id}><span className="grow cut">{v.name}<small>{day(v.created_at)}{v.by_name ? `, ${v.by_name}` : ''}, {size(v.size)}</small></span><Icon small icon={Download} label={`Download the version of ${day(v.created_at)}`} onClick={() => get(id, v.id)} /></li>)}</ul></Card>}
       <Card title="History"><ul className="list">{x.log.map((g: any, i: number) => <li key={i}><span className="grow">{g.name ?? 'Somebody'} {DID[g.what] ?? g.what}<small>{ago(g.at)}</small></span></li>)}</ul></Card>
     </div>}</Load></Dialog>
