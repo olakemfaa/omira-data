@@ -4,7 +4,7 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 
 ## The prayer form · January 2, 2027 (Claude)
 
-- Ola's Google form for the Mirola Prayer and Appreciation Initiative, rebuilt as a starting point in Forms (`prayer` in `TEMPLATES`, `shared/forms.ts`). It is a plain form, not a job application: nobody who answers it becomes an applicant. No graduate, NYSC, school or CV questions (Ola's wish). People thank God for Naijomi, not Mirola Enterprises Nigeria (Ola, 2027-01-02).
+- Ola's Google form for the Mirola Prayer and Appreciation Initiative, rebuilt as a starting point in Forms (`prayer` in `TEMPLATES`, `shared/forms.ts`). It is a plain form, not a job application: nobody who answers it becomes an applicant. No graduate, NYSC, school or CV questions (Ola's wish). The title, the thanksgiving and the permission all say Naijomi, not Mirola (Ola, 2027-01-02).
 - It asks name, gender, email, WhatsApp, who referred them (name and phone only after Yes), bank, account name, account number (10 digits, first zero kept), and at the end the video and two agreements.
 - **Videos can have a shortest length** (`least` on a file question, next to `secs`), checked on the phone before sending and again on the server. "Shortest video" in the form editor.
 - **Bank answers never reach the Brain** (`aboutBank`): not its memory and not "sum up answers".
