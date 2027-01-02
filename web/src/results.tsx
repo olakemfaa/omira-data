@@ -6,7 +6,7 @@ import { CalendarCheck, CalendarClock, Check as Tick, Mail, Send, UserRound } fr
 import { MAIL_AFTER } from '../../shared/schema.ts'
 import { api, fromInput, get, toast, toInput, useAct, useDebounced, useGet, useUser, set as setApp, stale } from './lib.ts'
 import { Button, Check, Dialog, Pick, Seg, Switch } from './ui.tsx'
-import { Times } from './call-work.tsx'
+import { Times, TwoTimes } from './call-work.tsx'
 import { useDraft } from './drafts.tsx'
 import { connectEmail } from './senders.tsx'
 import { WrapUp } from './wrapup.tsx'
@@ -81,6 +81,7 @@ export function CallResult({ oneTap = false, call, lead, closers = [], mail, bus
   return <section className={`card con-result${on ? '' : ' off'}`} aria-label="Result of the call">
     <div className="con-body">
       {lead&&on&&<Quick key={lead.id} lead={lead} closers={closers} v={v} put={put} touch={onEdit}/>}
+      {lead&&on&&<TwoTimes slim key={'two'+lead.id} lead={lead} closers={closers} at={g.booking?v.meetAt:null} pick={(meetAt,closer)=>put({got:{...g,booking:true},meetAt,closer:v.closer||closer})}/>}
       <div className="con-part"><h3 id="con-got">What did you get?</h3><div className="con-got" role="group" aria-labelledby="con-got">{GOT.map(([k, t, I, d]) => <button key={k} type="button" className="con-tile" aria-pressed={!!g[k]} disabled={!on} onClick={() => tick(k)}>{g[k] ? <Tick size={18} aria-hidden /> : <I size={18} aria-hidden />}<span>{t}</span>{key(d)}</button>)}</div>
         {(g.email || g.dm_name) && <div className="con-two">{g.email && <input className="in" type="email" aria-label="Their email" autoFocus={!v.email} placeholder="Their email" value={v.email} onChange={(e) => put({ email: e.target.value })} />}{g.dm_name && <input className="in" aria-label="Decision maker's name" autoFocus={!v.name} placeholder="Decision maker's name" value={v.name} onChange={(e) => put({ name: e.target.value })} />}</div>}
         {g.booking && <div className="con-more"><b>When is the meeting?</b><When label="When is the meeting?" at={v.meetAt} onAt={(meetAt) => put({ meetAt })} leadId={lead?.id} closer={v.closer || undefined} /><div className="con-two"><Pick label="Who runs the meeting" any="Who runs it? Choose later" value={v.closer} options={closers.map((c) => [c.id, c.name])} onChange={(closer) => put({ closer })} /><Pick label="How you meet" value={v.mode} options={['Zoom', 'Phone', 'In person', 'Other']} onChange={(mode) => put({ mode })} /></div><input className="in" aria-label="What do they need help with?" placeholder="What do they need help with? (optional)" value={v.reason} onChange={(e) => put({ reason: e.target.value })} /></div>}

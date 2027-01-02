@@ -13,6 +13,7 @@ import { rowZone } from './geo.ts'
 import { enqueue, handle, type Job } from './jobs.ts'
 import { notify } from './notify.ts'
 import { finishCall, kpis, whenIs } from './sales.ts'
+import { dayTouched } from './dayreport.ts'
 import { scriptFor, told } from './scripts.ts'
 import { OUTCOMES } from '../shared/schema.ts'
 import { FAIR, MEANS, tally, type Mark } from '../shared/kpis.ts'
@@ -160,7 +161,7 @@ async function work(j: Job, say: (m: string) => void) {
   // A sales meeting is not a cold call: it gets its words and a summary, but no call score and no call result.
   if (c.direction === 'Meeting') { update('calls', c.id, { proposal: { ...p, ask: [] }, summary: p.summary, ai_state: 'done', ai_note: null, confirmed_at: c.confirmed_at ?? now(), updated_at: now() }); return 'Summarized' }
   update('calls', c.id, { proposal: p, summary: p.summary, updated_at: now() })
-  if (p.kind === 'conversation' && setting('auto_review', true)) { say('Grading the call'); const g = await gradeCall(transcriptText(segs), segs, c, me ?? ''); update('calls', c.id, { review: g, score: g.score, ...(g.script ? { script_id: g.script.id } : {}), updated_at: now() }) }
+  if (p.kind === 'conversation' && setting('auto_review', true)) { say('Grading the call'); const g = await gradeCall(transcriptText(segs), segs, c, me ?? ''); update('calls', c.id, { review: g, score: g.score, ...(g.script ? { script_id: g.script.id } : {}), updated_at: now() }); dayTouched(c.user_id, c.started_at) }
   tx(() => { const x = one('SELECT * FROM calls WHERE id=?', c.id), empty = ['voicemail', 'no one answered', 'phone menu'].includes(p.kind) && ['No answer', 'Voicemail', 'Busy', 'Other'].includes(p.outcome), late = !!p.callback?.at && p.callback.at < now() || !!p.meeting?.at && p.meeting.at < now(), sure = empty || (p.confidence !== 'low' && !p.ask.length && !late && !(p.outcome === 'Callback requested' && !p.callback?.at)); if (empty && p.outcome === 'Other') p.outcome = p.kind === 'voicemail' ? 'Voicemail' : 'No answer'; update('calls', c.id, { ai_state: 'done', ai_note: null })
     // A result is filed on its own. One that misses a date, is doubtful, or would stop us calling someone, asks a person.
     if (!x.confirmed_at && sure && x.user_id && !['Do not call', 'Wrong number', 'Other'].includes(p.outcome) && !one("SELECT 1 x FROM dial_sessions WHERE call_id=? AND ended_at IS NULL", c.id)) { const u = one('SELECT * FROM users WHERE id=?', x.user_id); finishCall(asActor(u), c.id, { outcome: p.outcome, notes: p.notes, dmReached: p.dmReached, dmName: p.dmName, dmTitle: p.dmTitle, email: p.email, callbackAt: p.callback?.at ?? null, callbackReason: p.nextStep || undefined, meeting: p.outcome === 'Meeting booked' && p.meeting ? { starts_at: p.meeting.at, reason: p.pain.join('. ') } : null }); update('calls', c.id, { ai_note: 'Filed by the AI' }) }

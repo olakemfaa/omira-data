@@ -44,6 +44,7 @@ const link = (at: string) => '/company-calendar?day=' + local(at).toISODate()
 
 const invalid = () => new AppError(422, 'time', 'Check the Eastern time and date range.')
 const conflict = () => new AppError(409, 'occupied', 'That interview overlaps another interview. Choose another time.')
+export const interviewBusy = (start: string, end: string) => busy(start, end)
 function busy(start: string, end: string, includeSeries = true) {
   return [
     ...(includeSeries ? occurrences('interviews', start, end) : []),
@@ -69,7 +70,7 @@ export function slots(day: string) {
 }
 /** Holidays when U.S. offices are closed. */
 const OFFICES = /^(New Year|Martin Luther|Presidents|Memorial|Juneteenth|Independence|Labor|Thanksgiving|Christmas).*· US/
-const officesClosed = (day: string) => [...holidaysOf(Number(day.slice(0, 4)))].some(([name, h]) => OFFICES.test(name) && h.days.includes(day))
+export const officesClosed = (day: string) => [...holidaysOf(Number(day.slice(0, 4)))].some(([name, h]) => OFFICES.test(name) && h.days.includes(day))
 /** The next five business days, starting tomorrow, and only those with a free time left. */
 export function interviewDays() {
   const out: { day: string; times: { at: string; label: string }[] }[] = []

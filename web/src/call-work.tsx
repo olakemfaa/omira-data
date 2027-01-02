@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
+import { CalendarCheck, RefreshCw } from 'lucide-react'
+import './dayreport.css'
 import { api, clock, stale, useAct, useGet, useUser, when, zone } from './lib.ts'
 import { Button, Card, Load, Pick, Text } from './ui.tsx'
 import { bothWhen } from './zones.tsx'
@@ -33,6 +35,21 @@ export function Coverage(){
         try { await api('POST','/api/coverage/'+f.id,{owner:f.owner_id,to:to[f.id]}); stale('/api/alerts','/api/r/followups','/api/dashboard') }
         finally { await d.reload() }
       },'Callback reassigned')}>Reassign</Button></li>)}</ul></details></Card>
+}
+/** Two open times to say out loud: a morning and an afternoon, in the prospect's own time. One press puts the chosen one in as the booking. */
+export function TwoTimes({lead,closers=[],at,pick,slim}:{/** One row, for beside a call, where every button has to stay in view. */slim?:boolean;lead?:any;closers?:any[];at?:string|null;pick:(at:string,closer:string)=>void}){
+  const [skip,setSkip]=useState(0), who=closers.find(c=>c.id===lead?.closer)??closers[0], d=useGet<any>('/api/offer-times?'+new URLSearchParams({lead:lead?.id||'',closer:who?.id||'',skip:String(skip)}),120), x=d.data
+  if(!x || (!x.times.length && !skip)) return null
+  const part=(v:string,o:any)=>new Date(v).toLocaleString('en-US',{...o,timeZone:x.tz}), away=Date.parse(x.times.at(-1)??'')-Date.now()>6*864e5
+  const say=(v:string)=>part(v,{weekday:'long',...(away?{month:'long',day:'numeric'}:{})})+' at '+part(v,{hour:'numeric',minute:'2-digit'}).replace(':00','')
+  const book=(t:string)=>pick(t,who?.id??''), other=()=>setSkip(skip>=14?0:skip+2)
+  if(slim) return <section className="two-times slim" aria-label="Two times to offer"><b>Offer<small>their time</small></b>
+    {x.times.length ? x.times.map((t:string,i:number)=><Fragment key={t}>{i>0&&<span className="soft">or</span>}<button type="button" className="chip" aria-pressed={at===t} aria-label={`Book ${say(t)}, their time`} title={`Would ${x.times.map(say).join(' or ')} work better for you?`} onClick={()=>book(t)}>{part(t,{weekday:'short',...(away?{month:'short',day:'numeric'}:{})})} {part(t,{hour:'numeric',minute:'2-digit'}).replace(':00','')}</button></Fragment>) : <span className="soft">No more open times</span>}
+    <button type="button" className="two-more" aria-label="Neither works, show two other times" title="Neither works: show two other times" onClick={other}><RefreshCw size={16} aria-hidden/></button></section>
+  return <section className="two-times" aria-label="Two times to offer"><p><small>Offer two times{x.assumed?', Eastern because no state is on file':`, in their time (${zoneName(x.tz)})`}</small>
+      {x.times.length>1 ? <q>Would {say(x.times[0])} or {say(x.times[1])} work better for you?</q> : <span className="soft">No more open times this far ahead.</span>}</p>
+    <div className="chips">{x.times.map((t:string)=><button key={t} type="button" className="chip" aria-pressed={at===t} title={'Book this time'+(who?` with ${who.name}`:'')} onClick={()=>book(t)}><CalendarCheck size={15} aria-hidden/>{say(t)}</button>)}
+      <button type="button" className="link" onClick={other}>Neither works</button></div></section>
 }
 export function Times({at,lead,closer,pick}:{at:string;lead?:string|null;closer?:string;pick:(at:string)=>void}){
   const d=useGet('/api/booking-check?'+new URLSearchParams({at,lead:lead||'',closer:closer||''}))

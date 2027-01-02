@@ -1,0 +1,64 @@
+// The report at the end of a setter's day, and the two open times to offer. Temporary folder, made-up people, and a pretend Claude on this computer.
+import { createServer } from 'node:http'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+
+const dir = mkdtempSync(join(tmpdir(), 'omira-day-')), asked: string[] = []; let down = false
+const words = { best_why: 'You asked what takes up their time.', worst_why: 'You gave up after the first no.', worst_instead: 'Ask one question first.', overall: 'You rushed the close in 2 calls.', strengths: ['Clear opening'], work_on: [{ what: 'Objections', how: 'Use the script answer.' }], tomorrow: 'Slow down.' }
+const ai = createServer((q, r) => { let b = ''; q.on('data', (x) => (b += x)); q.on('end', () => { asked.push(b); r.setHeader('content-type', 'application/json'); if (down) { r.statusCode = 400; return r.end('{"type":"error","error":{"type":"invalid_request_error","message":"made up"}}') } r.end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: JSON.stringify(words) }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } })) }) })
+await new Promise<void>((y) => ai.listen(0, '127.0.0.1', y))
+Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', LOG_LEVEL: 'fatal', CLAUDE_URL: `http://127.0.0.1:${(ai.address() as any).port}` })
+Object.assign((await import('../server/config.ts')).config, { llama: '', llamaModel: '', bigModel: '' })
+const { build } = await import('../server/main.ts'), { all, closeDb, insert, now, one, run, saveSetting, update, uuid } = await import('../server/db.ts'), { seal } = await import('../server/config.ts'), { createUser, openSession } = await import('../server/auth.ts'), { settle } = await import('../server/jobs.ts')
+const { KPIS } = await import('../shared/kpis.ts'), { dayBeat, dayTouched } = await import('../server/dayreport.ts'), { offerTimes } = await import('../server/offertimes.ts'), { DateTime, today } = await import('../server/time.ts')
+const app = await build(); saveSetting('claude_on', true); saveSetting('claude_key', seal('made-up'))
+after(async () => { await settle(3000).catch(() => undefined); await app.close(); ai.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) })
+type Me = { cookie: string; csrf: string; id: string }
+const req = async (me: Me, method: string, url: string, body?: any) => { const r = await app.inject({ method: method as any, url, headers: { host: '127.0.0.1:4780', cookie: me.cookie, 'x-csrf': me.csrf, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, payload: body === undefined ? undefined : JSON.stringify(body) }); return { s: r.statusCode, j: r.body ? JSON.parse(r.body) : null } }
+const ok = (x: { s: number; j: any }) => { assert.equal(x.s, 200, JSON.stringify(x.j).slice(0, 400)); return x.j }
+const user = (name: string, role: string, grants?: any): Me => { const id = createUser({ name, role, hash: 'unused', email: uuid() + '@example.test' } as any); run("UPDATE users SET avatar='made-up' WHERE id=?", id); if (grants) run('UPDATE users SET grants=? WHERE id=?', JSON.stringify(grants), id); const s = openSession(id), t = typeof s === 'string' ? s : (s as any).token ?? (s as any).id; return { id, cookie: `omira_session=${t}`, csrf: one('SELECT csrf FROM sessions WHERE user_id=?', id)!.csrf } }
+const SET = { setterhub: 1, dialer: 3, leads: 3, meetings: 1, followups: 1, calls: 1 }
+const boss = user('Olive Owner', 'owner'), sam = user('Sam Setter', 'setter', SET), pat = user('Pat Setter', 'setter', SET), vic = user('Vic Assistant', 'va', {})
+const call = (who: Me, title: string, marks: (number | null)[] | null, o: any = {}) => { const id = uuid(), items = marks?.map((points, i) => ({ id: KPIS[i]!.id, name: KPIS[i]!.name, points, did: 'did ' + i, improve: 'improve ' + i, quote: points === null ? '' : 'my own words', at: 1 })), L = (marks ?? []).filter((x) => x !== null) as number[], total = L.reduce((n, x) => n + x, 0), of = L.length * 3
+  insert('calls', { id, title, user_id: who.id, direction: 'Outbound', started_at: new Date(Date.now() - 60_000).toISOString(), ended_at: now(), seconds: 90, human: 1, outcome: 'Interested', confirmed_at: now(), created_at: now(), updated_at: now(), ai_state: 'done', ...(marks ? { transcript: `Prospect: hello from ${title}`, score: Math.round((total / of) * 1000) / 10, review: { kind: 'kpis', items, total, of, lesson: 'a lesson', keep: 'keep' } } : {}), ...o }); return id }
+const bell = (who: Me) => all('SELECT title, body, link FROM notifications WHERE user_id=? ORDER BY at', who.id)
+
+test('signing out sends the average, the best and the worst call and the feedback, once', async () => {
+  const good = call(sam, 'Good Cleaners', [3, 3, 3, 2, null, 3]), bad = call(sam, 'Bad Prints', [1, 1, 0, 1, 1, 0]); call(sam, 'Middle Co', [2, 2, 2, 2, 2, 2]); call(pat, 'Somebody else', [3, 3, 3, 3, 3, 3]); call(sam, 'No answer Inc', null, { human: 0, outcome: 'No answer', seconds: 5 })
+  const r = ok(await req(sam, 'POST', '/api/day-report', {})).report; assert.equal(r.graded, 3); assert.equal(r.best.id, good); assert.equal(r.worst.id, bad); assert.deepEqual([r.best.total, r.best.of, r.worst.total, r.worst.of], [14, 15, 4, 18]); assert.equal(r.average, 10.9); assert.match(r.best.why, /did/); assert.match(r.worst.why, /improve/); assert.equal(r.numbers.dials, 4); assert.equal(r.writing, true)
+  await settle(5000); assert.equal(asked.length, 1); assert.match(asked[0]!, /BEST CALL/); assert.ok(!asked[0]!.includes('Somebody else'))
+  const f = ok(await req(sam, 'GET', '/api/day-report')); assert.equal(f.best.why, words.best_why); assert.equal(f.worst.instead, words.worst_instead); assert.equal(f.words.overall, words.overall); assert.equal(f.writing, false); assert.equal(f.kpis.find((k: any) => k.id === KPIS[4]!.id).calls, 2)
+  const b = bell(sam); assert.equal(b.length, 1); assert.match(b[0]!.title, /10\.9 out of 18/); assert.match(b[0]!.body, /Good Cleaners.*Bad Prints/); assert.equal(b[0]!.link, `/sales/day?day=${today()}`)
+  // Clocking out and then signing out is one report, one note and one AI call.
+  ok(await req(sam, 'POST', '/api/day-report', {})); await settle(5000); assert.equal(asked.length, 1); assert.equal(bell(sam).length, 1)
+  // A call graded afterwards is added without another note.
+  call(sam, 'Late Grade', [3, 3, 3, 3, 3, 3]); dayTouched(sam.id, now()); run('UPDATE day_reports SET made_at=?', new Date(Date.now() - 11 * 60_000).toISOString()); dayBeat(); await settle(5000)
+  const g = ok(await req(sam, 'GET', '/api/day-report')); assert.equal(g.best.title, 'Late Grade'); assert.equal(g.best.why, words.best_why); assert.equal(asked.length, 2); assert.equal(bell(sam).length, 1)
+})
+test('who gets one, and who may read it', async () => {
+  for (const x of [boss, vic]) assert.equal(ok(await req(x, 'POST', '/api/day-report', {})).report, null)
+  const lee = user('Lee Setter', 'setter', SET); assert.equal(ok(await req(lee, 'POST', '/api/day-report', {})).report, null)
+  assert.equal((await req(pat, 'GET', `/api/day-report?user=${sam.id}`)).s, 403); assert.equal((await req(pat, 'POST', '/api/day-report', { user: sam.id, day: today() })).s, 403)
+  const o = ok(await req(boss, 'GET', `/api/day-report?user=${sam.id}&day=${today()}`)); assert.equal(o.name, 'Sam Setter'); assert.equal(o.own, false); assert.ok(o.people.some((p: any) => p.id === pat.id)); assert.ok(!o.people.some((p: any) => p.id === vic.id))
+  assert.equal((await req(sam, 'GET', '/api/day-report?day=nonsense')).s, 422)
+})
+test('it waits for recordings, and works without the AI', async () => {
+  const one1 = user('Kim Setter', 'setter', SET), n = asked.length, a = call(one1, 'Slow Recording', null, { ai_state: 'waiting' })
+  assert.equal(ok(await req(one1, 'POST', '/api/day-report', {})).report.pending, 1); await settle(5000); assert.equal(asked.length, n); assert.equal(bell(one1).length, 0)
+  const src = one('SELECT transcript, score, review FROM calls WHERE title=?', 'Middle Co')!; update('calls', a, { ...src, ai_state: 'done' }); down = true; dayBeat(); await settle(8000); down = false
+  const r = ok(await req(one1, 'GET', '/api/day-report')); assert.equal(r.average, 12); assert.equal(r.worst, null); assert.equal(r.words, null); assert.match(r.best.why, /did/); assert.equal(r.writing, false); assert.equal(bell(one1).length, 1)
+  saveSetting('claude_trouble', null); assert.equal(ok(await req(one1, 'GET', '/api/day-report')).canWrite, true); ok(await req(one1, 'POST', '/api/day-report', { day: today() })); await settle(5000); assert.equal(ok(await req(one1, 'GET', '/api/day-report')).words.overall, words.overall); assert.equal(bell(one1).length, 1)
+})
+test('two open times: a morning and an afternoon on two business days, in their time', async () => {
+  const tz = 'America/Chicago', t = DateTime.fromISO('2027-03-02T10:00', { zone: 'America/New_York' }), say = (L: string[]) => L.map((x) => DateTime.fromISO(x).setZone(tz).toFormat('ccc d h:mm a'))
+  assert.deepEqual(say(offerTimes(tz, boss.id, 0, t)), ['Wed 3 10:00 AM', 'Thu 4 2:00 PM'])
+  insert('meetings', { id: uuid(), title: 'Taken', closer_id: boss.id, status: 'Scheduled', minutes: 30, starts_at: DateTime.fromISO('2027-03-03T10:00', { zone: tz }).toUTC().toISO(), created_at: now(), updated_at: now() })
+  assert.deepEqual(say(offerTimes(tz, boss.id, 0, t)), ['Wed 3 10:30 AM', 'Thu 4 2:00 PM']); assert.deepEqual(say(offerTimes(tz, boss.id, 2, t)), ['Fri 5 10:00 AM', 'Mon 8 2:00 PM'])
+  // A U.S. holiday and a weekend are never offered.
+  assert.deepEqual(say(offerTimes(tz, boss.id, 0, DateTime.fromISO('2027-07-02T10:00', { zone: 'America/New_York' }))), ['Tue 6 10:00 AM', 'Wed 7 2:00 PM'])
+  const r = ok(await req(sam, 'GET', `/api/offer-times?closer=${boss.id}`)); assert.equal(r.times.length, 2); assert.equal(r.assumed, true); for (const x of r.times) assert.equal(ok(await req(sam, 'GET', `/api/booking-check?closer=${boss.id}&at=${encodeURIComponent(x)}`)).conflict, false)
+  assert.equal((await req(vic, 'GET', '/api/offer-times')).s, 403); assert.equal((await req(sam, 'GET', `/api/offer-times?closer=${pat.id}`)).s, 403); assert.equal((await req(sam, 'GET', '/api/offer-times?skip=99')).s, 422)
+})

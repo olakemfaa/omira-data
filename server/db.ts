@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS handoffs(id TEXT PRIMARY KEY, workspace TEXT, lead_id
 CREATE INDEX IF NOT EXISTS handoff_recipient ON handoffs(workspace,closer,at);
 CREATE TABLE IF NOT EXISTS sales_files(id TEXT PRIMARY KEY, workspace TEXT, creator TEXT, file TEXT, label TEXT, proposal TEXT, at TEXT, opened TEXT, downloaded TEXT, requested TEXT);
 CREATE INDEX IF NOT EXISTS proposals_file ON sales_files(workspace,proposal);
+CREATE TABLE IF NOT EXISTS day_reports(workspace TEXT, user_id TEXT, day TEXT, state TEXT, words TEXT, sign TEXT, asked INTEGER DEFAULT 0, dirty INTEGER DEFAULT 0, runs INTEGER DEFAULT 0, asked_at TEXT, made_at TEXT, PRIMARY KEY(workspace,user_id,day));
 CREATE TABLE IF NOT EXISTS closing_notes(workspace TEXT, entity TEXT, note TEXT, due TEXT, editor TEXT, stage TEXT, PRIMARY KEY(workspace,entity));
 
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, username TEXT UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', grants TEXT, brain_off TEXT, phone TEXT, timezone TEXT, avatar TEXT, prefs TEXT, mfa_secret TEXT, mfa_on INTEGER DEFAULT 0, recovery TEXT, zoom_email TEXT, created_at TEXT NOT NULL, last_login_at TEXT);
