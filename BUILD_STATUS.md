@@ -218,6 +218,11 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - Phones: on list pages, buttons that do not fit beside the title now go under it. Several pages had their title squashed to nothing.
 - Check: `node --test tests/rating.test.ts`, and `node tests/rating.try.ts` after a build, also with ENGINE=webkit.
 
+## Sync only some sheets to Mailstream · January 2, 2027 (Claude)
+
+- On Data sheets, search or filter, then More > Sync only these sheets to Mailstream. `POST /api/mailstream/sync` takes `{ sheets: [ids] }`; without it every sheet goes as before. Opening the normal Sync box still starts a full sync at once.
+- Landscaping sheets (about 51,000 with an email) have not been sent. Ask Ola before a full sync.
+
 ## No next call before a result · January 2, 2027 (Claude)
 
 - Ola's rule: an appointment setter cannot make another call until they logged the result of the last one, in the auto dialer, the manual dialer and every Call button. The result buttons are right in front of them and the screen says calling is locked.
