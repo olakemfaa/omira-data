@@ -81,23 +81,27 @@ type Row = { kind: string; state: string; label: string; n: number; phones: numb
 const ENOUGH = 300, SEEN = 20
 /** Measured on our sheets on January 2, 2027. Only used while there is nothing to learn from. */
 const FIRST = { emails: { low: 0.55, mid: 0.95, high: 1.1 }, dms: { low: 0.05, mid: 0.13, high: 0.26 } }
+/** A state counts as scraped when a fair part of its businesses is in our sheets. A handful that came in another way says nothing. */
+const scraped = (h: Have | undefined, r: Row): h is Have => !!h && h.n >= SEEN && h.n >= r.n * 0.05
 export function learn(L: Row[], have: Map<string, Map<string, Have>>, enough = ENOUGH) {
   const by = new Map<string, Row[]>(); for (const r of L) if (have.has(r.kind)) by.set(r.kind, [...(by.get(r.kind) ?? []), r])
-  const pts: { kind: string; e: number; d: number }[] = []
-  for (const [kind, g] of have) { let le = 0, ls = 0, e = 0, d = 0; for (const r of by.get(kind) ?? []) { const h = g.get(r.state); if (h && h.n >= SEEN) { le += r.emails; ls += r.sites; e += h.emails; d += h.dms } } if (le >= enough && ls >= enough) pts.push({ kind, e: e / le, d: d / ls }) }
+  const pts: { kind: string; e: number; d: number; states: number }[] = []
+  for (const [kind, g] of have) { let le = 0, ls = 0, e = 0, d = 0, states = 0; for (const r of by.get(kind) ?? []) { const h = g.get(r.state); if (scraped(h, r)) { states++; le += r.emails; ls += r.sites; e += h.emails; d += h.dms } } if (le >= enough && ls >= enough) pts.push({ kind, e: e / le, d: d / ls, states }) }
   const set = (h: boolean, not?: string) => { const P = pts.filter((p) => p.kind !== not); if (P.length < 3) return FIRST; const G = P.filter((p) => health.has(p.kind) === h); return { emails: rate(P.map((p) => p.e)), dms: rate((G.length >= 3 ? G : P).map((p) => p.d)) } }
+  // What an industry brought in the states we have says more about its other states than other industries do, and more so the more states there are.
+  const own = (kind: string) => { const s = set(health.has(kind)), p = pts.find((x) => x.kind === kind); if (!p) return s; const w = p.states / (p.states + 1), mix = (b: typeof s.dms, v: number) => { if (!v || !b.mid) return b; const mid = b.mid ** (1 - w) * v ** w; return { low: (mid * b.low) / b.mid, mid, high: (mid * b.high) / b.mid } }; return { emails: mix(s.emails, p.e), dms: mix(s.dms, p.d) } }
   // How far off the estimate would have been on each industry we already have, when it learns from the others only.
   const off = (f: 'e' | 'd') => (pts.length < 4 ? null : Math.round(at(pts.map((p) => (p[f] ? Math.abs(set(health.has(p.kind), p.kind)[f === 'e' ? 'emails' : 'dms'].mid - p[f]) / p[f] : 1)), 0.5) * 100))
-  return { from: pts.length, set, off: { emails: off('e'), dms: off('d') } }
+  return { from: pts.length, set, own, off: { emails: off('e'), dms: off('d') } }
 }
 type Three = [number, number, number]
 type Sum = { key: string; label: string; own: boolean; states: number; n: number; phones: number; sites: number; emails: number; have: Have; /** States that are in our sheets. */ done: number; likely: Three; dms: Three }
 function add(rows: Row[], g: Map<string, Have> | undefined, T: ReturnType<typeof learn>): Sum {
-  const f = rows[0]!, s = T.set(health.has(f.kind)), o: Sum = { key: f.kind, label: f.label, own: f.kind.startsWith('own:'), states: rows.length, n: 0, phones: 0, sites: 0, emails: 0, have: { n: 0, emails: 0, dms: 0 }, done: 0, likely: [0, 0, 0], dms: [0, 0, 0] }
+  const f = rows[0]!, s = T.own(f.kind), o: Sum = { key: f.kind, label: f.label, own: f.kind.startsWith('own:'), states: rows.length, n: 0, phones: 0, sites: 0, emails: 0, have: { n: 0, emails: 0, dms: 0 }, done: 0, likely: [0, 0, 0], dms: [0, 0, 0] }
   for (const r of rows) {
     o.n += r.n; o.phones += r.phones; o.sites += r.sites; o.emails += r.emails; const h = g?.get(r.state); if (h) { o.have.n += h.n; o.have.emails += h.emails; o.have.dms += h.dms }
     // A state that was scraped counts with what it really brought.
-    if (h && h.n >= SEEN) { o.done++; for (const i of [0, 1, 2] as const) { o.likely[i] += h.emails; o.dms[i] += h.dms } } else (['low', 'mid', 'high'] as const).forEach((k, i) => { o.likely[i]! += r.emails * s.emails[k]; o.dms[i]! += r.sites * s.dms[k] })
+    if (scraped(h, r)) { o.done++; for (const i of [0, 1, 2] as const) { o.likely[i] += h.emails; o.dms[i] += h.dms } } else (['low', 'mid', 'high'] as const).forEach((k, i) => { o.likely[i]! += r.emails * s.emails[k]; o.dms[i]! += r.sites * s.dms[k] })
   }
   o.likely = o.likely.map(Math.round) as Three; o.dms = o.dms.map(Math.round) as Three; return o
 }
