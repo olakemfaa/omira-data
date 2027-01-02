@@ -33,6 +33,8 @@ type Job = { id: string; p: ChildProcess; final: boolean; conns: number; at: num
 /** The searches running now. They share the computer, so a new one only starts while there is room. */
 const PUT = ['phone', 'email', 'person', 'dm_title', 'website', 'facebook', 'instagram', 'linkedin', 'level', 'why', 'web', 'deep', 'email_from', 'person_from']
 const jobs = new Map<string, Job>(), AT_ONCE = config.test ? 4 : Math.max(2, Math.min(4, cpus().length)), ROOM = 450e6, CONNS = 180
+/** Whether a search is running now. Other heavy work waits for it. */
+export const finding = () => jobs.size > 0
 let closing = false, look: NodeJS.Timeout | null = null
 const again = (ms: number) => { look ??= setTimeout(() => { look = null; nextFind() }, ms).unref() }
 // The Lead-scraper list polls GET /api/finder every 4s. The counts come from memory (foundcount.ts); this keeps several

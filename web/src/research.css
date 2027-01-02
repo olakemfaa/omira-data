@@ -1,0 +1,4 @@
+/* Industry research: the estimate on one line and its range under it. */
+.research td.two { white-space: nowrap } .research td.two b, .research td.two small { display: block } .research td.two small { font-size: 12px }
+.research .lead-cell { min-width: 170px } .research .lead-cell .tag { margin: 4px 6px 0 0; display: inline-flex } .research td.end { text-align: right; white-space: nowrap; padding-left: 4px } .research th { white-space: nowrap }
+.research :is(th, td) { padding-left: 10px; padding-right: 10px }

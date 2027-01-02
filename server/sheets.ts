@@ -54,7 +54,7 @@ function outreach(id: string, rows: any[]) {
   const by = (c: string) => all(`SELECT ${c} k, COUNT(DISTINCT j.lead_id) n FROM job_ads j JOIN leads l ON l.id=j.lead_id WHERE l.sheet_id=? AND l.deleted_at IS NULL AND j.state<>'Not a fit' AND ${c} IS NOT NULL GROUP BY 1 ORDER BY n DESC`, id); return { mailed, mail, jobs, looks: looksOf(rows.map((r) => r.id)), wants: { role: by('j.role'), src: by('j.src') } }
 }
 const sheetRow = (id: string) => { const s = one('SELECT * FROM sheets WHERE id=? AND deleted_at IS NULL', id); if (!s) throw notFound('That data sheet'); return s }
-const SUMS = ['total', 'phones', 'emails', 'dms', 'called', 'leads', 'booked', 'flagged'], addUp = (Z: any[]) => Object.fromEntries(SUMS.map((k) => [k, Z.reduce((n, z) => n + (z[k] ?? 0), 0)]))
+const SUMS = ['total', 'phones', 'emails', 'dms', 'called', 'leads', 'booked', 'flagged']; export const addUp = (Z: any[]) => Object.fromEntries(SUMS.map((k) => [k, Z.reduce((n, z) => n + (z[k] ?? 0), 0)]))
 // Distinct email addresses that would actually sync: no repeats, and bounced or nonexistent ones left out — the number that lines up with Mailstream. Its own query, because the same address appears across sheets and the per-sheet counts cannot be added up. Cached so the overview does not scan every lead on each open.
 let emailsHot: { at: number; n: number } | null = null
 const uniqueEmails = () => { if (emailsHot && !config.test && Date.now() - emailsHot.at < 60_000) return emailsHot.n; const n = count("SELECT COUNT(DISTINCT lower(trim(email))) n FROM leads WHERE deleted_at IS NULL AND COALESCE(email,'')<>'' AND COALESCE(email_status,'') NOT IN ('Mailbox does not exist','Bounced')"); emailsHot = { at: Date.now(), n }; return n }
