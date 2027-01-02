@@ -34,8 +34,9 @@ test('a page that would not open leaves it unproven', () => {
 test('names and directories: nobody goes in before the website is read', () => {
   for (const x of ['Rosa House Cleaning', 'Demo Maids', 'Shine Cleaning Services']) { const r = row(x)!; assert.equal(r.level, 'Check', x); assert.equal(r.why, UNPROVEN, x) }
   for (const x of ['Demo Janitorial', 'Demo Residential & Commercial Cleaning', 'Office Maids', 'Demo Building Maintenance and House Cleaning']) { assert.ok(commercialName(x), x); assert.equal(row(x)!.why, SAID, x) }
+  assert.equal(row('Good Housekeeping of Demo Town')!.why, UNPROVEN)
   assert.equal(row('Shine Cleaning Services', { offices: true })!.why, LISTED); for (const x of ['Merry Maids of Newark', 'The Maids in Trenton', 'MaidPro', 'Molly Maid', 'The Cleaning Authority', 'Two Maids']) assert.ok(row(x)!.chain, x); for (const x of ['The Maids Next Door', 'Rosa and the Maids Team']) assert.ok(!row(x)!.chain, x)
-  for (const x of ['Country Maid Ice Cream', 'Demo Carpet Cleaning', 'Demo Window Cleaning', 'Maid-Rite Diner']) assert.match(row(x)!.why, /different kind of business/, x)
+  for (const x of ['Country Maid Ice Cream', 'Demo Carpet Cleaning', 'Demo Window Cleaning', 'Maid-Rite Diner', 'Demo BBQ Cleaning', 'Demo Turf Cleaning', 'Good Housekeeping', 'Rainbow Cleaning Systems']) assert.match(row(x)!.why, /different kind of business/, x)
 })
 test('asking for residential or house cleaning means homes only, and never fills a commercial sheet', () => {
   for (const x of ['residential cleaning companies in Ohio', 'house cleaning companies in Ohio', 'Residential Cleaning Company', 'maid services']) assert.deepEqual(readAsk(x).kinds.map((k) => k.key), ['house_cleaning'], x)
@@ -53,8 +54,14 @@ test('a company with the same name in another state is not this one', () => {
 })
 test('a front page about other work is not a house cleaner', () => {
   const at = (title: string, body: string, name = '') => verdict(customersOf(page(body).replace('Demo Shine', title)), { named: false, cleans: !!name, phone: true, own: true })
-  for (const [t, b] of [['Demo Heating & Energy | HVAC Service', 'We keep your home clean and warm, kitchens and bathrooms too.'], ['Demo Home Improvement', 'Bathroom remodeling. We leave your home clean.'], ['Demo Home Care', 'Companions help with light housekeeping.'], ['House Cleaning Tips For Everyone', 'House cleaning made easy.'], ['Demo Maid | Client Acquisition for Cleaning Companies', 'House cleaning leads.'], ['Home - Demo Best', 'Housekeeping consulting services. House cleaning.']]) assert.equal(at(t!, b!)?.why, NOT_HOMES, t)
+  for (const [t, b] of [['Demo Heating & Energy | HVAC Service', 'We keep your home clean and warm, kitchens and bathrooms too.'], ['Demo Home Improvement', 'Bathroom remodeling. We leave your home clean.'], ['Demo Home Care', 'Companions help with light housekeeping.'], ['House Cleaning Tips For Everyone', 'House cleaning made easy.'], ['Demo Maid | Client Acquisition for Cleaning Companies', 'House cleaning leads.'], ['Demo Turf Cleaning', 'We clean the turf at your house. House cleaning too.'], ['Demo Toilet Cleaner', 'Subscribe & Save 10% on all tablets. House cleaning made easy.'], ['Demo Fireplaces', 'House cleaning. House cleaning. House cleaning.'], ['Bring out the beauty in floors', 'House cleaning. House cleaning. House cleaning.'], ['Demo Maid Premier Cleaning Services', 'This website contains adult-oriented content. House cleaning.'], ['Home - Demo Best', 'Housekeeping consulting services. House cleaning.']]) assert.equal(at(t!, b!)?.why, NOT_HOMES, t)
   // A plain title is fine when the name says it cleans, or the pages keep saying it.
   assert.equal(at('Home | My Site', 'House cleaning you can trust.', 'Demo Maids')?.level, 'Confirmed'); assert.equal(at('Home | My Site', 'We do house cleaning once.')?.why, NOT_HOMES); assert.equal(at('Home | My Site', 'House cleaning. Maid service. Residential cleaning.')?.level, 'Confirmed')
   assert.ok(see('House cleaning. Office and Small Business<br class="x">\nCleaning.')!.why.startsWith(SHOWS), 'a phrase over two lines')
+})
+
+test('an office in the same breath as a home counts as commercial work, a phone call to the office does not', () => {
+  const said = (s: string) => customersOf('<title>Demo Maids</title><p>House cleaning. ' + s + '</p>').offices
+  for (const s of ['Ensuring that your home or office is cleaned exactly to your preferences.', 'She cleans my office and the building it is in.']) assert.ok(said(s), s)
+  for (const s of ['Your home or office is open for visits.', 'Please call our office after we clean.', 'We clean your home office.']) assert.equal(said(s), '', s)
 })
