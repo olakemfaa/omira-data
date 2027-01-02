@@ -624,6 +624,12 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 ## Alerts for payments and commissions (December 31, 2026)
 - Every owner is told when a payment is logged in the payment tracker (`after.staff_payments` in `server/rules.ts`), when a commission is earned (`meetingHeld` in `server/setters.ts`) and when it is paid (it lands in the tracker). Their own entries too. Changes to an old payment do not send one. Test: `tests/moneyalerts.test.ts`.
 
+## Move businesses to another sheet (January 2, 2027, Claude)
+- Data sheets: tick businesses, press **Move to another sheet**, pick a sheet or name a new one. `POST /api/sheets/:id/move` changes the sheet on the same record, so calls, notes, callbacks, proposals and stage stay with it. The type of business follows the new sheet only when it was the old sheet's.
+- A business already in the other sheet (same phone, or same website or name in the same town) stays where it is, so nothing is in a sheet twice. Branches in different towns both move.
+- `/data/<sheet>?f.phone.in=NUMBER|NUMBER` opens just those businesses, with the numbers written as the sheet shows them.
+- Test: `tests/movesheet.test.ts`. First used to take the home-only cleaners out of the Commercial Cleaning sheets, which Ola approved.
+
 ## Residential cleaners only (January 1, 2027, Claude)
 - Ola: every residential cleaning company in the country, and no company that also does commercial work. The type `house_cleaning` is now "Residential cleaning companies", with its own sheets, Residential Cleaning Company (XX), and its own industry.
 - `server/homesonly.ts` decides. A business only goes in when its own website shows home cleaning and no sign of commercial work (text, menus, links, descriptions for search engines and page code are read, up to nine pages). Commercial words in the name, an office or janitorial listing, or a government cleaning code settle it the other way. These reasons are final: the deeper dive skips them.

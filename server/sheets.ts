@@ -6,7 +6,7 @@ import { AppError, config, notFound } from './config.ts'
 import { all, count, insert, json, now, one, run, saveSetting, setting, tx, update, uuid } from './db.ts'
 import { level, need, type Actor } from './auth.ts'
 import { csv, sendFile, type Route } from './http.ts'
-import { list, phoneNice, phoneNorm, resOf, shape } from './crud.ts'
+import { keepHistory, list, phoneNice, phoneNorm, resOf, shape } from './crud.ts'
 import { locate, rowZone } from './geo.ts'
 import { isSplit, zoneName, zonesIn } from '../shared/zones.ts'
 import { joinText } from './mailcheck.ts'
@@ -95,6 +95,20 @@ export function sheetRoutes(route: Route) {
   route('GET', '/api/sheets/:id/export.csv', { ...Full, about: 'Downloaded a data sheet', kind: 'download' }, (a, q) => { const s = sheetRow(q.params.id!), d = list(a, R(), { ...q.query, all: '1', 'f.sheet_id': s.id, size: '100000', sort: q.query.sort || 'business_name', counts: '0' }, 100_000); q.note({ target: s.name, detail: { rows: d.rows.length } }); const C = [...COLS, 'setter_notes', 'stage', 'lead_at', 'attempts', 'last_outcome', 'last_called_at', 'flag']; return sendFile(q.reply, csv([[...C, 'time_zone'], ...d.rows.map((r) => [...C.map((c) => r[c]), zoneName(r.tz)])]), 'text/csv', { download: `${s.name}.csv` }) })
   route('POST', '/api/sheets/:id/check', { ...W, about: 'Checked a sheet for duplicates' }, (_a, q) => { const s = sheetRow(q.params.id!); return { flagged: tx(() => { let n = 0; const first = new Map<string, string>(); run("UPDATE leads SET flag=NULL WHERE sheet_id=? AND flag IN ('Possible duplicate','Duplicate phone')", s.id); for (const l of all('SELECT id, phone_norm, town, website, business_name FROM leads WHERE sheet_id=? AND deleted_at IS NULL ORDER BY row_no', s.id)) { const k = l.phone_norm?.length === 10 ? l.phone_norm : null; if (k && first.has(k)) { run("UPDATE leads SET flag='Duplicate phone' WHERE id=? AND (flag IS NULL OR flag='')", l.id); n++ } else if (k) first.set(k, l.id) } return n }) } })
   route('POST', '/api/sheets/:id/clear-flags', { ...W, about: 'Cleared flags', body: z.object({ ids: z.array(z.string()).min(1).max(5000) }) }, (_a, q) => { const s = sheetRow(q.params.id!); for (const id of q.body.ids) run('UPDATE leads SET flag=NULL, updated_at=? WHERE id=? AND sheet_id=?', now(), id, s.id); q.note({ target: s.name }) })
+  /** Businesses go to another sheet as they are, with their calls, notes, callbacks and stage. One that is in that sheet already stays where it is. */
+  route('POST', '/api/sheets/:id/move', { ...W, about: 'Moved businesses to another sheet', body: z.object({ ids: z.array(z.string()).min(1).max(5000), sheet: z.string().optional(), name: z.string().trim().min(2).max(120).optional() }).refine((b) => !!b.sheet !== !!b.name, 'Choose a sheet or name a new one.') }, (a, q) => {
+    const from = sheetRow(q.params.id!), b = q.body; if (b.sheet === from.id) throw new AppError(422, 'same', 'They are in that sheet already.')
+    return tx(() => {
+      let to = b.sheet ? sheetRow(b.sheet) : null; if (!to) { const id = uuid(), r = sheetName(b.name!, from.state, { sure: true }); insert('sheets', { id, ...r, industry: sameIndustry(r.name, null), pinned: 0, created_by: a.userId, created_at: now(), updated_at: now() }); to = sheetRow(id) }
+      const key = (l: any) => [l.phone_norm?.length === 10 ? `p${l.phone_norm}` : '', (() => { const s = site(l.website ?? ''); return s && !SOCIAL.test(s) ? `w${s}|${String(l.town ?? '').toLowerCase()}` : '' })(), `n${String(l.business_name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')}|${String(l.town ?? '').toLowerCase()}`].filter(Boolean)
+      const seen = new Set(all('SELECT phone_norm, website, town, business_name FROM leads WHERE sheet_id=? AND deleted_at IS NULL', to.id).flatMap(key)), t = now(); let n = Number(one('SELECT MAX(row_no) m FROM leads WHERE sheet_id=?', to.id)?.m ?? 0), moved = 0, same = 0
+      for (const id of new Set(b.ids)) {
+        const l = one('SELECT id, phone_norm, website, town, business_name, industry FROM leads WHERE id=? AND sheet_id=? AND deleted_at IS NULL', id, from.id); if (!l) continue; const ks = key(l); if (ks.some((k) => seen.has(k))) { same++; continue }
+        update('leads', id, { sheet_id: to.id, row_no: ++n, ...(to.industry && (!l.industry || l.industry === from.industry) ? { industry: to.industry } : {}), updated_at: t }); keepHistory(a, 'leads', id, `moved from ${from.name} to ${to.name}`, {}); for (const k of ks) seen.add(k); moved++
+      }
+      update('sheets', from.id, { updated_at: t }); update('sheets', to.id, { updated_at: t }); q.note({ target: to.name, link: `/data/${to.id}`, detail: { from: from.name, moved, same } }); return { moved, same, sheet: to.id, name: to.name }
+    })
+  })
   route('GET', '/api/sheet-rules', N, () => ({ text: setting('sheet_rules', '') })); route('PUT', '/api/sheet-rules', { ...Full, about: 'Changed the data sheet rules', body: z.object({ text: z.string().max(20_000) }) }, (_a, q) => saveSetting('sheet_rules', q.body.text))
   // With a state or an industry chosen on the Data sheets page, only businesses in sheets of that state and industry match (Ola, 2026-12-21).
   route('GET', '/api/sheet-emails', N, (_a, q) => { const v = (k: string) => String(q.query[k] ?? '').trim().slice(0, 120); return { n: emailsIn({ state: v('state'), industry: v('industry'), tz: v('tz'), q: v('q') }) } })
