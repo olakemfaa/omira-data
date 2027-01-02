@@ -2,6 +2,14 @@
 
 Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http://127.0.0.1:4780. Records: `OMIRA DATA Files\storage\omira.db`. Never edit the runtime copy by hand, and never open the real database in a test.
 
+## The prayer form · January 2, 2027 (Claude)
+
+- Ola's Google form for the Mirola Prayer and Appreciation Initiative, rebuilt as a starting point in Forms (`prayer` in `TEMPLATES`, `shared/forms.ts`). It is a plain form, not a job application: nobody who answers it becomes an applicant. No graduate, NYSC, school or CV questions (Ola's wish).
+- It asks name, gender, email, WhatsApp, who referred them (name and phone only after Yes), bank, account name, account number (10 digits, first zero kept), and at the end the video and two agreements.
+- **Videos can have a shortest length** (`least` on a file question, next to `secs`), checked on the phone before sending and again on the server. "Shortest video" in the form editor.
+- **Bank answers never reach the Brain** (`aboutBank`): not its memory and not "sum up answers".
+- Test: `tests/prayer.try.ts`.
+
 ## Industry research · January 2, 2027 (Claude)
 
 - `/data/research` (permission `research`: 2 see, 3 count), `server/research.ts`, `server/research-worker.ts`, `server/industries.ts`, `web/src/research.tsx`. Ola wants to see what an industry would bring before scraping it, and to scrape the ones with the most emails and decision-maker names first.

@@ -23,6 +23,7 @@ export function fileFits(i: Item, name: string, size: number, secs?: number) {
   const mb = i.mb ?? 25, ok = i.type === 'sign' ? ['png'] : i.type === 'voice' ? [...KIND_EXT.audio!, 'mp4'] : (i.kinds ?? []).includes('any') || !i.kinds?.length ? null : i.kinds.flatMap((k) => KIND_EXT[k] ?? [])
   if (size > mb * 1048576) throw new AppError(413, 'too_big', `Files for "${i.label}" can be up to ${mb} MB.`); if (ok && !ok.includes(/\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? '')) throw new AppError(415, 'file_type', `"${name}" is not the right kind of file for "${i.label}".`)
   if (i.secs && secs && secs > i.secs + 2) throw new AppError(422, 'too_long', `The video for "${i.label}" can be up to ${i.secs} seconds long.`)
+  if (i.least && secs && secs < i.least - 1) throw new AppError(422, 'too_short', `The video for "${i.label}" must be at least ${i.least} seconds long.`)
 }
 /** A .webm file can hold sound or a picture. In a question that only takes videos it is a video. */
 export const typeFor = (i: Item, name: string) => (/\.webm$/i.test(name) && i.kinds?.length === 1 && i.kinds[0] === 'video' ? 'video/webm' : undefined)

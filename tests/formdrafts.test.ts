@@ -55,3 +55,8 @@ test('a video on the form plays for anybody, and only the one that is on it', as
 })
 test('a closed form saves nothing', async () => { db.run("UPDATE forms SET status='Closed' WHERE id='va'"); assert.equal((await call('POST', 'va/draft', { answers: { name: 'x' } })).s, 403) })
 test('the last step comes after every other question', () => { const P = pages(ITEMS), L = steps(P, {}); assert.deepEqual(L.map((s) => s.key), ['name', 'cv', 'vid']); assert.deepEqual(L.map((s) => !!P[s.page]!.section?.after), [false, false, true]) })
+test('a video question with a shortest length refuses one that is too short', async () => {
+  const { fileFits } = await import('../server/formdrafts.ts'), { aboutBank, TEMPLATES } = await import('../shared/forms.ts'), P = TEMPLATES.find((t) => t.key === 'prayer')!, v = P.items.find((i) => i.id === 'pr_video')!
+  assert.throws(() => fileFits(v, 'a.mp4', 1000, 12), /at least 30 seconds/); assert.throws(() => fileFits(v, 'a.mp4', 1000, 75), /up to 60 seconds/); fileFits(v, 'a.mp4', 1000, 45); fileFits(v, 'a.mp4', 1000)
+  assert.equal(P.kind, 'form'); assert.deepEqual(P.items.filter(aboutBank).map((i) => i.id), ['pr_bank', 'pr_acc_name', 'pr_acc_no'])
+})
