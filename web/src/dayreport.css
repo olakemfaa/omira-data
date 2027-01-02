@@ -16,3 +16,12 @@
 /* The row takes the place of the heading below it, so the buttons stay where they were. */
 .two-times.slim + .con-part > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 @media (max-width: 760px) { .two-times.slim { padding-left: 8px; gap: 6px } .two-times.slim .chip { padding: 0 4px; font-size: 14px } }
+.day-pick.when { align-items: flex-end } .day-pick.when .in { min-height: 46px } .day-pick.when .lab { font-size: 13px }
+.day-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px }
+.day-list li { min-width: 0 } .day-list a { display: flex; flex-direction: column; gap: 14px; height: 100%; padding: 18px 20px; border-radius: var(--r3); border: 1px solid var(--line); background: var(--surface); color: inherit; text-decoration: none } .day-list a:hover { border-color: var(--brand) } .day-list a:focus-visible, .day-old button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px }
+.day-list header { display: flex; align-items: center; gap: 12px } .day-list header > div { flex: 1; min-width: 0 } .day-list header div b, .day-list header div small { display: block; overflow-wrap: anywhere } .day-list header div small { color: var(--soft) }
+.day-list strong { font: 800 28px/1 var(--head); white-space: nowrap } .day-list strong small { font-size: 14px; color: var(--soft) } .day-list strong em { font: 500 14px/1.3 var(--body); color: var(--soft) }
+.day-list dl { margin: 0; display: grid; gap: 8px } .day-list dl div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px } .day-list dt { color: var(--soft) } .day-list dd { margin: 0; display: flex; justify-content: space-between; gap: 10px; overflow-wrap: anywhere } .day-list dd b { white-space: nowrap }
+.day-list footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto }
+.day-old { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto } .day-old button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 8px 12px; border-radius: var(--r2); text-align: left } .day-old button:hover, .day-old button[aria-current] { background: var(--sunk) } .day-old small { display: block; color: var(--soft) } .day-old strong { white-space: nowrap }
+@media (max-width: 760px) { .day-pick.when { flex-wrap: wrap } .day-list a { padding: 16px } }

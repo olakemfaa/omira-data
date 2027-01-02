@@ -4,7 +4,8 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
-  { id: 'two-times', on: '2027-01-01', page: '/sales/dialer', needs: ['dialer', 3], title: 'Two meeting times, ready to offer', text: 'On every call you see two open times in their time zone, with the sentence to say. Press the one they choose and the booking is filled in.' },
+  { id: 'setter-days', on: '2027-01-01', page: '/sales/days', needs: ['setterdays', 2], title: 'Every setter’s report, every day', text: 'Choose any day to see how each setter did. Press a name for the whole report: the average, the best and worst call, and the feedback.' },
+  { id: 'two-times', on: '2027-01-01', page: '/sales/dialer', needs: ['dialer', 3], title: 'Two meeting times, ready to offer', text: 'On every call you see two open times in their time zone, ready to offer. Press the one they choose and the booking is filled in.' },
   { id: 'day-report', on: '2027-01-01', page: '/sales/hub', needs: ['setterhub', 1], title: 'Your report at the end of the day', text: 'Sign out or clock out and you get your average out of 18, your best and worst call with the reason, and feedback on the whole day.' },
   { id: 'document-access', on: '2027-01-01', page: '/admin/documents', needs: ['team', 1], title: 'Choose who sees each document', text: 'Press the people button beside a document and tick who can see it. Or open somebody’s Permissions and choose every document, or only the ones you tick.' },
   { id: 'upload-scripts', on: '2027-01-01', page: '/sales/playbook', needs: ['playbook', 3], title: 'Upload your own call scripts', text: 'Upload one or several PDF or Word files. The AI puts each script in order and lists what to listen for, and setters can choose it right away.' },

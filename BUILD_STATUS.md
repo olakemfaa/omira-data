@@ -8,8 +8,11 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - Every number (average out of 18, best, worst, each KPI, what they did) is read from the calls each time. Only the AI's words are kept (`day_reports`, one row for each person, day and business). Without the AI, the reasons come from the grading itself.
 - **Cost:** one Claude call for a report, at most 3 for a day (calls graded afterwards), plus one when somebody presses Write the feedback. Nothing is read twice while the scores are the same (`sign`).
 - The best call is the highest score, but never one with the result Do not call (Ola, January 1, 2027). Those calls still count in the average and can be the worst call.
+- **Daily setter reports** (`/sales/days?day=`, `GET /api/day-reports`, permission `setterdays`: 1 own, 2 everybody's). Every setter's report of any day, the 31 days around it, and who made no calls. Ola asked for it under Sales, for the setter leader and for Ola. People who already saw everybody's Daily log got 2 once (`grants_setterdays_v1`).
+- Each report also goes as a note to everyone with the Lead appointment setter badge and to the owners (`told` = it was sent). Somebody else who may see the page gets no note.
+- `dayCatch` (every 10 minutes): from 9 PM company time, and the morning after, whoever spoke with somebody and never signed out gets the report too. Somebody who called in the last hour is left alone.
 - It waits up to 20 minutes for recordings that are still being graded. Later grades change the report without another note, except when the first one had no score at all.
-- Own report: always. Somebody else's: Daily log permission 2 or more; the words stay hidden for whoever may not see recordings. Forgotten clock-outs do not send one.
+- Own report: always. Somebody else's: Daily setter reports permission 2; the words stay hidden for whoever may not see recordings.
 - Tests: `tests/dayreport.test.ts`, `tests/dayreport.try.ts` (PART=1 computer, PART=2 phone, pretend Claude).
 
 ## Two meeting times ready to offer · January 1, 2027 (Claude)

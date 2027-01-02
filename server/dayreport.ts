@@ -7,8 +7,9 @@ import { level, part, type Actor } from './auth.ts'
 import { askJson, claudeOn } from './engines.ts'
 import type { Route } from './http.ts'
 import { enqueue, handle } from './jobs.ts'
-import { notify } from './notify.ts'
+import { notify, owners } from './notify.ts'
 import { kpis, numbers, setterIds } from './sales.ts'
+import { leaders } from './setters.ts'
 import { biz } from './senders.ts'
 import { dayOf, local, period, today } from './time.ts'
 import { workspace } from './workspace-db.ts'
@@ -83,25 +84,50 @@ handle('day', async (j, say) => {
   if (news && L.some(talked) && r.runs < RUNS) { say('Writing the report of the day'); put(user, day, { runs: r.runs + 1 }); try { words = JSON.stringify(await write(user, L)) } catch (e) { sign = null; log('warn', 'the words of a daily report were not written', { error: String((e as Error).message) }) } }
   // Nothing graded yet: they hear from it again as soon as a call has a score.
   const asked = rowOf(user, day)!.asked, { graded, best, worst } = ends(L); put(user, day, { state: 'done', dirty: 0, words, sign, made_at: now(), asked: asked && !graded.length ? 1 : 0 })
-  if (asked && (news || !r.made_at)) { const m = avg(graded.map((c) => c.mark)), n = numbers(period('day', day), user).total
-    notify(user, { title: m === null ? 'Your report for today' : `Your day: ${points(m)} out of ${OUT_OF}`, body: graded.length ? [best && `Best call: ${best.title}, ${points(best.mark)}.`, worst && `Worst call: ${worst.title}, ${points(worst.mark)}.`, 'Open it to see why, and what to work on.'].filter(Boolean).join(' ') : `${n.dials} ${n.dials === 1 ? 'call' : 'calls'} made. None of them has a score yet.`, link: `/sales/day?day=${day}`, kind: 'sales' }) }
+  if (asked && (news || !r.made_at || !r.told)) { put(user, day, { told: 1 }); const m = avg(graded.map((c) => c.mark)), n = numbers(period('day', day), user).total
+    notify(user, { title: m === null ? 'Your report for today' : `Your day: ${points(m)} out of ${OUT_OF}`, body: graded.length ? [best && `Best call: ${best.title}, ${points(best.mark)}.`, worst && `Worst call: ${worst.title}, ${points(worst.mark)}.`, 'Open it to see why, and what to work on.'].filter(Boolean).join(' ') : `${n.dials} ${n.dials === 1 ? 'call' : 'calls'} made. None of them has a score yet.`, link: `/sales/day?day=${day}`, kind: 'sales' })
+    // The same report goes to the setter leader and to Ola.
+    const name = one('SELECT name FROM users WHERE id=?', user)?.name ?? 'A setter', many = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`
+    notify([...new Set([...leaders(), ...owners()])].filter((id) => id !== user), { title: m === null ? `${name}'s daily report` : `${name}'s day: ${points(m)} out of ${OUT_OF}`, body: [`${many(n.dials, 'call')}, ${many(graded.length, 'graded call')}, ${many(n.bookings, 'meeting')} booked.`, best && `Best call: ${best.title}, ${points(best.mark)}.`, worst && `Worst call: ${worst.title}, ${points(worst.mark)}.`].filter(Boolean).join(' '), link: `/sales/day?user=${user}&day=${day}`, kind: 'sales' }) }
   return 'Done'
 }, (j) => { const [user, day] = j.ref.split('|') as [string, string]; put(user, day, { state: 'done', dirty: 0 }) })
 /** Once a minute: reports that wait for recordings, and finished ones whose calls were graded afterwards, at most every ten minutes. */
 export function dayBeat() { for (const r of all("SELECT * FROM day_reports WHERE state='working' OR (dirty=1 AND runs<? AND COALESCE(made_at,'')<?)", RUNS, new Date(Date.now() - 10 * 60_000).toISOString())) workspace.run(r.workspace === 'icl' ? 'icl' : 'omira', () => queue(r.user_id, r.day)) }
+/** From 9 PM, and the morning after: whoever made calls and never signed out or clocked out gets the report too, so no day is missing. Somebody who called in the last hour may still be working. */
+export const LATE = 21
+export function dayCatch(t = local()) {
+  for (const day of [t.minus({ days: 1 }).toISODate()!, ...(t.hour >= LATE ? [t.toISODate()!] : [])]) for (const user of setterIds()) {
+    const r = rowOf(user, day); if (r && (r.state === 'working' || r.told)) continue; const L = callsOf(user, day); if (!L.some(talked) || Date.parse(L.at(-1)!.started_at) > t.toMillis() - 36e5) continue
+    put(user, day, { state: 'working', asked_at: now(), asked: 1 }); queue(user, day)
+  }
+}
 /** A call got its score after the report was written. */
 export const dayTouched = (user: string | null, at: string) => { if (user && Date.parse(at) > Date.now() - 2 * 864e5) run('UPDATE day_reports SET dirty=1 WHERE workspace=? AND user_id=? AND day=? AND made_at IS NOT NULL', biz(), user, dayOf(at)) }
 
 /** The day they are finishing. After midnight that is still the day of their last call. */
 function dayFor(user: string) { const c = one("SELECT started_at FROM calls WHERE user_id=? AND direction='Outbound' AND deleted_at IS NULL AND confirmed_at IS NOT NULL AND started_at>=? ORDER BY started_at DESC LIMIT 1", user, new Date(Date.now() - 24 * 36e5).toISOString()); if (!c) return null; const d = dayOf(c.started_at); return d === today() || Date.parse(c.started_at) > Date.now() - 8 * 36e5 ? d : null }
+/** Every setter's report of one day, and the 31 days around it. Somebody with only their own sees only their own. */
+export function dayList(a: Actor, day: string) {
+  const ids = level(a, 'setterdays') >= 2 ? [...setterIds()] : [a.userId], t = today(), at = local(day + 'T12:00'), last = day > t || at > local(t + 'T12:00').minus({ days: 31 }) ? t : day, from = local(period('day', last).from).minus({ days: 30 }).toUTC().toISO()!, IDS = JSON.stringify(ids)
+  const W = "user_id IN (SELECT value FROM json_each(?)) AND direction='Outbound' AND deleted_at IS NULL", P = period('day', day), by = new Map<string, { who: Set<string>; marks: number[] }>()
+  for (const c of all(`SELECT user_id, started_at, ${SCORE} mark FROM calls WHERE ${W} AND started_at>=? AND started_at<?`, IDS, from, period('day', last).to)) { const d = dayOf(c.started_at), x = by.get(d) ?? { who: new Set<string>(), marks: [] }; x.who.add(c.user_id); if (c.mark !== null) x.marks.push(c.mark); by.set(d, x) }
+  const near = (q: string, v: string) => { const s = one(`SELECT ${q} s FROM calls WHERE ${W} AND started_at${q.startsWith('MAX') ? '<' : '>='}?`, IDS, v)?.s; return s ? dayOf(s) : null }
+  const called = ids.filter((u) => one(`SELECT 1 x FROM calls WHERE ${W} AND started_at>=? AND started_at<? LIMIT 1`, JSON.stringify([u]), P.from, P.to))
+  const rows = called.map((u) => { const r = dayReport(a, u, day), short = (c: any) => c && { title: c.title, total: c.total, of: c.of }; return { user: u, name: r.name, avatar: one('SELECT avatar FROM users WHERE id=?', u)?.avatar ?? null, of: r.of, average: r.average, before: r.before, graded: r.graded, pending: r.pending, writing: r.writing, best: short(r.best), worst: short(r.worst), written: !!r.words, work: r.words?.work[0]?.what ?? '', numbers: r.numbers, met: r.goal.met } }).sort((x, y) => (y.average ?? -1) - (x.average ?? -1) || x.name.localeCompare(y.name))
+  const marks = called.flatMap((u) => callsOf(u, day)).map((c) => c.mark).filter((m) => m !== null)
+  return { day, today: t, all: level(a, 'setterdays') >= 2, of: OUT_OF, average: marks.length ? points(avg(marks)!) : null, graded: marks.length, rows, first: near('MIN(started_at)', ''), prev: near('MAX(started_at)', P.from), next: near('MIN(started_at)', P.to), last,
+    quiet: all("SELECT name FROM users WHERE status='active' AND id IN (SELECT value FROM json_each(?)) ORDER BY name", JSON.stringify(ids.filter((u) => !called.includes(u)))).map((u) => u.name as string),
+    days: [...by].sort((x, y) => y[0].localeCompare(x[0])).map(([d, x]) => ({ day: d, setters: x.who.size, average: x.marks.length ? points(avg(x.marks)!) : null, graded: x.marks.length })) }
+}
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 export function dayRoutes(route: Route) {
-  const who = (a: Actor, u?: string) => { const id = u || a.userId; if (id !== a.userId && level(a, 'daylog') < 2) throw denied(); if (!one('SELECT 1 x FROM users WHERE id=?', id)) throw notFound('That person'); return id }
-  route('GET', '/api/day-report', {}, (a, q) => { const user = who(a, q.query.user), day = q.query.day || dayFor(user) || today(); if (!DAY.safeParse(day).success) throw new AppError(422, 'day', 'Choose a day.'); return { ...dayReport(a, user, day), today: today(), people: level(a, 'daylog') < 2 ? [] : all("SELECT id, name FROM users WHERE status='active' ORDER BY name").filter((u) => setterIds().has(u.id) || u.id === user) } })
+  const who = (a: Actor, u?: string) => { const id = u || a.userId; if (id !== a.userId && level(a, 'setterdays') < 2) throw denied(); if (!one('SELECT 1 x FROM users WHERE id=?', id)) throw notFound('That person'); return id }
+  route('GET', '/api/day-report', {}, (a, q) => { const user = who(a, q.query.user), day = q.query.day || dayFor(user) || today(); if (!DAY.safeParse(day).success) throw new AppError(422, 'day', 'Choose a day.'); return { ...dayReport(a, user, day), today: today(), people: level(a, 'setterdays') < 2 ? [] : all("SELECT id, name FROM users WHERE status='active' ORDER BY name").filter((u) => setterIds().has(u.id) || u.id === user) } })
+  route('GET', '/api/day-reports', { needs: ['setterdays', 1] }, (a, q) => { const day = q.query.day || today(); if (!DAY.safeParse(day).success) throw new AppError(422, 'day', 'Choose a day.'); return dayList(a, day) })
   // Signing out or clocking out. Somebody who is not a setter, or made no calls, simply goes on.
   route('POST', '/api/day-report', { body: z.object({ user: z.string().max(80).optional(), day: DAY.optional() }) }, (a, q) => {
     const end = !q.body.day, user = who(a, q.body.user); if (end && (user !== a.userId || !setterIds().has(user))) return { report: null }
-    const day = q.body.day ?? dayFor(user); if (!day) return { report: null }; const L = callsOf(user, day), r = rowOf(user, day), news = !r?.made_at || r.sign !== signOf(L) || reading(L) > 0
+    const day = q.body.day ?? dayFor(user); if (!day) return { report: null }; const L = callsOf(user, day), r = rowOf(user, day), news = !r?.made_at || r.sign !== signOf(L) || reading(L) > 0 || (end && !r.told)
     if (!end && !L.some(talked)) throw new AppError(409, 'empty', 'Nothing was said on the calls of that day, so there is nothing to write about.')
     if (news && !(r && !end && r.runs >= RUNS)) { put(user, day, { state: 'working', ...(r?.state === 'working' ? {} : { asked_at: now() }), ...(end ? { asked: 1 } : {}), ...(r && r.runs >= RUNS ? { runs: RUNS - 1 } : {}) }); queue(user, day) }
     return { report: dayReport(a, user, day) }

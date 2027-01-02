@@ -13,7 +13,7 @@ await new Promise<void>((y) => ai.listen(0, '127.0.0.1', y))
 Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', LOG_LEVEL: 'fatal', CLAUDE_URL: `http://127.0.0.1:${(ai.address() as any).port}` })
 Object.assign((await import('../server/config.ts')).config, { llama: '', llamaModel: '', bigModel: '' })
 const { build } = await import('../server/main.ts'), { all, closeDb, insert, now, one, run, saveSetting, update, uuid } = await import('../server/db.ts'), { seal } = await import('../server/config.ts'), { createUser, openSession } = await import('../server/auth.ts'), { settle } = await import('../server/jobs.ts')
-const { KPIS } = await import('../shared/kpis.ts'), { dayBeat, dayTouched } = await import('../server/dayreport.ts'), { offerTimes } = await import('../server/offertimes.ts'), { DateTime, today } = await import('../server/time.ts')
+const { KPIS } = await import('../shared/kpis.ts'), { dayBeat, dayCatch, dayTouched } = await import('../server/dayreport.ts'), { offerTimes } = await import('../server/offertimes.ts'), { DateTime, local, period, today } = await import('../server/time.ts')
 const app = await build(); saveSetting('claude_on', true); saveSetting('claude_key', seal('made-up'))
 after(async () => { await settle(3000).catch(() => undefined); await app.close(); ai.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) })
 type Me = { cookie: string; csrf: string; id: string }
@@ -60,6 +60,30 @@ test('it waits for recordings, and works without the AI', async () => {
   const src = one('SELECT transcript, score, review FROM calls WHERE title=?', 'Middle Co')!; update('calls', a, { ...src, ai_state: 'done' }); down = true; dayBeat(); await settle(8000); down = false
   const r = ok(await req(one1, 'GET', '/api/day-report')); assert.equal(r.average, 12); assert.equal(r.worst, null); assert.equal(r.words, null); assert.match(r.best.why, /did/); assert.equal(r.writing, false); assert.equal(bell(one1).length, 1)
   saveSetting('claude_trouble', null); assert.equal(ok(await req(one1, 'GET', '/api/day-report')).canWrite, true); ok(await req(one1, 'POST', '/api/day-report', { day: today() })); await settle(5000); assert.equal(ok(await req(one1, 'GET', '/api/day-report')).words.overall, words.overall); assert.equal(bell(one1).length, 1)
+})
+test('every report goes to the setter leader and the owner, who can open any day', async () => {
+  const lead = user('Lou Leader', 'member', { setterdays: 2, calls: 2 }), noor = user('Noor Setter', 'setter', { ...SET, setterdays: 1 }), st = { created_at: now(), updated_at: now() }; insert('staff', { id: uuid(), name: 'Lou Leader', user_id: lead.id, badge: 'Lead appointment setter', status: 'Active', ...st })
+  call(noor, 'Top Shop', [3, 3, 3, 3, 3, 3]); call(noor, 'Low Shop', [1, 1, 1, 1, 1, 1]); const was = bell(boss).length, mine = bell(vic).length
+  ok(await req(noor, 'POST', '/api/day-report', {})); await settle(5000)
+  for (const x of [lead, boss]) { const b = bell(x).at(-1)!; assert.equal(b.title, "Noor Setter's day: 12 out of 18"); assert.match(b.body, /2 calls, 2 graded calls, 0 meetings booked\. Best call: Top Shop, 18\. Worst call: Low Shop, 6\./); assert.equal(b.link, `/sales/day?user=${noor.id}&day=${today()}`) }
+  assert.equal(bell(lead).length, 1); assert.equal(bell(boss).length, was + 1); assert.equal(bell(noor).length, 1); assert.equal(bell(vic).length, mine)
+  // Signing out again sends nothing new.
+  ok(await req(noor, 'POST', '/api/day-report', {})); await settle(5000); assert.equal(bell(lead).length, 1)
+  // An older day, and who may look.
+  const old = local().minus({ days: 40 }).toISODate()!; call(noor, 'Long Ago', [2, 2, 2, 2, 2, 2], { started_at: new Date(Date.parse(period('day', old).from) + 36e6).toISOString() })
+  const t = ok(await req(lead, 'GET', '/api/day-reports')), r = t.rows.find((x: any) => x.user === noor.id); assert.equal(t.all, true); assert.equal(r.average, 12); assert.equal(r.best.title, 'Top Shop'); assert.equal(r.written, true); assert.equal(t.prev, old); assert.equal(t.next, null); assert.ok(t.rows.length > 2); assert.ok(!t.rows.some((x: any) => x.user === vic.id))
+  const o = ok(await req(lead, 'GET', '/api/day-reports?day=' + old)); assert.deepEqual(o.rows.map((x: any) => x.best.title), ['Long Ago']); assert.equal(o.next, today()); assert.equal(o.first, old); assert.ok(o.quiet.includes('Sam Setter')); assert.deepEqual(o.days.map((x: any) => x.day), [old])
+  assert.equal(ok(await req(lead, 'GET', `/api/day-report?user=${noor.id}&day=${old}`)).name, 'Noor Setter')
+  const own = ok(await req(noor, 'GET', '/api/day-reports')); assert.equal(own.all, false); assert.deepEqual(own.rows.map((x: any) => x.user), [noor.id]); assert.deepEqual(own.quiet, [])
+  assert.equal((await req(vic, 'GET', '/api/day-reports')).s, 403); assert.equal((await req(noor, 'GET', `/api/day-report?user=${sam.id}`)).s, 403); assert.equal((await req(lead, 'GET', '/api/day-reports?day=soon')).s, 422)
+})
+test('somebody who never signs out still gets a report', async () => {
+  const zed = user('Zed Setter', 'setter', SET), t = local().set({ hour: 22, minute: 30 }), y = t.minus({ days: 1 }), at = (d: any) => ({ started_at: d.toUTC().toISO() }), n = asked.length
+  call(zed, 'Afternoon Co', [2, 2, 2, 2, 2, 2], at(t.set({ hour: 15 }))); dayCatch(t.set({ hour: 20 })); await settle(3000); assert.equal(bell(zed).length, 0)
+  call(zed, 'Just Now Co', [1, 1, 1, 1, 1, 1], at(t.minus({ minutes: 20 }))); dayCatch(t); await settle(3000); assert.equal(bell(zed).length, 0)
+  run("DELETE FROM calls WHERE title='Just Now Co'"); dayCatch(t); await settle(5000); assert.equal(bell(zed).length, 1); assert.ok(asked.length > n); const k = asked.length
+  dayCatch(t); await settle(3000); assert.equal(bell(zed).length, 1); assert.equal(asked.length, k)
+  call(zed, 'Yesterday Co', [3, 3, 3, 3, 3, 3], at(y.set({ hour: 11 }))); dayCatch(t.set({ hour: 9 })); await settle(5000); assert.equal(bell(zed).length, 2); assert.match(bell(zed).at(-1)!.link, new RegExp(y.toISODate()!))
 })
 test('two open times: a morning and an afternoon on two business days, in their time', async () => {
   const tz = 'America/Chicago', t = DateTime.fromISO('2027-03-02T10:00', { zone: 'America/New_York' }), say = (L: string[]) => L.map((x) => DateTime.fromISO(x).setZone(tz).toFormat('ccc d h:mm a'))
