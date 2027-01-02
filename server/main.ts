@@ -17,6 +17,7 @@ import { crudRoutes } from './crud.ts'
 import { archiveRoutes } from './archive.ts'
 import { payStatsRoutes } from './paystats.ts'
 import { ratingRoutes, timeRatings } from './ratings.ts'
+import { startLogFirst } from './logfirst.ts'
 import { setterStatsRoutes } from './setterstats.ts'
 import { bookRoutes } from './book.ts'
 import { updateRoutes } from './updates.ts'
@@ -108,7 +109,7 @@ if (process.argv[1] && import.meta.filename.toLowerCase() === process.argv[1].to
   const getReady = setTimeout(warm, 20_000); getReady.unref()
   noticeDowntime(); every(1, heartbeat, 'heartbeat'); every(5, checkAlerts, 'alert check'); every(10, healthBeat, 'health heartbeat'); every(60, carryAll, 'approved VA details'); every(1, markFilms, 'the logo on intro videos'); every(1, remind, 'reminders'); every(1, calendarBeat, 'calendar reminders'); every(1, pickBeat, 'interviews without a time'); every(5, closeForgotten, 'time clock'); every(1, dayBeat, 'daily reports'); every(10, () => dayCatch(), 'daily reports nobody asked for'); every(1, sendWaiting, 'missed-call emails'); every(1, sendReminders, 'meeting reminders'); every(1, chaseWebCalls, 'website call requests'); every(10, () => void catchUp(), 'recordings for the AI'); every(10, checkTexts, 'text check'); every(1, () => void hiringStep(), 'hiring search'); every(20, hiringNews, 'hiring news'); every(20, resultNews, 'calls without a result'); every(15, webBeat, 'internet job search'); every(1, () => void nextLook(), 'company contacts'); every(5, checkReplies, 'email replies'); every(20, staleHandbooks, 'handbook check'); every(5, closeLeft, 'team clock'); every(1, noShows, 'late check'); every(30, clearOff, 'alerts on days off'); every(60, () => refreshRate(), 'naira rate'); every(30, backupIfDue, 'backup'); every(10, tend, 'R2 storage'); every(10, clearDrafts, 'unfinished forms'); every(15, () => sync(2), 'zoom check'); every(5, () => rcSync(6), 'RingCentral check'); every(10, wakeUp, 'Omira Brain'); every(15, telegramBeat, 'telegram updates'); if (!config.publicUrl && formsLink().on) openDoor(); every(3, keepLink, 'public form link')
   readyRemote()
-  nameOldCalls(); timeRatings()
+  nameOldCalls(); timeRatings(); startLogFirst()
   fillLeadQuality(() => log('info', 'every business on the data sheets has a lead quality score'))
   // When the whole server is stuck for more than 2 seconds, say so in the log: that is when the site stops answering.
   let beat = Date.now(); setInterval(() => { const lag = Date.now() - beat - 1000; beat = Date.now(); if (lag > 2000) log('warn', 'the server was blocked', { seconds: Number((lag / 1000).toFixed(1)) }) }, 1000).unref()

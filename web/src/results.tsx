@@ -2,7 +2,7 @@ import { Quick } from './briefs.tsx'
 // The result of a call inside the dialer. Everything is on the screen while they talk: what the setter got, how it went,
 // and one button that locks it in and goes on. When nobody answered, one press does all of it.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CalendarCheck, CalendarClock, Check as Tick, Mail, Send, UserRound } from 'lucide-react'
+import { CalendarCheck, CalendarClock, Check as Tick, LockKeyhole, Mail, Send, UserRound } from 'lucide-react'
 import { MAIL_AFTER } from '../../shared/schema.ts'
 import { api, fromInput, get, toast, toInput, useAct, useDebounced, useGet, useUser, set as setApp, stale } from './lib.ts'
 import { Button, Check, Dialog, Pick, Seg, Switch } from './ui.tsx'
@@ -32,9 +32,9 @@ function When({ at, onAt, leadId, closer, label, soon }: { soon?: boolean; at: s
     {read?.ask && <small className="soft" role="status">{read.ask}</small>}{at && <Times at={at} lead={leadId} closer={closer || undefined} pick={(x) => { setSay(''); setRead(null); onAt(x) }} />}</div>
 }
 
-export function CallResult({ oneTap = false, call, lead, closers = [], mail, busy, on, live, wrapping, auto, onEdit, onHang, onSave, children }: { oneTap?: boolean; call?: any; lead?: any; closers?: any[]; mail?: any; busy: boolean; on: boolean; live: boolean; wrapping: boolean; auto: boolean; onEdit: () => void; onHang: () => void; onSave: (w: any) => Promise<boolean>; children?: ReactNode }) {
+export function CallResult({ must = false, gate = false, oneTap = false, call, lead, closers = [], mail, busy, on, live, wrapping, auto, onEdit, onHang, onSave, children }: { /** Calling is locked until this is filled in. */ must?: boolean; /** In its own box after a manual call, without a next business. */ gate?: boolean; oneTap?: boolean; call?: any; lead?: any; closers?: any[]; mail?: any; busy: boolean; on: boolean; live: boolean; wrapping: boolean; auto: boolean; onEdit: () => void; onHang: () => void; onSave: (w: any) => Promise<boolean>; children?: ReactNode }) {
   const draft = useDraft(call ? 'result:' + call.id : undefined), mine = one(lead?.email)
-  const [v, setV] = useState<V>({ got: {}, picked: '', callbackAt: null, meetAt: null, closer: '', mode: 'Zoom', reason: '', name: lead?.dm_name ?? '', email: mine, notes: '', boss: null, recontact: '3months', mail: null, ...draft.initial }), [ask, setAsk] = useState(''), yes = useRef<HTMLButtonElement>(null)
+  const [v, setV] = useState<V>({ got: {}, picked: '', callbackAt: null, meetAt: null, closer: '', mode: 'Zoom', reason: '', name: lead?.dm_name ?? '', email: mine, notes: '', boss: null, recontact: '3months', mail: null, ...draft.initial }), [ask, setAsk] = useState(''), yes = useRef<HTMLButtonElement>(null), box = useRef<HTMLElement>(null), lock = useRef<HTMLDivElement>(null), silent = !!call?.ended_at && !call.connected_at
   const put = (o: Partial<V>) => { onEdit(); draft.write(o); setV((x) => ({ ...x, ...o })) }, g = v.got
   // What was got on the call already says how it went, so most calls need no second choice.
   const outcome = g.booking ? 'Meeting booked' : v.picked || (g.callback ? 'Callback requested' : g.email ? 'Email requested' : g.dm_name ? 'Gatekeeper' : ''), boss = v.boss ?? ['Meeting booked', 'Interested'].includes(outcome)
@@ -63,9 +63,12 @@ export function CallResult({ oneTap = false, call, lead, closers = [], mail, bus
   const pick = (o: string) => { if (!on || busy) return; if (g.booking) return toast('This call has a booking, so the result is Meeting booked.'); put({ picked: !oneTap && v.picked === o ? '' : o })
     if (oneTap) log(o) }
   useEffect(() => { if (ask && !busy) yes.current?.focus() }, [ask, busy])
+  // The moment calling is locked, the buttons that unlock it are on the screen, also on a phone.
+  useEffect(() => { if (must && !gate) lock.current?.scrollIntoView({ block: 'nearest' }) }, [must, gate, call?.id])
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
-      if (!on || busy || ask || e.repeat || e.defaultPrevented || e.altKey || document.querySelector('dialog[open]:not(.rc-layer)')) return
+      if (!on || busy || ask || e.repeat || e.defaultPrevented || e.altKey) return
+      const top = [...document.querySelectorAll('dialog[open]:not(.rc-layer)')].at(-1); if (top && !top.contains(box.current)) return
       const tag = (e.target as HTMLElement).tagName, typing = /INPUT|TEXTAREA|SELECT/.test(tag)
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (!typing && tag !== 'BUTTON' && outcome))) { e.preventDefault(); log(); return }
       // While a call is up, digits belong to the phone menu of the business.
@@ -74,11 +77,12 @@ export function CallResult({ oneTap = false, call, lead, closers = [], mail, bus
       if (t) { e.preventDefault(); tick(t[0]) } else if (n) { e.preventDefault(); nobody(n[0]) } else if (a) { e.preventDefault(); pick(a[0]) }
     }; addEventListener('keydown', f); return () => removeEventListener('keydown', f)
   })
-  const next = auto ? 'and dial the next one' : 'and go to the next one', key = (k: string) => k && wrapping ? <kbd aria-hidden>{k}</kbd> : null
-  if (ask) return <section className="card con-result con-ask" aria-label="Email them?"><div className="con-body"><h2>{ask}. Send them the short email?</h2><p className="soft wrap-any">It says we tried to call, and goes to {mail.missed}.</p>
-    <div className="con-ask-acts"><button ref={yes} type="button" className="btn main big" disabled={busy} onClick={() => void save({ outcome: ask, got: [], dmReached: false, mail: true })}><Send size={17} />Send it {next}</button><Button size="big" busy={busy} onClick={() => void save({ outcome: ask, got: [], dmReached: false, mail: false })}>No email, next call</Button></div>
+  const next = gate ? 'and unlock calling' : auto ? 'and dial the next one' : 'and go to the next one', key = (k: string) => k && wrapping ? <kbd aria-hidden>{k}</kbd> : null
+  if (ask) return <section ref={box} className="card con-result con-ask" aria-label="Email them?"><div className="con-body"><h2>{ask}. Send them the short email?</h2><p className="soft wrap-any">It says we tried to call, and goes to {mail.missed}.</p>
+    <div className="con-ask-acts"><button ref={yes} type="button" className="btn main big" disabled={busy} onClick={() => void save({ outcome: ask, got: [], dmReached: false, mail: true })}><Send size={17} />Send it {next}</button><Button size="big" busy={busy} onClick={() => void save({ outcome: ask, got: [], dmReached: false, mail: false })}>{gate ? 'No email' : 'No email, next call'}</Button></div>
     <button type="button" className="link" disabled={busy} onClick={() => { void saveMail({ missed: true }).then(() => save({ outcome: ask, got: [], dmReached: false, mail: true })) }}>Always send it by itself, and never ask me again</button></div></section>
-  return <section className={`card con-result${on ? '' : ' off'}`} aria-label="Result of the call">
+  return <section ref={box} className={`card con-result${on ? '' : ' off'}${must ? ' locked' : ''}${must && silent ? ' silent' : ''}`} aria-label="Result of the call">
+    {must && !gate && <div className="con-lock" role="alert" ref={lock}><LockKeyhole size={20} aria-hidden /><span><b>Log this call to keep calling</b>{silent ? 'Nobody picked up? Press No answer or Voicemail to go on.' : 'The next call will not dial until you choose a result.'}</span></div>}
     <div className="con-body">
       {lead&&on&&<Quick key={lead.id} lead={lead} closers={closers} v={v} put={put} touch={onEdit}/>}
       {lead&&on&&<TwoTimes slim key={'two'+lead.id} lead={lead} closers={closers} at={g.booking?v.meetAt:null} pick={(meetAt,closer)=>put({got:{...g,booking:true},meetAt,closer:v.closer||closer})}/>}
@@ -88,13 +92,13 @@ export function CallResult({ oneTap = false, call, lead, closers = [], mail, bus
         {g.callback && <div className="con-more"><b>When should we call back?</b><When soon label="When should we call back?" at={v.callbackAt} onAt={(callbackAt) => put({ callbackAt })} leadId={lead?.id} /></div>}</div>
       <div className="con-part"><h3 id="con-yes">They answered {oneTap && <small className="soft">one press saves and dials next</small>}</h3><div className="con-res" role="group" aria-labelledby="con-yes">{ANSWERED.map(([o, d]) => <button key={o} type="button" className="con-pick" aria-pressed={outcome === o} disabled={!on || busy} onClick={() => pick(o)}><span>{o === 'Decision maker unavailable' ? 'DM not there' : o}</span>{key(d)}</button>)}</div>
         {outcome === 'Not interested' && <Seg label="After this" value={v.recontact} onChange={(recontact) => put({ recontact })} options={[['3months', 'Try in 3 months'], ['none', 'Leave it'], ['never', 'Never call again']]} />}</div>
-      <div className="con-part"><h3 id="con-no">Nobody there <small className="soft">one press, then the next call</small></h3><div className="con-res" role="group" aria-labelledby="con-no">{NOBODY.map(([o, d]) => <button key={o} type="button" className="con-pick quick" disabled={!on || busy} onClick={() => nobody(o)}><span>{o}</span>{key(d)}</button>)}</div></div>
+      <div className="con-part con-none"><h3 id="con-no">Nobody there <small className="soft">{gate ? 'one press logs it' : 'one press, then the next call'}</small></h3><div className="con-res" role="group" aria-labelledby="con-no">{NOBODY.map(([o, d]) => <button key={o} type="button" className={`con-pick quick${must && silent && o === 'No answer' ? ' likely' : ''}`} disabled={!on || busy} onClick={() => nobody(o)}><span>{o}</span>{key(d)}</button>)}</div></div>
       <textarea className="in con-notes" aria-label="Notes" rows={1} placeholder="Notes (optional)" disabled={!on} value={v.notes} onChange={(e) => put({ notes: e.target.value })} />
       {children}
     </div>
-    <footer className="con-foot"><div className="con-say" role="status">{outcome ? <b>{outcome}</b> : <span className="soft">{on ? 'Tick it while you talk, then log the call.' : 'These open when you call.'}</span>}
+    <footer className="con-foot"><div className="con-say" role="status">{outcome ? <b>{outcome}</b> : <span className="soft">{on ? must ? 'Choose what happened on the call.' : 'Tick it while you talk, then log the call.' : 'These open when you call.'}</span>}
         {on && outcome && <span className="con-ticks"><Check label="Spoke to the decision maker" value={boss} onChange={(boss) => put({ boss })} />{may && <Check label="Email them about us" value={!!send} onChange={(mail) => put({ mail })} />}{!mail?.ready && outcome === 'Email requested' && <button type="button" className="link" onClick={() => connectEmail()}>Connect your email to send it from here</button>}</span>}</div>
-      <Button kind="main" size="big" icon={Tick} busy={busy} disabled={!on || !outcome} title={`Saves this call ${next}`} onClick={()=>log()}>{auto ? 'Log call, dial next' : 'Log call'}</Button></footer>
+      <Button kind="main" size="big" icon={Tick} busy={busy} disabled={!on || !outcome} title={`Saves this call ${next}`} onClick={()=>log()}>{auto && !gate ? 'Log call, dial next' : 'Log call'}</Button></footer>
   </section>
 }
 

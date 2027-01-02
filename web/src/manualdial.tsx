@@ -1,6 +1,6 @@
 import { DialPractice } from './dialpractice.tsx'
 import { useEffect, useRef, useState } from 'react'
-import { Delete, Phone, PhoneCall } from 'lucide-react'
+import { Delete, LockKeyhole, Phone, PhoneCall } from 'lucide-react'
 import { ago, useAct, useGet, usePage } from './lib.ts'
 import { Button, Card, Empty, Head, Load, Seg, Tag } from './ui.tsx'
 import { Objections } from './briefs.tsx'
@@ -33,13 +33,13 @@ export default function ManualDial() {
   const select = (value: string) => { setNumber(value); input.current?.focus() }
   return <div className="page">
     <Head title="Manual dial" text="Call a number without a campaign.">{!busy && !line.id && <DialPractice />}</Head>
-    <Load of={d}>{({ provider, recent, ...help }) => <> <div className="manual-dial">
+    <Load of={d}>{({ provider, recent, mustLog, locked, ...help }) => <> <div className="manual-dial">
       {provider==='zoom' && line.id ? <Card title="In-call keypad"><ZoomControls key={line.id} id={line.id} full /></Card> : <Card title="Dial pad" acts={provider === 'ringcentral'
         ? <Button kind="plain" size="small" icon={PhoneCall} onClick={openPhone}>Open RingCentral</Button>
         : provider === 'zoom' ? <Button kind="plain" size="small" icon={PhoneCall} onClick={showZoom} title={line.ready ? 'Omira call controls connected. Open Zoom Phone settings.' : 'Sign in or check the phone connection.'}>{line.ready ? 'Controls connected' : 'Open Zoom Phone'}</Button> : <Tag tone="idle">Device phone</Tag>}>
         <form className="stack" onSubmit={e => {
           e.preventDefault()
-          if (valid && !busy) void act(() => callNow({ number }))
+          if (valid && !busy && !locked) void act(() => callNow({ number }))
         }}>
           {hidden && <p className="soft">Show sensitive information to dial a number.</p>}
           <div className="manual-number">
@@ -55,7 +55,9 @@ export default function ManualDial() {
                 onClick={() => setNumber(n => n + key)}>{key}<small aria-hidden>{letters[Number(key)]}</small></button>)}
             <button type="button" className="btn" aria-label="Delete last digit" disabled={!number} onClick={() => setNumber(n => n.slice(0,-1))}><Delete size={21} /></button>
           </div>
-          <Button wide size="big" type="submit" kind="main" icon={Phone} disabled={!valid} busy={busy}>Call</Button>
+          {locked ? <Button wide size="big" kind="main" icon={LockKeyhole} onClick={() => dispatchEvent(new Event('log-first'))}>Log your last call first</Button>
+            : <Button wide size="big" type="submit" kind="main" icon={Phone} disabled={!valid} busy={busy}>Call</Button>}
+          {mustLog && <p className="log-rule"><LockKeyhole size={17} aria-hidden /><span>{locked ? <><b>Calling is locked.</b> Log your call with {locked}, then you can call again.</> : <><b>Every call needs a result.</b> When a call ends, calling locks until you log it.</>}</span></p>}
         </form>
         {provider === 'zoom' && <>{line.outdated && <small>Use a compatible Omira Call Controls extension (1.0.2 or later in 1.0).</small>}<CallControlsSetup /><DialerHelper /></>}
       </Card>}

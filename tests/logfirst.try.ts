@@ -1,0 +1,38 @@
+// Run after npm run build. An appointment setter cannot call again before the last call has a result, and the screen says so. Made-up businesses, no real calls.
+import assert from 'node:assert/strict'
+import { start } from './kit.ts'
+
+const k = await start('logfirst'), { insert, uuid, now, one, run, count, url, st, fits, shot } = k
+try {
+  const sam = k.user('Sam Setter', 'setter', { calls: 1, dialer: 3, meetings: 1, followups: 1, leads: 2, setterhub: 1 }), boss = k.user('Olive Owner', 'owner'), sheet = uuid(), camp = uuid()
+  insert('sheets', { id: sheet, name: 'Cleaning (NY)', industry: 'Commercial cleaning', ...st }); insert('campaigns', { id: camp, name: 'Cleaners in New York', sheet_id: sheet, status: 'Running', max_attempts: 5, daily_goal: 160, booking_goal: 1, setters: '[]', ...st }); k.settle()
+  for (let i = 0; i < 20; i++) insert('leads', { id: uuid(), sheet_id: sheet, business_name: `Demo Cleaners ${i}`, dm_name: 'Pat Jones', email: `office${i}@demo.test`, state: 'NY', town: 'Albany', phone: `(212) 555-01${String(i).padStart(2, '0')}`, phone_norm: `21255501${String(i).padStart(2, '0')}`, stage: 'New', attempts: 0, row_no: i, ...st })
+  if (!one('SELECT 1 x FROM clock WHERE user_id=? AND ended_at IS NULL', sam.id)) insert('clock', { id: uuid(), calling: 1, user_id: sam.id, started_at: now(), break_seconds: 0 })
+  const open = () => one('SELECT * FROM calls WHERE user_id=? AND confirmed_at IS NULL ORDER BY started_at DESC LIMIT 1', sam.id), over = (answered: boolean) => { const c = open()!; run('UPDATE calls SET connected_at=?, ended_at=?, seconds=?, updated_at=? WHERE id=?', answered ? now() : null, now(), answered ? 65 : 0, now(), c.id); return c.id }
+  const inView = async (p: any, l: any, what: string) => { const b = await l.boundingBox(), v = p.viewportSize(); assert.ok(b && b.y >= 0 && b.y + b.height <= v.height + 1, `${what} is off the screen ${JSON.stringify(b)}`) }
+
+  for (const [name, o, look] of [['laptop', { viewport: { width: 1366, height: 768 } }, 'dark'], ['phone', k.phone, 'light']] as any[]) {
+    run("UPDATE dial_sessions SET ended_at=? WHERE ended_at IS NULL", now()); run('DELETE FROM lead_leases'); run("UPDATE calls SET ended_at=COALESCE(ended_at,?), confirmed_at=COALESCE(confirmed_at,?)", now(), now())
+    const p = await k.page(sam.id, o, look), box = p.locator('dialog[open]').filter({ hasText: 'Log this call to keep calling' })
+    await p.context().route('**/api/call/start', async (r: any) => { const a = await r.fetch(), j = await a.json(); await r.fulfill({ response: a, json: a.ok() ? { ...j, provider: 'zoom' } : j }) })
+    // The manual dialer.
+    await p.goto(url + '/sales/manual'); await p.getByText('Every call needs a result.').waitFor(); await fits(p, name + ' dial'); await shot(p, name + '-1-dial')
+    await p.getByLabel(/number/i).first().fill('2125550190'); const before = count('SELECT COUNT(*) n FROM calls'); await p.getByRole('button', { name: 'Call', exact: true }).click(); await p.waitForTimeout(500); assert.equal(count('SELECT COUNT(*) n FROM calls'), before + 1)
+    over(true); await p.reload(); await box.waitFor(); await p.waitForTimeout(300); await shot(p, name + '-2-box'); await fits(p, name + ' box'); for (const n of ['Booking', 'Not interested', 'No answer', 'Voicemail', /^Log call/] as any[]) await inView(p, box.getByRole('button', { name: n }).first(), `${name} ${n}`)
+    // Escape and a press beside it do not put it away, and its own button only folds it into a bar that stays.
+    await p.keyboard.press('Escape'); await p.waitForTimeout(150); assert.ok(await box.isVisible()); await box.getByRole('button', { name: 'Look it up first' }).click(); await box.waitFor({ state: 'hidden' }); const bar = p.locator('.log-lock'); await bar.waitFor(); await inView(p, bar, name + ' bar'); await shot(p, name + '-3-bar'); await fits(p, name + ' bar')
+    await p.getByText('Calling is locked.', { exact: false }).first().waitFor(); assert.equal(await p.getByRole('button', { name: 'Call', exact: true }).count(), 0, 'no Call button while it is locked'); await p.getByRole('button', { name: 'Log your last call first' }).click(); await box.waitFor()
+    // A call from anywhere else opens the box as well, and the auto dialer will not start.
+    await box.getByRole('button', { name: 'Look it up first' }).click(); const n = count('SELECT COUNT(*) n FROM calls'); await p.goto(url + '/sales/dialer'); await box.waitFor(); await box.getByRole('button', { name: 'Look it up first' }).click(); await p.getByText('Every call needs a result.').first().waitFor(); await shot(p, name + '-4-start'); await p.getByRole('button', { name: 'Start calling' }).click(); await box.waitFor(); assert.equal(count('SELECT COUNT(*) n FROM dial_sessions WHERE ended_at IS NULL'), 0); assert.equal(count('SELECT COUNT(*) n FROM calls'), n)
+    await box.getByRole('button', { name: 'Not interested' }).first().click(); await box.getByRole('button', { name: /^Log call/ }).first().click(); await box.waitFor({ state: 'hidden' }); assert.equal(await p.locator('.log-lock').count(), 0); assert.equal(open(), undefined)
+    // The auto dialer: an answered call, then one nobody picked up. Neither goes on by itself.
+    await p.getByRole('button', { name: 'Start calling' }).click(); await p.waitForFunction(() => /Ringing/.test(document.querySelector('.con-now')?.textContent ?? '')); let c = over(true); run("UPDATE dial_sessions SET state='wrapping', state_at=? WHERE call_id=?", now(), c); await p.reload(); const lock = p.locator('.con-lock'); await lock.waitFor(); await p.waitForTimeout(400); await shot(p, name + '-5-auto'); await fits(p, name + ' auto'); await inView(p, lock, name + ' lock')
+    for (const b of ['Booking', 'Not interested', 'No answer', 'Wrong number', /^Log call/] as any[]) await inView(p, p.locator('.con-result').getByRole('button', { name: b }).first(), `${name} auto ${b}`)
+    assert.equal(await p.getByText(/Let the AI do it/).count(), 0); const m = count('SELECT COUNT(*) n FROM calls'); await p.waitForTimeout(4000); assert.equal(count('SELECT COUNT(*) n FROM calls'), m, 'it waits'); await p.locator('.con-result').getByRole('button', { name: 'Gatekeeper' }).first().click(); await p.locator('.con-result').getByRole('button', { name: /^Log call/ }).first().click()
+    await p.waitForFunction(() => /Ringing/.test(document.querySelector('.con-now')?.textContent ?? '')); assert.equal(count('SELECT COUNT(*) n FROM calls'), m + 1, 'once logged, it goes on'); c = over(false); run("UPDATE dial_sessions SET state='wrapping', state_at=? WHERE call_id=?", now(), c); await p.reload(); await p.getByText('Nobody picked up?', { exact: false }).waitFor(); assert.equal(await p.locator('.con-pick.likely').count(), 1); await inView(p, p.locator('.con-pick.likely'), name + ' no answer'); await shot(p, name + '-6-silent'); await p.waitForTimeout(2500); assert.equal(count('SELECT COUNT(*) n FROM calls'), m + 1)
+    await p.locator('.con-pick.likely').click(); await p.waitForFunction((x) => document.querySelector('.con-lock') === null && /Ringing/.test(document.querySelector('.con-now')?.textContent ?? '') && !!x, 1); assert.equal(one('SELECT outcome FROM calls WHERE id=?', c)!.outcome, 'No answer'); assert.equal(count('SELECT COUNT(*) n FROM calls'), m + 2); await p.context().close()
+  }
+  // Somebody who is not a setter sees none of it.
+  const b = await k.page(boss.id, k.desk); await b.goto(url + '/sales/manual'); await b.getByRole('button', { name: 'Call', exact: true }).waitFor(); assert.equal(await b.getByText('Every call needs a result.').count(), 0)
+  assert.deepEqual(k.errors, []); k.state.passed = true; console.log('logfirst: PASS')
+} finally { await k.stop() }

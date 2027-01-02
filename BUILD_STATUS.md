@@ -218,6 +218,23 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - Phones: on list pages, buttons that do not fit beside the title now go under it. Several pages had their title squashed to nothing.
 - Check: `node --test tests/rating.test.ts`, and `node tests/rating.try.ts` after a build, also with ENGINE=webkit.
 
+## No next call before a result · January 2, 2027 (Claude)
+
+- Ola's rule: an appointment setter cannot make another call until they logged the result of the last one, in the auto dialer, the manual dialer and every Call button. The result buttons are right in front of them and the screen says calling is locked.
+- `server/logfirst.ts` is the one place for the rule (role `setter` only). `logFirst(a)` refuses with code `log_first` in `/api/call/start` and when the auto dialer starts, dials or goes on. Owners and admins work as before.
+- Nothing is filed for a setter any more: an unanswered call waits in `wrapping` with No answer on top (one press), the AI no longer files their result (`theirsToLog`), and `later` is refused. Pressing Nobody answered in the phone panel counts as choosing.
+- Setting `log_first_from` is written once, when the rule started. Calls from before it lock nobody. Calls in a Zoom line check or never placed do not lock either. Signing out is never blocked.
+- Screens: gold banner in `web/src/results.tsx`, the box after a manual call in `web/src/loggate.tsx` (it folds into a bar that stays), `Dialog must` in `ui.tsx`.
+- Check: `node --test tests/logfirst.test.ts`, and `node tests/logfirst.try.ts` after a build.
+
+## Who rated applications · January 2, 2027 (Claude)
+
+- Ola's wish: see who rated an application with the date and time, and how many each person rated by day, week and month.
+- New field `review_at` on applicants, written with `review_by` and `review_on`. `timeRatings()` filled it once from the history for older ratings.
+- `server/ratings.ts` reads every rating from the `history` table, so old ones count too. Each application counts once per person, however often it is changed. Ratings from the old spreadsheet have a name and a day but no time. People from a removed form and deleted applications are left out.
+- Page `/ratings` (`web/src/ratings.tsx`), opened with the Who rated button on Applications. It needs view on Hiring. The list, the Answers page and the application show the name, date and time next to the rating.
+- Check: `node --test tests/ratinglog.test.ts`, and `node tests/ratinglog.try.ts` after a build.
+
 ## Sending and deleting forms · December 22, 2026 (Claude)
 
 - Every form can be deleted from its three-dot menu, the first one ("Work with Omira Staffing", /apply) too: Ola asked for it. It moves to Deleted forms with its answers and can be brought back. seedForms never makes it again, because the deleted row still holds the address.

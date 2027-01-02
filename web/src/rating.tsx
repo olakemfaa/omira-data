@@ -30,7 +30,7 @@ function RateBox({ p, onClose }: { p: Person; onClose: () => void }) {
 }
 /** The rating beside a name in any list. Whoever may change applications can press it. */
 export function RateCell({ p, edit }: { p: Person; edit: boolean }) {
-  const [open, setOpen] = useState(false); if (!edit) return rated(p) ? <span className="rate-cell" title={p.review_why ?? undefined}><Rated v={p.review!} /><By p={p} /></span> : <span className="faint">{NOT_RATED}</span>
+  const [open, setOpen] = useState(false); if (!edit) return rated(p) ? <span className="rate-with" title={p.review_why ?? undefined}><Rated v={p.review!} /><By p={p} /></span> : <span className="faint">{NOT_RATED}</span>
   return <span className="rate-cell" onClick={(e) => e.stopPropagation()}><button type="button" className={rated(p) ? 'rate-has' : 'rate-none'} title={p.review_why ?? undefined} aria-label={rated(p) ? `Change the rating of ${p.name}, now ${num(p.review!)} out of 10` : `Rate ${p.name}`} onClick={() => setOpen(true)}>{rated(p) ? <Rated v={p.review!} /> : 'Rate'}</button><By p={p} />{open && <RateBox p={p} onClose={() => setOpen(false)} />}</span>
 }
 /** The same thing beside the answers while reading an application. */
