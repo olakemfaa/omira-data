@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'scrape-states', on: '2027-01-02', page: '/data/research', needs: ['finder', 3], title: 'Scrape all states, or only the ones you pick', text: 'Press Scrape next to an industry, then All states or the states you want. You see the emails, names and time to expect before you start.' },
   { id: 'industry-research', on: '2027-01-02', page: '/data/research', needs: ['research', 2], title: 'Research an industry before you scrape it', text: 'Every industry in the U.S., from the most emails to the fewest, with the decision-maker names to expect. Press one to see it state by state, or type your own.' },
   { id: 'homes-only', on: '2027-01-01', page: '/data/finder', needs: ['finder', 2], title: 'Residential cleaners only', text: 'Search for residential cleaning companies and only those that clean homes come in. Each website is read, and anyone who also offers commercial cleaning is left out.' },
   { id: 'setter-days', on: '2027-01-01', page: '/sales/days', needs: ['setterdays', 2], title: 'Every setter’s report, every day', text: 'Choose any day to see how each setter did. Press a name for the whole report: the average, the best and worst call, and the feedback.' },

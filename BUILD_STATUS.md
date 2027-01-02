@@ -18,6 +18,7 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - **Estimates:** the directories have no DM names and not every email. "Likely" = what is listed times what our own sheets brought for each listed email (and for each website, for DM names; medical types learn from medical types). A state counts as scraped when our sheets hold at least 5% of its businesses, and then shows its real numbers. An industry we have in some states leans on its own results (more with more states), then on the other industries. The page says how far off the estimates were on industries we have.
 - An industry in somebody's own words is counted by name and category and stays in the list (`own:`).
 - The worker runs at priority 10, not 19: at the lowest priority it never finished on a busy computer.
+- **Scrape box** (Ola, 2027-01-02): Scrape next to an industry opens `web/src/statepick.tsx`: All states, Not scraped yet, 10 states with the most emails, or tap states one by one. `GET /api/research/plan` (needs finder 3) gives the estimates, what the scraper looks for (`scrapeAs`), states being scraped now, and the usual speed for the time estimate. It starts a normal scrape list (`POST /api/finder/list`), one search for each state. The Lead scraper's State field has the same All states and Choose states.
 - Tests: `tests/research.test.ts`, `tests/research.try.ts`.
 
 ## The report at the end of a setter's day · January 1, 2027 (Claude)

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 
 const dir = mkdtempSync(join(tmpdir(), 'omira-research-')); Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', LOG_LEVEL: 'fatal' })
 const { build } = await import('../server/main.ts'), { all, closeDb, insert, now, one, run, uuid } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts')
-const { industryOf } = await import('../server/industries.ts'), { learn, researchBeat } = await import('../server/research.ts'), { KINDS } = await import('../server/kinds.ts')
+const { industryOf } = await import('../server/industries.ts'), { learn, researchBeat, scrapeAs } = await import('../server/research.ts'), { KINDS } = await import('../server/kinds.ts')
 const app = await build(); after(async () => { await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) })
 type Me = { cookie: string; csrf: string; id: string }
 const user = (name: string, role: string, grants?: any): Me => { const id = createUser({ name, role, hash: 'unused', email: uuid() + '@example.test' } as any); run("UPDATE users SET avatar='made-up' WHERE id=?", id); if (grants) run('UPDATE users SET grants=? WHERE id=?', JSON.stringify(grants), id); const s = openSession(id) as any; return { id, cookie: `omira_session=${s.token}`, csrf: one('SELECT csrf FROM sessions WHERE user_id=?', id)!.csrf as string } }
@@ -64,4 +64,12 @@ test('the estimate learns from our sheets, and a scraped state shows what it rea
 test('the page has its own permission', async () => {
   assert.equal((await req(none, 'GET', '/api/research')).s, 403); assert.equal((await req(none, 'GET', '/api/research/export.csv')).s, 403); assert.equal((await req(see, 'GET', '/api/research')).s, 200); assert.equal((await req(see, 'POST', '/api/research/count')).s, 403); assert.equal((await req(see, 'POST', '/api/research/look', { text: 'potters' })).s, 403)
   const f = await req(see, 'GET', '/api/research/export.csv'); assert.equal(f.s, 200); assert.match(f.t, /Jewelry stores/); assert.equal((await req(see, 'GET', '/api/research?state=ZZ')).s, 422); assert.equal((await req(see, 'GET', '/api/research/one?key=nothing')).s, 404)
+})
+
+test('the scrape box knows what to look for, lists every state, and needs the lead scraper', async () => {
+  assert.equal(scrapeAs('gym', 'Gyms and fitness studios')?.key, 'gym'); assert.equal(scrapeAs('cat:furniture_and_home_stores', 'Furniture and home stores')?.label, 'Furniture stores'); assert.equal(scrapeAs('cat:bars_and_nightclubs', 'Bars and nightclubs')?.label, 'Nightclubs'); assert.equal(scrapeAs('own:potters', 'potters')?.label, 'Potters')
+  assert.equal((await req(see, 'GET', '/api/research/plan?key=gym')).s, 403)
+  insert('finds', { id: uuid(), title: 'Gyms, Ohio', kinds: '["gym"]', states: '["OH"]', miles: 12, big: 0, need: '[]', state: 'Searching', sources: '{}', created_at: '2099-01-01T00:00:00.000Z' })
+  const p = (await req(boss, 'GET', '/api/research/plan?key=gym')).j; assert.equal(p.kind, 'gym'); assert.equal(p.states.length, 51); assert.ok(p.pace >= 1); assert.deepEqual(p.states.filter((s: any) => s.going).map((s: any) => s.state), ['OH'])
+  assert.equal((await req(boss, 'GET', '/api/research/plan?key=')).s, 404); run("DELETE FROM finds WHERE title='Gyms, Ohio'")
 })

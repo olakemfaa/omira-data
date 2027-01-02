@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { AppError, config, log, notFound } from './config.ts'
 import { all, json, now, one, run, tx, uuid } from './db.ts'
-import { finding } from './finder.ts'
+import { AT_ONCE, finding } from './finder.ts'
 import { csv, sendFile, type Route } from './http.ts'
 import { industryOf } from './industries.ts'
 import { KINDS, readAsk, STATES, typeOf, type Kind } from './kinds.ts'
@@ -109,6 +109,9 @@ function table(state?: string) {
   const L = all('SELECT * FROM research') as any as Row[], have = ours(), T = learn(L, have), by = new Map<string, Row[]>(); for (const r of L) if (!state || r.state === state) { const l = by.get(r.kind); if (l) l.push(r); else by.set(r.kind, [r]) }
   return { rows: [...by].map(([k, R]) => add(R, have.get(k), T)).filter((r) => r.n >= 5 || r.own).sort((a, b) => b.likely[1] - a.likely[1]), learnt: { off: T.off, from: T.from }, L, have, T }
 }
+/** What the lead scraper looks for. A ready-made type is itself. Two things joined in one name are searched by the first one. */
+const words = (l: string) => { if (/^Bars /.test(l)) return 'nightclubs'; const m = /^(.+?)(?:,.*)? and (.+)$/.exec(l); if (!m) return l; const a = m[1]!, last = m[2]!.split(' ').at(-1)!; return /s$/.test(a) ? a : `${a} ${last}` }
+export const scrapeAs = (key: string, label: string): Kind | null => typeOf(/^cat:/.test(key) ? `own:${words(label)}` : key)
 const progress = () => {
   const r = current(), last = one('SELECT finished_at FROM research_runs WHERE finished_at IS NOT NULL AND own IS NULL ORDER BY finished_at DESC LIMIT 1'), got = new Set(all('SELECT DISTINCT state FROM research').map((x) => x.state as string))
   return { running: r ? { own: r.own ? String(r.own).slice(4) : null, done: Number(r.total) - json<string[]>(r.left_states, []).length, total: Number(r.total), waiting: !busy && finding() } : null, counted: (last?.finished_at as string) ?? null, states: got.size, missing: CODES.filter((c) => !got.has(c)) }
@@ -122,6 +125,13 @@ export const researchRoutes = (route: Route) => {
   route('GET', '/api/research/one', N, (_a, q) => {
     const key = String(q.query.key ?? ''), t = table(), R = t.L.filter((r) => r.kind === key); if (!R.length) throw notFound('That industry')
     return { ...add(R, t.have.get(key), t.T), learnt: t.learnt, by: R.map((r) => ({ ...add([r], t.have.get(key), t.T), state: r.state, name: STATES[r.state] })).sort((a, b) => b.likely[1] - a.likely[1]) }
+  })
+  /** Everything the Scrape box needs: what the scraper looks for, every state with its estimate, and how fast searches go here. */
+  route('GET', '/api/research/plan', { needs: ['finder', 3] }, (_a, q) => {
+    const key = String(q.query.key ?? ''), t = table(), R = t.L.filter((r) => r.kind === key), label = R[0]?.label ?? typeOf(key)?.label, k = label ? scrapeAs(key, label) : null; if (!k || !label) throw notFound('That industry')
+    const kind = k.own ? `own:${k.label}` : k.key, by = new Map(R.map((r) => [r.state, add([r], t.have.get(key), t.T)])), going = new Set(all("SELECT states FROM finds WHERE kinds=? AND town IS NULL AND zip_codes IS NULL AND prepared_for IS NULL AND state NOT IN ('Done','Failed','Stopped')", JSON.stringify([kind])).flatMap((f) => json<string[]>(f.states, [])))
+    const speeds = all("SELECT site_total, seconds FROM finds WHERE state='Done' AND seconds>0 AND site_total>200 ORDER BY created_at DESC LIMIT 80").map((f: any) => f.site_total / f.seconds)
+    return { key, label, kind, looks: k.label, own: !!k.own, at: AT_ONCE, pace: Math.max(1, at(speeds, 0.5) || 5), states: CODES.map((c) => { const s = by.get(c); return { state: c, name: STATES[c], sites: s?.sites ?? 0, likely: s?.likely ?? [0, 0, 0], dms: s?.dms ?? [0, 0, 0], done: !!s?.done, going: going.has(c) } }) }
   })
   /** Counts an industry in somebody's own words. */
   route('POST', '/api/research/look', { ...W, about: 'Researched an industry', body: z.object({ text: z.string().trim().min(3).max(60) }) }, (a, q) => {

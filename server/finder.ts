@@ -32,7 +32,8 @@ export const SOURCES: Record<string, string> = { map: 'Overture Maps directory',
 type Job = { id: string; p: ChildProcess; final: boolean; conns: number; at: number }
 /** The searches running now. They share the computer, so a new one only starts while there is room. */
 const PUT = ['phone', 'email', 'person', 'dm_title', 'website', 'facebook', 'instagram', 'linkedin', 'level', 'why', 'web', 'deep', 'email_from', 'person_from']
-const jobs = new Map<string, Job>(), AT_ONCE = config.test ? 4 : Math.max(2, Math.min(4, cpus().length)), ROOM = 450e6, CONNS = 180
+export const AT_ONCE = config.test ? 4 : Math.max(2, Math.min(4, cpus().length))
+const jobs = new Map<string, Job>(), ROOM = 450e6, CONNS = 180
 /** Whether a search is running now. Other heavy work waits for it. */
 export const finding = () => jobs.size > 0
 let closing = false, look: NodeJS.Timeout | null = null

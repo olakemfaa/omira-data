@@ -1,0 +1,10 @@
+/* Choosing states: one tile each, with what to expect there. */
+.states { display: grid; gap: 14px } .states .chips { align-items: center } .states .chip { min-height: 40px }
+.states-all { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 8px }
+.states-all > button { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 8px 12px; text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; cursor: pointer }
+.states-all > button:hover:not(:disabled) { border-color: var(--line-strong) } .states-all > button[aria-pressed='true'] { background: var(--picked); border-color: var(--brand) } .states-all > button:disabled { opacity: .55; cursor: default }
+.states-all i { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--line-strong); border-radius: 6px } .states-all [aria-pressed='true'] i { background: var(--brand); border-color: var(--brand); color: #fff }
+.states-all span { min-width: 0 } .states-all b, .states-all small { display: block } .states-all b { font-weight: 600 } .states-all small { color: var(--soft); font-size: 12px }
+.states-how { display: grid; gap: 6px; justify-items: start } .states-how small { margin-bottom: 8px }
+.states-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 1; flex-wrap: wrap } .states-foot p { margin: 0; flex: 1 1 220px } .states-foot p > * { display: block } .states-foot p span { color: var(--soft); font-size: 13px }
+@media (max-width: 640px) { .states-all { grid-template-columns: repeat(2, minmax(0, 1fr)) } .states-all > button { padding: 8px 10px; gap: 8px } .states-foot .btn { width: 100% } }
