@@ -4,6 +4,7 @@ import type { ModuleKey } from './schema.ts'
 
 export type News = { id: string; on: string; page: string; title: string; text: string; needs: [ModuleKey, 1 | 2 | 3 | 4]; /** A button: its words, and the event it sends. */ act?: [string, string] }
 export const NEWS: News[] = [
+  { id: 'homes-only', on: '2027-01-01', page: '/data/finder', needs: ['finder', 2], title: 'Residential cleaners only', text: 'Search for residential cleaning companies and only those that clean homes come in. Each website is read, and anyone who also offers commercial cleaning is left out.' },
   { id: 'setter-days', on: '2027-01-01', page: '/sales/days', needs: ['setterdays', 2], title: 'Every setter’s report, every day', text: 'Choose any day to see how each setter did. Press a name for the whole report: the average, the best and worst call, and the feedback.' },
   { id: 'two-times', on: '2027-01-01', page: '/sales/dialer', needs: ['dialer', 3], title: 'Two meeting times, ready to offer', text: 'On every call you see two open times in their time zone, ready to offer. Press the one they choose and the booking is filled in.' },
   { id: 'day-report', on: '2027-01-01', page: '/sales/hub', needs: ['setterhub', 1], title: 'Your report at the end of the day', text: 'Sign out or clock out and you get your average out of 18, your best and worst call with the reason, and feedback on the whole day.' },

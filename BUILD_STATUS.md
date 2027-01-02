@@ -623,3 +623,9 @@ Ola's rule: keep as much data as possible. Scores only rank and explain; nothing
 
 ## Alerts for payments and commissions (December 31, 2026)
 - Every owner is told when a payment is logged in the payment tracker (`after.staff_payments` in `server/rules.ts`), when a commission is earned (`meetingHeld` in `server/setters.ts`) and when it is paid (it lands in the tracker). Their own entries too. Changes to an old payment do not send one. Test: `tests/moneyalerts.test.ts`.
+
+## Residential cleaners only (January 1, 2027, Claude)
+- Ola: every residential cleaning company in the country, and no company that also does commercial work. The type `house_cleaning` is now "Residential cleaning companies", with its own sheets, Residential Cleaning Company (XX), and its own industry.
+- `server/homesonly.ts` decides. A business only goes in when its own website shows home cleaning and no sign of commercial work (text, menus, links, descriptions for search engines and page code are read, up to nine pages). Commercial words in the name, an office or janitorial listing, or a government cleaning code settle it the other way. These reasons are final: the deeper dive skips them.
+- A name is no proof: of the companies called maids or house cleaning in Florida and Ohio whose websites could be read, about 4 in 5 also offered commercial cleaning. So those without a readable website stay under "Needs a check".
+- A company already in a Commercial Cleaning sheet is not added a second time. Checks: `tests/homesonly.test.ts`.
