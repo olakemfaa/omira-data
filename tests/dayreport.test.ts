@@ -38,6 +38,15 @@ test('signing out sends the average, the best and the worst call and the feedbac
   call(sam, 'Late Grade', [3, 3, 3, 3, 3, 3]); dayTouched(sam.id, now()); run('UPDATE day_reports SET made_at=?', new Date(Date.now() - 11 * 60_000).toISOString()); dayBeat(); await settle(5000)
   const g = ok(await req(sam, 'GET', '/api/day-report')); assert.equal(g.best.title, 'Late Grade'); assert.equal(g.best.why, words.best_why); assert.equal(asked.length, 2); assert.equal(bell(sam).length, 1)
 })
+test('somebody who asked not to be called again is never the best call', async () => {
+  const ray = user('Ray Setter', 'setter', SET), get = async () => ok(await req(ray, 'GET', '/api/day-report')), no = { outcome: 'Do not call' }
+  call(ray, 'Stop List A', [3, 3, 3, 3, 3, 3], no); const low = call(ray, 'Stop List B', [1, 1, 1, 1, 1, 1], no)
+  let r = await get(); assert.equal(r.graded, 2); assert.equal(r.best, null); assert.equal(r.worst.id, low)
+  const mid = call(ray, 'Kept Talking', [2, 2, 2, 2, 2, 2]); r = await get(); assert.equal(r.best.id, mid); assert.equal(r.worst.id, low); assert.equal(r.average, 12)
+  // Another best call means the words are out of date.
+  ok(await req(ray, 'POST', '/api/day-report', {})); await settle(5000); r = await get(); assert.equal(r.best.why, words.best_why); assert.equal(r.canWrite, false); assert.match(bell(ray)[0]!.body, /Best call: Kept Talking/)
+  update('calls', mid, no); r = await get(); assert.equal(r.best, null); assert.equal(r.canWrite, true)
+})
 test('who gets one, and who may read it', async () => {
   for (const x of [boss, vic]) assert.equal(ok(await req(x, 'POST', '/api/day-report', {})).report, null)
   const lee = user('Lee Setter', 'setter', SET); assert.equal(ok(await req(lee, 'POST', '/api/day-report', {})).report, null)

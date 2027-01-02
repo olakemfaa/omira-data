@@ -7,6 +7,7 @@ Source: this folder. Runs from `%USERPROFILE%\OMIRA DATA Files\runtime` on http:
 - `server/dayreport.ts`, `web/src/dayreport.tsx`, page `/sales/day?day=&user=`. Sign out and both ways of clocking out call `POST /api/day-report`; a setter with calls that day gets the report on the screen and one note in the bell and on the phone. Everybody else simply goes on, and no answer within 8 seconds never holds up a sign-out.
 - Every number (average out of 18, best, worst, each KPI, what they did) is read from the calls each time. Only the AI's words are kept (`day_reports`, one row for each person, day and business). Without the AI, the reasons come from the grading itself.
 - **Cost:** one Claude call for a report, at most 3 for a day (calls graded afterwards), plus one when somebody presses Write the feedback. Nothing is read twice while the scores are the same (`sign`).
+- The best call is the highest score, but never one with the result Do not call (Ola, January 1, 2027). Those calls still count in the average and can be the worst call.
 - It waits up to 20 minutes for recordings that are still being graded. Later grades change the report without another note, except when the first one had no score at all.
 - Own report: always. Somebody else's: Daily log permission 2 or more; the words stay hidden for whoever may not see recordings. Forgotten clock-outs do not send one.
 - Tests: `tests/dayreport.test.ts`, `tests/dayreport.try.ts` (PART=1 computer, PART=2 phone, pretend Claude).

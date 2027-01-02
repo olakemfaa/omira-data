@@ -24,15 +24,15 @@ const plain = (c: any, good: boolean) => { const L = marksOf(c).sort((a, b) => (
 
 /** Still being written out or graded. A talk of the last minutes counts too: its recording takes a while to arrive. */
 const reading = (L: any[]) => L.filter((c) => ['waiting', 'working'].includes(c.ai_state) || (!c.ai_state && c.human && (c.seconds ?? 0) >= 20 && Date.parse(c.started_at) + c.seconds * 1000 > Date.now() - 15 * 60_000)).length
-/** The highest and the lowest score. With the same score, a booking or the longer talk comes first. */
+/** The highest and the lowest score. With the same score, a booking or the longer talk comes first. Ola, January 1, 2027: somebody who asked not to be called again is never the best call, whatever the score. */
 function ends(L: any[]) {
   const S = L.filter((c) => c.mark !== null).sort((a, b) => b.mark - a.mark || Number(b.outcome === 'Meeting booked') - Number(a.outcome === 'Meeting booked') || (b.seconds ?? 0) - (a.seconds ?? 0))
-  const low = S.length > 1 ? [...S].reverse().find((c) => c.mark === S.at(-1)!.mark && c.id !== S[0]!.id) : null
-  return { graded: S, best: S[0] ?? null, worst: low ?? null }
+  const best = S.find((c) => c.outcome !== 'Do not call') ?? null, low = S.length > 1 ? [...S].reverse().find((c) => c.mark === S.at(-1)!.mark && c.id !== best?.id) : null
+  return { graded: S, best, worst: low ?? null }
 }
 const rowOf = (user: string, day: string) => one('SELECT * FROM day_reports WHERE workspace=? AND user_id=? AND day=?', biz(), user, day)
-/** Changes when a call is graded, corrected or removed. The same calls are never read by the AI twice. */
-const signOf = (L: any[]) => L.filter((c) => c.mark !== null || talked(c)).map((c) => `${c.id}:${c.mark ?? ''}`).join('|')
+/** Changes when a call is graded, corrected or removed, or another one is the best. The same calls are never read by the AI twice. */
+const signOf = (L: any[]) => L.filter((c) => c.mark !== null || talked(c)).map((c) => `${c.id}:${c.mark ?? ''}`).join('|') + `>${ends(L).best?.id ?? ''}`
 const talked = (c: any) => !!c.transcript && (c.mark !== null || json<any>(c.proposal, null)?.kind === 'conversation')
 
 export function dayReport(a: Actor, user: string, day: string) {
@@ -61,7 +61,7 @@ async function write(user: string, L: any[]): Promise<Words> {
 
 Write plain, simple English in short sentences. Be kind, direct and specific. Say which business a point is about. Use only what is in these calls: never invent a result, a number or words nobody said. The scores are final, so do not question them or give new ones. You read words and cannot hear a voice.
 
-- best_why: why the call marked BEST CALL was their best one. Two to four sentences on what they did there that worked, with a few of their own words.
+- best_why: why the call marked BEST CALL was their best one. Two to four sentences on what they did there that worked, with a few of their own words. Empty when no call is marked.
 - worst_why: why the call marked WORST CALL was their worst one. Two to four sentences on the moment it went wrong. Empty when no call is marked.
 - worst_instead: what to say or do at that moment next time, with words they could use. One or two sentences. Empty when no call is marked.
 - overall: feedback on the whole day from all the calls together, three to five sentences. Name the pattern that came back in several calls and how many calls it was, not only what happened in one.
@@ -84,7 +84,7 @@ handle('day', async (j, say) => {
   // Nothing graded yet: they hear from it again as soon as a call has a score.
   const asked = rowOf(user, day)!.asked, { graded, best, worst } = ends(L); put(user, day, { state: 'done', dirty: 0, words, sign, made_at: now(), asked: asked && !graded.length ? 1 : 0 })
   if (asked && (news || !r.made_at)) { const m = avg(graded.map((c) => c.mark)), n = numbers(period('day', day), user).total
-    notify(user, { title: m === null ? 'Your report for today' : `Your day: ${points(m)} out of ${OUT_OF}`, body: best ? [`Best call: ${best.title}, ${points(best.mark)}.`, worst && `Worst call: ${worst.title}, ${points(worst.mark)}.`, 'Open it to see why, and what to work on.'].filter(Boolean).join(' ') : `${n.dials} ${n.dials === 1 ? 'call' : 'calls'} made. None of them has a score yet.`, link: `/sales/day?day=${day}`, kind: 'sales' }) }
+    notify(user, { title: m === null ? 'Your report for today' : `Your day: ${points(m)} out of ${OUT_OF}`, body: graded.length ? [best && `Best call: ${best.title}, ${points(best.mark)}.`, worst && `Worst call: ${worst.title}, ${points(worst.mark)}.`, 'Open it to see why, and what to work on.'].filter(Boolean).join(' ') : `${n.dials} ${n.dials === 1 ? 'call' : 'calls'} made. None of them has a score yet.`, link: `/sales/day?day=${day}`, kind: 'sales' }) }
   return 'Done'
 }, (j) => { const [user, day] = j.ref.split('|') as [string, string]; put(user, day, { state: 'done', dirty: 0 }) })
 /** Once a minute: reports that wait for recordings, and finished ones whose calls were graded afterwards, at most every ten minutes. */
