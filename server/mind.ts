@@ -86,6 +86,8 @@ function maySee(a: Actor, d: any) {
     if (!r) return false
     const x = getRow(a, r, d.ref)
     if (x.deleted_at) return false
+    // People from a removed form are not in use anywhere, so the AI does not bring them up either.
+    if (d.resource === 'applicants' && one('SELECT 1 x FROM forms WHERE id=? AND deleted_at IS NOT NULL', x.form_id ?? '-')) return false
     if (d.key.startsWith('comments:')) return !!one('SELECT 1 FROM comments WHERE id=? AND record_id=? AND resource=? AND body=?', d.key.split(':')[1], d.ref, d.resource, d.body)
     if (d.resource === 'applicants') return true
     // Do not quote stale notes while the background index is catching up.

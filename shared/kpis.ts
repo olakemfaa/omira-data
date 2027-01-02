@@ -54,7 +54,7 @@ Respects a firm refusal and any request to stop contact` },
 When a meeting is possible: asks for it clearly and confidently, suggests a specific date and time, confirms they are available, collects and verifies contact information, explains what happens next, and does a live transfer when appropriate
 When no meeting is booked: asks for the decision maker's full name and position, a direct number or extension and a valid email, the best day and time to call back, why they are not interested if appropriate, current needs, and permission to follow up
 On every call: agrees on a clear next step whenever possible, thanks the prospect, closes politely and respects a request to stop contact
-When the call ends abruptly before the setter could close it: 0, or 1 at most when they had already collected something useful, such as an email, a name or a time to call back` },
+When the call ends abruptly before the setter could close it: always 0, also when they had already collected something useful` },
 ]
 /** What the points mean, for the AI and for people. */
 export const MEANS: [number, string, string][] = [

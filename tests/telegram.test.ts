@@ -13,6 +13,7 @@ const { build } = await import('../server/main.ts')
 const { insert, now, uuid, saveSetting, setting } = await import('../server/db.ts')
 const { createUser } = await import('../server/auth.ts')
 const { config, seal } = await import('../server/config.ts')
+const { today } = await import('../server/time.ts') // The company's day, not the day in London, or this fails after 7 PM Eastern.
 const { pulseText, reportText, telegramBeat } = await import('../server/telegram.ts')
 
 const sent: any[] = []
@@ -33,9 +34,9 @@ test('end of a working day: the counts, the report, and sending on schedule', as
   for (let i = 0; i < 5; i++) insert('calls' as any, { id: uuid(), user_id: quinn, lead_id: uuid(), title: 'Biz', direction: 'Outbound', started_at: now(), ended_at: now(), outcome: i < 3 ? 'Spoke to decision maker' : 'No answer', human: i < 3 ? 1 : 0, dm_reached: i < 2 ? 1 : 0, got_booking: i === 0 ? 1 : 0, seconds: 30, ...st } as any)
   insert('meetings' as any, { id: uuid(), title: 'Oak', lead_id: uuid(), starts_at: now(), setter_id: quinn, status: 'Scheduled', ...st } as any)
   insert('meetings' as any, { id: uuid(), title: 'Pine', lead_id: uuid(), starts_at: now(), setter_id: quinn, status: 'Held', ...st } as any)
-  insert('proposals' as any, { id: uuid(), name: 'Oak', lead_id: uuid(), status: 'Sent', monthly: 400, sent_on: now().slice(0, 10), owner_id: owner, ...st } as any)
+  insert('proposals' as any, { id: uuid(), name: 'Oak', lead_id: uuid(), status: 'Sent', monthly: 400, sent_on: today(), owner_id: owner, ...st } as any)
   insert('clients' as any, { id: uuid(), name: 'Client One', status: 'Active', monthly_fee: 600, ...st } as any)
-  insert('client_payments' as any, { id: uuid(), client_id: uuid(), month: now().slice(0, 7), expected: 600, actual: 600, status: 'Paid', paid_on: now().slice(0, 10), ...st } as any)
+  insert('client_payments' as any, { id: uuid(), client_id: uuid(), month: today().slice(0, 7), expected: 600, actual: 600, status: 'Paid', paid_on: today(), ...st } as any)
 
   // The pulse: what has happened today.
   const pulse = pulseText()

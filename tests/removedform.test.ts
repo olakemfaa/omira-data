@@ -18,6 +18,13 @@ for (const [id, f, stage] of [['a', 'old', 'New'], ['b', 'old', 'Interviewed'], 
 const get = async (u: string) => ok(await req(boss, 'GET', u)), ids = async (q = '') => (await get('/api/r/applicants?size=50' + q)).rows.map((r: any) => r.id).sort().join('')
 const all = async () => { const l = await get('/api/r/applicants?size=50'), s = await get('/api/stats/applicants?period=all'), d = await get('/api/dashboard'), p = await get('/api/va-path/steps'), o = await get('/api/stats'); return [l.total, l.counts.New, l.counts.Interviewed ?? 0, s.total, s.ever, s.extra.waiting, d.applicants.waiting, d.applicants.week, p.applications, o.sections.find((x: any) => x.key === 'applicants').total] }
 
+test('they leave the map, Omira Watch, the record counts and the AI too', async () => {
+  run("UPDATE applicants SET lat=6.5, lon=3.4 WHERE id IN ('a','c')")
+  const look = async () => { const m = (await get('/api/map?layers=applicants')).applicants, w = await get('/api/watch?period=30'), h = (await get('/api/settings')).health.rows, n = (k: string) => h.find((x: any) => x.name === k)?.n ?? 0, s = (await get('/api/search?q=Made-Up')).rows.filter((x: any) => x.link.startsWith('/r/applicants/')); return [m.rows.map((x: any) => x.id).sort().join(''), m.missing, w.totals.applications, n('applicants'), n('people saved from removed forms'), s.map((x: any) => x.link.at(-1) + (x.sub === 'From a removed form' ? '*' : '')).join('')] }
+  assert.deepEqual(await look(), ['ac', 2, 4, 4, 0, 'abcd'])
+  ok(await req(boss, 'DELETE', '/api/forms/old')); assert.deepEqual(await look(), ['c', 1, 2, 2, 2, 'cda*b*'], 'a search by name still finds them, last and marked')
+  ok(await req(boss, 'POST', '/api/forms/old/restore')); assert.deepEqual(await look(), ['ac', 2, 4, 4, 0, 'abcd'])
+})
 test('people from a removed form are kept but not counted', async () => {
   assert.deepEqual(await all(), [4, 3, 1, 4, 4, 3, 3, 4, 3, 4]); assert.equal(await ids('&f.gone=yes'), '')
   ok(await req(boss, 'DELETE', '/api/forms/old')); assert.deepEqual(await all(), [2, 2, 0, 2, 2, 2, 2, 2, 2, 2]); assert.equal(await ids(), 'cd'); assert.equal(await ids('&f.gone=yes'), 'ab')
