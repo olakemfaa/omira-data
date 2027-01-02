@@ -30,7 +30,7 @@ export async function countState(t: Ask): Promise<Count[] | null> {
     const SUM = `count(DISTINCT key)::INT n, count(DISTINCT CASE WHEN length(ph)=10 THEN ph END)::INT phones, count(DISTINCT CASE WHEN web THEN key END)::INT sites, count(DISTINCT em)::INT emails`, out: Count[] = []
     const C1 = (await rows('SELECT DISTINCT c1 c FROM b WHERE c1 IS NOT NULL')).map((r) => r.c as string), C2 = (await rows('SELECT DISTINCT unnest(c2) c FROM b')).map((r) => r.c as string).filter(Boolean)
     for (const k of t.kinds) {
-      const m = C1.filter((x) => (k.own ? new RegExp(k.name, 'i').test(x.replace(/_/g, ' ')) : k.cats.includes(x))), l = C2.filter((x) => kindsFor(x, 'fsq', [k]).length), not = simple(k.not)
+      const m = C1.filter((x) => (k.own ? new RegExp(k.cat ?? k.name, 'i').test(x.replace(/_/g, ' ')) : k.cats.includes(x))), l = C2.filter((x) => kindsFor(x, 'fsq', [k]).length), not = simple(k.not)
       const where = [`(hit AND regexp_matches(ln, ${q1(WORD(k.name))}))`, m.length ? `COALESCE(c1 IN (${m.map(q1).join(',')}),false)` : '', l.length ? `COALESCE(list_has_any(c2, [${l.map(q1).join(',')}]),false)` : ''].filter(Boolean).join(' OR ')
       const [r] = await rows(`SELECT ${SUM} FROM b WHERE (${where})${not ? ` AND NOT regexp_matches(ln, ${q1(WORD(not))})` : ''}`); out.push({ kind: k.own ? `own:${k.label}` : k.key, label: k.label, ...r })
     }

@@ -1,5 +1,6 @@
 // Every data sheet is named the same way: Type of Business (STATE). Whatever somebody types is put into that shape.
 import { all, now, one, run, tx, update } from './db.ts'
+import { joinedKind } from './industries.ts'
 import { KINDS, readAsk, STATES, type Kind } from './kinds.ts'
 
 const CODE = new Map(Object.entries(STATES).map(([c, n]) => [n.toLowerCase(), c])); CODE.set('washington dc', 'DC').set('washington, dc', 'DC').set('washington d.c.', 'DC').set('washington, d.c.', 'DC')
@@ -61,12 +62,12 @@ function sameType(type: string, k: Kind) { const name = typeName(k.label); if (f
 export function sheetsFor(kinds: Kind[], states: string[], /** How many businesses a sheet holds, when that is known already. Counting them all takes a moment. */ total?: (id: string) => number) {
   const out: { id: string; name: string; total: number; at: string; kind: string; state: string }[] = []
   const L = total ? all('SELECT id, name, state, created_at at FROM sheets WHERE deleted_at IS NULL').map((s): any => ({ ...s, total: total(s.id) })).filter((s) => s.total > 0).sort((a, b) => b.total - a.total) : all('SELECT s.id, s.name, s.state, s.created_at at, COUNT(l.id) total FROM sheets s JOIN leads l ON l.sheet_id=s.id AND l.deleted_at IS NULL WHERE s.deleted_at IS NULL GROUP BY s.id ORDER BY total DESC')
-  for (const s of L) { const n = readName(s.name), own = stateCode(s.state), where = n.states.length ? n.states : own ? [own] : [], types = n.type.split(/\s*,\s*/); for (const k of kinds) for (const st of states) if (where.includes(st) && types.some((t) => sameType(t, k))) out.push({ id: s.id, name: s.name, total: Number(s.total), at: s.at, kind: k.own ? `own:${k.label}` : k.key, state: st }) }
+  for (const s of L) { const n = readName(s.name), own = stateCode(s.state), where = n.states.length ? n.states : own ? [own] : [], types = n.type.split(/\s*,\s*/); for (const k of kinds) for (const st of states) if (where.includes(st) && (types.some((t) => sameType(t, k)) || (!!k.cat && joinedKind(n.type)?.label === k.label))) out.push({ id: s.id, name: s.name, total: Number(s.total), at: s.at, kind: k.own ? `own:${k.label}` : k.key, state: st }) }
   return out
 }
 /** What the lead scraper searches to update a sheet: its one type of business in its one state. Null when the sheet is not like that. */
 export function scraperFor(s: { name: string; state?: string | null }): { kind: string; state: string } | null {
-  const n = readName(s.name), st = n.states.length === 1 ? n.states[0]! : n.states.length ? null : stateCode(s.state); if (!st || n.type.includes(',')) return null
+  const n = readName(s.name), st = n.states.length === 1 ? n.states[0]! : n.states.length ? null : stateCode(s.state); if (!st) return null; const joined = joinedKind(n.type); if (joined && !KINDS.some((x) => x.label === joined.label)) return { kind: `own:${joined.label}`, state: st }; if (n.type.includes(',')) return null
   const k = KINDS.find((x) => flat(typeName(x.label)) === flat(n.type)) ?? (/^adult /i.test(n.type) ? undefined : readAsk(n.type).kinds.find((x) => !x.own && KINDS.some((y) => y.key === x.key)))
   return k ? { kind: k.key, state: st } : null
 }

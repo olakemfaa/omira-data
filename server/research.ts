@@ -11,8 +11,8 @@ import { AppError, config, log, notFound } from './config.ts'
 import { all, json, now, one, run, tx, uuid } from './db.ts'
 import { AT_ONCE, finding } from './finder.ts'
 import { csv, sendFile, type Route } from './http.ts'
-import { industryOf } from './industries.ts'
-import { KINDS, readAsk, STATES, typeOf, type Kind } from './kinds.ts'
+import { industryOf, joinedKind, keyFor } from './industries.ts'
+import { KINDS, madeUp, readAsk, STATES, typeOf, type Kind } from './kinds.ts'
 import { readName, scraperFor, stateCode } from './labels.ts'
 import type { Count } from './research-worker.ts'
 import { addUp, sheetZones } from './sheets.ts'
@@ -53,7 +53,7 @@ function step() {
     p.on('message', (m: any) => { if (closing || worker !== p || !busy || busy.state !== m.state) return; const r = open(busy); busy = null; try { if (r) keep(r, m.state, m.rows ?? null, m.error) } catch (e) { log('error', 'industry research', { error: String(e).slice(0, 300) }) } next(config.test ? 1 : 400) })
   }
   const own = r.own ? typeOf(r.own as string) : null, kinds = own ? [own] : [...KINDS, ...ownKinds()]; busy = { run: r.id as string, state }
-  worker.send({ cache: box(), state, kinds: kinds.map(({ key, label, name, cats, fsq, not, own }) => ({ key, label, name, cats, fsq, not, own })), rest: !own, threads: cpus().length > 2 ? 2 : 1, memory: 600 }, (e) => { if (e) worker?.kill() })
+  worker.send({ cache: box(), state, kinds: kinds.map(({ key, label, name, cats, cat, fsq, not, own }) => ({ key, label, name, cats, cat, fsq, not, own })), rest: !own, threads: cpus().length > 2 ? 2 : 1, memory: 600 }, (e) => { if (e) worker?.kill() })
 }
 export function stopResearch() { closing = true; if (timer) clearTimeout(timer); worker?.kill(); worker = null }
 /** Goes on with a count that a restart stopped, and counts everything once by itself the first time. */
@@ -66,7 +66,7 @@ function ours() {
   const Z = sheetZones(), m = new Map<string, Map<string, Have>>()
   for (const s of all('SELECT id, name, state FROM sheets WHERE deleted_at IS NULL')) {
     const t = addUp(Z.get(s.id as string) ?? []) as any; if (!t.total) continue
-    const sc = scraperFor(s as any), n = readName(s.name as string), st = sc?.state ?? (n.states.length === 1 ? n.states[0]! : stateCode(s.state)), key = sc?.kind ?? industryOf(n.type)?.key; if (!st || !key) continue
+    const sc = scraperFor(s as any), n = readName(s.name as string), st = sc?.state ?? (n.states.length === 1 ? n.states[0]! : stateCode(s.state)), joined = joinedKind(n.type), key = joined ? keyFor(joined.label) : sc?.kind ?? industryOf(n.type)?.key; if (!st || !key) continue
     const g = m.get(key) ?? new Map<string, Have>(), h = g.get(st) ?? { n: 0, emails: 0, dms: 0 }; h.n += t.total; h.emails += t.emails; h.dms += t.dms; g.set(st, h); m.set(key, g)
   }
   return m
@@ -109,9 +109,8 @@ function table(state?: string) {
   const L = all('SELECT * FROM research') as any as Row[], have = ours(), T = learn(L, have), by = new Map<string, Row[]>(); for (const r of L) if (!state || r.state === state) { const l = by.get(r.kind); if (l) l.push(r); else by.set(r.kind, [r]) }
   return { rows: [...by].map(([k, R]) => add(R, have.get(k), T)).filter((r) => r.n >= 5 || r.own).sort((a, b) => b.likely[1] - a.likely[1]), learnt: { off: T.off, from: T.from }, L, have, T }
 }
-/** What the lead scraper looks for. A ready-made type is itself. Two things joined in one name are searched by the first one. */
-const words = (l: string) => { if (/^Bars /.test(l)) return 'nightclubs'; const m = /^(.+?)(?:,.*)? and (.+)$/.exec(l); if (!m) return l; const a = m[1]!, last = m[2]!.split(' ').at(-1)!; return /s$/.test(a) ? a : `${a} ${last}` }
-export const scrapeAs = (key: string, label: string): Kind | null => typeOf(/^cat:/.test(key) ? `own:${words(label)}` : key)
+/** What the lead scraper looks for: the same categories the industry is counted by. */
+export const scrapeAs = (key: string, label: string): Kind | null => (/^cat:/.test(key) ? madeUp(label) : typeOf(key))
 const progress = () => {
   const r = current(), last = one('SELECT finished_at FROM research_runs WHERE finished_at IS NOT NULL AND own IS NULL ORDER BY finished_at DESC LIMIT 1'), got = new Set(all('SELECT DISTINCT state FROM research').map((x) => x.state as string))
   return { running: r ? { own: r.own ? String(r.own).slice(4) : null, done: Number(r.total) - json<string[]>(r.left_states, []).length, total: Number(r.total), waiting: !busy && finding() } : null, counted: (last?.finished_at as string) ?? null, states: got.size, missing: CODES.filter((c) => !got.has(c)) }

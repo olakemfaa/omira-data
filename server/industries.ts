@@ -34,10 +34,23 @@ const plain = (s: string) => s.replace(/_/g, ' ').replace(/’/g, "'").replace(/
 const MANY = /(store|shop|studio|gallery|center|clinic|parlor|contractor|agency|venue|farm|school|club|museum|dealer|supplier|company|salon|restaurant|joint|parlour|publisher|distributor|manufacturer|installer|therapist|trainer|coach|designer|planner|lawyer|attorney|doctor|dealership|market|house|lab|office|facility|theater|cinema|spot|bar|cafe|range|track|ranch|lodge|resort|bakery|brewery|buffet|diner|steakhouse|builder|broker|developer|driver|artist|maker|mechanic|provider|operator|garage|depot|yard|place|outlet|boutique|nursery|kennel)$/
 const plural = (s: string) => (MANY.test(s) ? (/[^aeiou]y$/.test(s) ? s.slice(0, -1) + 'ies' : /(s|sh|ch|x)$/.test(s) ? s + 'es' : s + 's') : / service$/.test(s) ? s + 's' : s)
 const big = (s: string) => s.replace(/^./, (c) => c.toUpperCase()).replace(/\b(rv|tv|it|hvac|atv)\b/gi, (x) => x.toUpperCase())
+export const keyFor = (label: string) => 'cat:' + label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+/** The same words, whether they are one or many: "Fast food, breakfast and food truck" is how a sheet writes it. */
+const loose = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1).map((w) => w.replace(/(ies|y)$/, 'i').replace(/e?s$/, '').replace(/e$/, '')).join(' ')
+/** In a business name these words say too little: State Farm, Marina's Nails, Carpenter Law. On its own website, or as a category, they do count. */
+const VAGUE = new Set(['market', 'bar', 'lounge', 'cabin', 'lodge', 'resort', 'stable', 'investing', 'farm', 'ranch', 'boutique', 'marina', 'carpenter', 'car service', 'inspection service', 'metal supplier', 'metals supplier', 'specialty school', 'media agency', 'travel service', 'boat service', 'investment.*'])
+/** The top-level choices of a pattern such as ^(a|b( c)?|d.*)$. */
+function choices(re: RegExp) { const s = re.source.replace(/^\^/, '').replace(/\$$/, ''), whole = s.startsWith('(') && s.endsWith(')') ? s.slice(1, -1) : s, out = ['']; let deep = 0; for (const c of whole) { if (c === '(') deep++; if (c === ')') deep--; if (c === '|' && !deep) out.push(''); else out[out.length - 1] += c } return out }
+const many = (s: string) => (s.endsWith('.*') ? s.slice(0, -2) + '\\w*' : /[^aeiou]y$/.test(s) ? `${s.slice(0, -1)}(y|ies)` : `${s}(s|es)?`)
+/** An industry that joins several categories is searched by all of them, the same ones it is counted by. */
+export function joinedKind(text: string): Kind | null {
+  const l = loose(text), x = SAME.find(([, label]) => loose(label) === l); if (!x) return null
+  const all = choices(x[0]), clear = all.filter((c) => !VAGUE.has(c)); return { key: 'own', label: x[1], industry: 'Other', say: '', name: (clear.length ? clear : all).map(many).join('|'), web: all.map(many).join('|'), cats: [], cat: x[0].source, fsq: x[0].source, own: true }
+}
 /** The industry a category belongs to, or null when nobody would call one. */
 export function industryOf(category: string): { key: string; label: string } | null {
   const c = plain(category); if (c.length < 3 || NOT.some((r) => r.test(c)) && !/amusement park|rv park|garden center|private school|music school/.test(c)) return null
-  const l = SAME.find(([r]) => r.test(c))?.[1] ?? big(plural(c)); return { key: 'cat:' + l.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''), label: l }
+  const l = SAME.find(([r]) => r.test(c))?.[1] ?? big(plural(c)); return { key: keyFor(l), label: l }
 }
 /** The known types this category belongs to, in one of the two directories. */
 export const kindsFor = (category: string, from: 'map' | 'fsq', K: Kind[] = KINDS) => K.filter((k) => (from === 'map' ? k.cats.includes(category) : !!k.fsq && new RegExp(k.fsq, 'im').test(category)))

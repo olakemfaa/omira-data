@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 
 const dir = mkdtempSync(join(tmpdir(), 'omira-research-')); Object.assign(process.env, { OMIRA_DATA: dir, NODE_ENV: 'test', LOG_LEVEL: 'fatal' })
 const { build } = await import('../server/main.ts'), { all, closeDb, insert, now, one, run, uuid } = await import('../server/db.ts'), { createUser, openSession } = await import('../server/auth.ts')
-const { industryOf } = await import('../server/industries.ts'), { learn, researchBeat, scrapeAs } = await import('../server/research.ts'), { KINDS } = await import('../server/kinds.ts')
+const { industryOf } = await import('../server/industries.ts'), { learn, researchBeat, scrapeAs } = await import('../server/research.ts'), { KINDS, typeOf } = await import('../server/kinds.ts'), { scraperFor, searchSheet } = await import('../server/labels.ts')
 const app = await build(); after(async () => { await app.close(); closeDb(); rmSync(dir, { recursive: true, force: true }) })
 type Me = { cookie: string; csrf: string; id: string }
 const user = (name: string, role: string, grants?: any): Me => { const id = createUser({ name, role, hash: 'unused', email: uuid() + '@example.test' } as any); run("UPDATE users SET avatar='made-up' WHERE id=?", id); if (grants) run('UPDATE users SET grants=? WHERE id=?', JSON.stringify(grants), id); const s = openSession(id) as any; return { id, cookie: `omira_session=${s.token}`, csrf: one('SELECT csrf FROM sessions WHERE user_id=?', id)!.csrf as string } }
@@ -66,8 +66,18 @@ test('the page has its own permission', async () => {
   const f = await req(see, 'GET', '/api/research/export.csv'); assert.equal(f.s, 200); assert.match(f.t, /Jewelry stores/); assert.equal((await req(see, 'GET', '/api/research?state=ZZ')).s, 422); assert.equal((await req(see, 'GET', '/api/research/one?key=nothing')).s, 404)
 })
 
+test('an industry that joins several categories is searched by all of them, and its sheet is known again', () => {
+  for (const l of ['Furniture and home stores', 'Bars and nightclubs', 'Fast food, breakfast and food trucks', 'Farms and ranches', 'Investment and financial planners', 'Coffee shops and cafes']) {
+    const k = scrapeAs('cat:x', l)!; assert.equal(k.label, l); assert.equal(typeOf(`own:${l}`)?.cat, k.cat); assert.ok(k.cat)
+    assert.deepEqual(scraperFor({ name: searchSheet([{ key: `own:${l}`, label: l }], ['NJ']), state: 'NJ' }), { kind: `own:${l}`, state: 'NJ' })
+  }
+  const is = (l: string, c: string) => new RegExp(scrapeAs('cat:x', l)!.cat!, 'i').test(c), named = (l: string, n: string) => new RegExp(`(?<![a-z0-9])(?:${scrapeAs('cat:x', l)!.name})(?![a-z0-9])`, 'i').test(n)
+  for (const c of ['donut shop', 'food truck', 'Diner', 'Burger Joint']) assert.ok(is('Fast food, breakfast and food trucks', c), c); assert.ok(is('Bars and nightclubs', 'Sports Bar')); assert.ok(!is('Bars and nightclubs', 'nail bar'))
+  assert.ok(named('Coffee shops and cafes', 'Blue Door Cafe')); assert.ok(!named('Farms and ranches', 'Dan Smith State Farm')); assert.ok(!named('Bars and nightclubs', 'The Lash Bar')); assert.ok(!named('Investment and financial planners', 'Elm Investment Holdings'))
+  for (const k of KINDS) assert.equal(scraperFor({ name: searchSheet([k], ['NJ']), state: 'NJ' })?.kind, k.key)
+})
 test('the scrape box knows what to look for, lists every state, and needs the lead scraper', async () => {
-  assert.equal(scrapeAs('gym', 'Gyms and fitness studios')?.key, 'gym'); assert.equal(scrapeAs('cat:furniture_and_home_stores', 'Furniture and home stores')?.label, 'Furniture stores'); assert.equal(scrapeAs('cat:bars_and_nightclubs', 'Bars and nightclubs')?.label, 'Nightclubs'); assert.equal(scrapeAs('own:potters', 'potters')?.label, 'Potters')
+  assert.equal(scrapeAs('gym', 'Gyms and fitness studios')?.key, 'gym'); assert.equal(scrapeAs('own:potters', 'potters')?.label, 'Potters')
   assert.equal((await req(see, 'GET', '/api/research/plan?key=gym')).s, 403)
   insert('finds', { id: uuid(), title: 'Gyms, Ohio', kinds: '["gym"]', states: '["OH"]', miles: 12, big: 0, need: '[]', state: 'Searching', sources: '{}', created_at: '2099-01-01T00:00:00.000Z' })
   const p = (await req(boss, 'GET', '/api/research/plan?key=gym')).j; assert.equal(p.kind, 'gym'); assert.equal(p.states.length, 51); assert.ok(p.pace >= 1); assert.deepEqual(p.states.filter((s: any) => s.going).map((s: any) => s.state), ['OH'])
